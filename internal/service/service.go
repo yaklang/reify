@@ -173,6 +173,7 @@ func Structs(ctx context.Context, path string, o Options) *schema.Report {
 func Lift(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("lift")
 	report.Backend = schema.BackendYaklangReify
+	o.Func = normalizeFunctionSelector(o.Func)
 	if o.Mode == "" {
 		o.Mode = "ssair"
 	}
@@ -232,6 +233,7 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("disasm")
 	report.Backend = schema.BackendYaklangReify
+	o.Func = normalizeFunctionSelector(o.Func)
 	if o.Func != "" && o.Address != "" {
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--func and --address are mutually exclusive"))
@@ -282,6 +284,7 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 func Java(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("java")
 	report.Backend = schema.BackendJavaJive
+	o.Class = normalizeClassSelector(o.Class)
 	input, err := describe(path)
 	report.Input = input
 	if err != nil {
@@ -335,6 +338,24 @@ func Java(ctx context.Context, path string, o Options) *schema.Report {
 		report.MarkTruncated("java.classes")
 	}
 	return deterministic(report, o)
+}
+
+// normalizeFunctionSelector accepts either a symbol name or the stable
+// "fn:<addr>:<name>" ID printed by the schema. The backend selects functions by
+// name, so the ID is reduced to its trailing name.
+func normalizeFunctionSelector(s string) string {
+	if strings.HasPrefix(s, "fn:") {
+		if parts := strings.SplitN(s, ":", 3); len(parts) == 3 && parts[2] != "" {
+			return parts[2]
+		}
+	}
+	return s
+}
+
+// normalizeClassSelector accepts either the dotted/internal class name or the
+// stable "class:<internal/name>" ID.
+func normalizeClassSelector(s string) string {
+	return strings.TrimPrefix(s, "class:")
 }
 
 // ApplyDetail trims a full report for agent consumption. "full" keeps every
