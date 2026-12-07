@@ -1,0 +1,145 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional || false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            cc: gcc
+            static: true
+          - os: ubuntu-latest
+            goos: linux
+            goarch: arm64
+            cc: aarch64-linux-gnu-gcc
+            apt: gcc-aarch64-linux-gnu
+            static: true
+          - os: macos-13
+            goos: darwin
+            goarch: amd64
+            cc: clang
+          - os: macos-14
+            goos: darwin
+            goarch: arm64
+            cc: clang
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            cc: x86_64-w64-mingw32-gcc
+            choco: mingw
+            static: true
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
+            cc: clang
+            static: true
+            optional: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install Linux arm64 cross compiler
+        if: matrix.apt != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.apt }}
+
+      - name: Install MinGW
+        if: matrix.choco != ''
+        shell: pwsh
+        run: choco install -y ${{ matrix.choco }}
+
+      - name: Build
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CC: ${{ matrix.cc }}
+          CGO_ENABLED: "1"
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          commit=$(git rev-parse HEAD)
+          built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          flags="-s -w -X github.com/wlingze/reify.Version=${version} -X github.com/wlingze/reify.Commit=${commit} -X github.com/wlingze/reify.BuildTime=${built}"
+          if [ "${{ matrix.static }}" = "true" ]; then
+            flags="$flags -linkmode external -extldflags -static"
+          fi
+          suffix=""
+          if [ "${GOOS}" = "windows" ]; then suffix=".exe"; fi
+          go build -trimpath -ldflags "$flags" -o "reify-${GOOS}-${GOARCH}${suffix}" ./cmd/reify
+
+      - name: Package tar.gz
+        if: matrix.goos != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="reify-${{ matrix.goos }}-${{ matrix.goarch }}"
+          chmod +x "reify-${{ matrix.goos }}-${{ matrix.goarch }}"
+          tar -czf "${name}.tar.gz" "reify-${{ matrix.goos }}-${{ matrix.goarch }}"
+          sha256sum "${name}.tar.gz" > "${name}.sha256"
+
+      - name: Package zip
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          $name = "reify-${{ matrix.goos }}-${{ matrix.goarch }}"
+          Compress-Archive -Path "$name.exe" -DestinationPath "$name.zip"
+          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reify-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            reify-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
+            reify-${{ matrix.goos }}-${{ matrix.goarch }}.zip
+            reify-${{ matrix.goos }}-${{ matrix.goarch }}.sha256
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Build checksum file
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          sha256sum *.tar.gz *.zip > sha256sums.txt
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/sha256sums.txt
+          generate_release_notes: true
+          body_path: docs/RELEASE_NOTES_TEMPLATE.md
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Smoke-test the reify MCP server over stdio.
+
+Usage:
+  scripts/mcp-smoke.py [reify-binary]
+
+Environment:
+  REIFY_JAR  optional jar/class path for the reify_java call
+"""
+import json
+import os
+import subprocess
+import sys
+
+binary = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("REIFY_BIN", "reify")
+proc = subprocess.Popen(
+    [binary, "mcp"],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+    text=True,
+    bufsize=1,
+)
+
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise RuntimeError("no response; stderr:\n" + proc.stderr.read())
+    return json.loads(line)
+
+
+def call(request_id, name, arguments):
+    send({"jsonrpc": "2.0", "id": request_id, "method": "tools/call",
+          "params": {"name": name, "arguments": arguments}})
+    response = recv()
+    if "error" in response:
+        raise RuntimeError(f"{name}: {response['error']}")
+    result = response["result"]
+    return result.get("isError", False), result.get("structuredContent") or {}
+
+
+try:
+    send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "mcp-smoke", "version": "1"}}})
+    init = recv()
+    print("initialize:", init["result"]["serverInfo"])
+
+    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    tools = [tool["name"] for tool in recv()["result"]["tools"]]
+    print("tools:", tools)
+    if len(tools) != 5:
+        raise SystemExit(f"want 5 tools, got {len(tools)}")
+
+    is_error, report = call(3, "reify_detect", {"path": "/bin/ls", "detail": "summary"})
+    if is_error or not report.get("ok"):
+        raise SystemExit(f"reify_detect failed: {report.get('error')}")
+    print("detect:", report["format"], report.get("arch"), report["stats"]["symbols_total"])
+
+    jar = os.environ.get("REIFY_JAR", "")
+    if jar:
+        is_error, report = call(4, "reify_java", {
+            "path": jar, "max_classes": 2, "detail": "summary"})
+        if is_error or not report.get("ok"):
+            raise SystemExit(f"reify_java failed: {report.get('error')}")
+        print("java:", report["stats"]["classes_total"], "classes")
+finally:
+    proc.stdin.close()
+    proc.wait(timeout=10)
