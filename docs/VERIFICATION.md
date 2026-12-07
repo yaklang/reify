@@ -4,7 +4,8 @@
 构建缓存 `/mnt/work/cache/go-build`、`/mnt/work/cache/go-mod`，临时目录
 `/mnt/data/tmp`。产物在 `/mnt/data/scan-outputs/reify-repo-20261207/`。
 
-所有数字来自本机实测。未跑的项目写“未验证”，不写估计值。
+所有数字来自本机实测。未跑的项目写“未验证”，不写估计值。以下命令都通过
+`reify` 入口调用 yaklang reify 或 javajive；本仓库不实现恢复/反编译算法。
 
 ## 构建
 
@@ -36,6 +37,7 @@ ok  github.com/wlingze/reify/internal/backend/native  0.200s
 ok  github.com/wlingze/reify/internal/cli             0.814s
 ok  github.com/wlingze/reify/internal/detect          0.010s
 ok  github.com/wlingze/reify/internal/mcp             0.566s
+ok  github.com/wlingze/reify/internal/service         0.015s
 ```
 
 覆盖：
@@ -73,7 +75,7 @@ GOGC=400 bin/reify structs /bin/ls --json --timeout 60m
 | 总耗时（详细运行） | 306,533 ms |
 | 总耗时（deterministic 复跑） | 299,976 ms |
 | 其中 lift | 31,895 ms |
-| 其中结构恢复 | 274,637 ms |
+| 其中后端结构恢复 | 274,637 ms |
 
 默认（GOGC 未设置）首跑 327,086 ms，结果数量相同。恢复阶段占 90%，GC 是主要开销；
 `GOGC=400` 把用户 CPU 从约 11 分钟降到约 5 分 47 秒。
@@ -110,7 +112,7 @@ struct holder {
 };
 ```
 
-这验证了“结构恢复 → 伪 C 声明”的闭环，不依赖大样本。
+这验证了后端恢复结果经本仓库 schema 到伪 C 声明的闭环，不依赖大样本。
 
 ## Java
 
@@ -174,7 +176,7 @@ ERR isError=True code=input_not_found
 | `lift` 默认 mode | 两边都是 `asm`（MCP 默认 `ssair`） |
 | 独立 `structs` 命令 | 上游已删除；本仓库新增，表列名保持一致 |
 
-差异是刻意的：本仓库把结构恢复作为独立命令，避免每次 `lift` 都付全程序恢复成本；
+差异是刻意的：本仓库把后端的结构恢复结果暴露为独立命令，避免每次 `lift` 都付全程序恢复成本；
 文本表与 SSAIR 与上游一致，JSON 字段名保持可读字符串。
 
 ## 确定性与大样本
@@ -190,7 +192,7 @@ cmp a.json b.json   # 相同
 - 默认 10 分钟超时：`error.code=timeout`。
 - `--timeout 60m` 重跑：仍然在 60 分钟到点，`error.code=timeout`。
 - 记录在 `data/index.json` 的 `git-structs`，`status=timeout`，摘要计数为 0。
-- 这是当前最大的限制：`structs` 需要全程序 SSA + 结构恢复，符号少的大二进制会
+- 这是当前最大的限制：后端的 `structs` 路径需要全程序 SSA + 结构恢复，符号少的大二进制会
   先花大量时间在函数边界和 SSA 上。
 
 ### /mnt/data 大样本

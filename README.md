@@ -1,9 +1,13 @@
 # reify
 
-**AI-native binary reverse engineering in one binary.** `reify` is the entry
+**Backend-backed, AI-native reverse-engineering entry point in one binary.** `reify` is the entry
 layer for AI agents: it calls [yaklang reify](https://github.com/yaklang/yaklang)
 for native images and [javajive](https://github.com/yaklang/javajive) for Java
 bytecode, then returns one stable JSON envelope over CLI, MCP and a skill.
+
+No parser, struct-recovery pass, lifter, or decompiler is implemented in this
+repository. Those capabilities belong to the two backends; reify only selects,
+calls, caps, and serializes them.
 
 ```bash
 curl -fsSL -O https://github.com/wlingze/reify/releases/latest/download/reify-linux-amd64.tar.gz
@@ -39,24 +43,29 @@ every status.
 
 ## Capabilities
 
-| Capability | Command / tool | Status |
-| --- | --- | --- |
-| Format, arch, language, symbols, functions | `detect` / `reify_detect` | verified on ELF64 |
-| Struct and stack layout recovery | `structs` / `reify_structs` | verified on `/bin/ls`, cross-function evidence |
-| Disassembly | `disasm` / `reify_disasm` | verified |
-| Lift to LowIR | `lift --mode lowir` / `reify_lift` | verified |
-| Lift to SSA | `lift --mode ssair` | verified |
-| Pseudo C | `lift --mode source` | verified upstream; wired here |
-| Java class/method listing | `java` / `reify_java` | verified |
-| Java source for one class | `java --class X --source` | verified |
-| Function boundaries | implicit in `lift`/`structs` | verified |
-| DWARF / `.eh_frame` / exports | loaded by backend | partial |
-| PDB | none | not supported |
-| Call graph / xref | none | planned |
-| Diff | none | planned |
+Every capability below is implemented by a backend. reify selects the backend,
+calls its public API, caps the output, and maps the result to the shared schema.
+
+| Capability | Backend owner | Command / tool | Adapter status |
+| --- | --- | --- | --- |
+| Format, arch, language, symbols, functions | yaklang reify | `detect` / `reify_detect` | verified on ELF64 |
+| Struct and stack layout | yaklang reify `core/structrecover` | `structs` / `reify_structs` | verified on `/bin/ls` |
+| Disassembly | yaklang reify `core/asm2lowir` | `disasm` / `reify_disasm` | verified |
+| Lift to LowIR | yaklang reify `core/asm2lowir` | `lift --mode lowir` / `reify_lift` | verified |
+| Lift to SSA | yaklang reify `core/lowir2ssa` | `lift --mode ssair` | verified |
+| Pseudo C | yaklang reify `core/ssa2source` | `lift --mode source` | verified upstream, wired here |
+| Java class/method listing | javajive | `java` / `reify_java` | verified |
+| Java source for one class | javajive | `java --class X --source` | verified |
+| Function boundaries | yaklang reify | implicit in `lift`/`structs` | verified |
+| DWARF / `.eh_frame` / exports | yaklang reify | loaded by backend | partial |
+| PDB | none | none | not implemented upstream |
+| Call graph / xref | none | none | not implemented upstream |
+| Diff | none | none | not implemented upstream |
 
 The full status table, including limits and test evidence, is in
-[docs/SUPPORT.md](docs/SUPPORT.md).
+[docs/SUPPORT.md](docs/SUPPORT.md). CLI and MCP both call `internal/service`; only
+the adapters import yaklang reify and javajive. Recovery and decompilation
+quality is owned by the backends, not by this repository.
 
 ## Install
 
@@ -269,7 +278,7 @@ reify      (JVM bytecode)
 ```
 
 Details: [ARCHITECTURE.md](docs/ARCHITECTURE.md), inventory of the backends:
-[INVENTORY.md](docs/INVENTORY.md), reuse and migration plan:
+[INVENTORY.md](docs/INVENTORY.md), scope and plan:
 [PLAN.md](docs/PLAN.md).
 
 ## Related

@@ -1,7 +1,7 @@
 # 为 AI agent 设计
 
 reify 的首要用户是 AI agent，不是终端里的人。人看的表格只是附带的渲染；agent
-读的是同一份 JSON。
+读的是同一份 JSON。以下设计都在入口层；解析、结构恢复、lift 和反编译由后端执行。
 
 ## 八条设计
 
@@ -12,7 +12,7 @@ reify 的首要用户是 AI agent，不是终端里的人。人看的表格只�
 | 3 | 增量 / 懒加载：先给轻量索引，按需展开 | 部分 | `detect` 给符号/函数；`lift --func`、`structs --struct`、`java --class` 收窄。没有持久索引缓存 |
 | 4 | 输出可控：limit、offset、summary/full、落盘 | 部分 | `--max-symbols/--max-structs/--max-classes/--offset/--detail/--save`；无 cursor 分页 |
 | 5 | 确定性：同输入同版本同输出 | 部分 | `--deterministic` 清除 timing；detect 双跑逐字节相同，structs 同路径但未双跑 |
-| 6 | agent 查询：按函数/地址/结构体/类查 | 部分 | `--func`、`--address/--size`、`--struct`、`--class`；xref 与按类型查字段未实现 |
+| 6 | agent 查询：按函数/地址/结构体/类查 | 部分 | `--func`、`--address/--size`、`--struct`、`--class`；xref 与按类型查字段上游未实现 |
 | 7 | token 友好：默认不塞大段文本 | 已实现 | MCP `detail` 默认 `summary`；CLI `--save` 把完整 JSON 落盘 |
 | 8 | 错误可判定：稳定 code + diagnostics，不靠自由文本 | 已实现 | `schema.Error`；退出码表；MCP `isError` + `structuredContent.error.code` |
 
@@ -51,8 +51,8 @@ ID 由地址、名字或内部类名组成，不含时间、随机数或数组�
 1. `reify_detect`：只拿格式、架构、语言、符号数、函数数。MCP 默认 `summary`，
    不带符号数组，通常几 KB。
 2. 需要哪个函数，再 `reify_lift` + `function`，不要一次 lift 整个大二进制。
-3. 需要结构布局，`reify_structs` + `max_structs`/`struct`。结构恢复仍要跑整个
-   程序的 SSA，这一步是当前最贵的操作（`/bin/ls` 约 5 分钟）。
+3. 需要结构布局，`reify_structs` + `max_structs`/`struct`。yaklang reify 的恢复
+   仍要跑整个程序的 SSA，这一步是当前最贵的操作（`/bin/ls` 约 5 分钟）。
 4. Java 先 `max_classes` 列一批，再 `class` + `source=true` 反编译一个类。
 
 当前没有“持久索引 + 按需展开”的缓存：`structs` 每次都会重跑 SSA。状态是部分，
@@ -84,19 +84,19 @@ cmp a.json b.json    # 已验证：相同
 ```
 
 `--deterministic` 把 `stats.elapsed_ms`、`stats.lift_ms`、`stats.recover_ms` 清零。
-`abs_path`、`sha256`、符号顺序、结构顺序都由输入决定。结构恢复的双跑没有做，
-因为单次约 5 分钟；代码路径与 detect 相同，状态写“部分”。
+`abs_path`、`sha256`、符号顺序、结构顺序都由输入决定。后端结构恢复的双跑没有
+做，因为单次约 5 分钟；入口代码路径与 detect 相同，状态写“部分”。
 
 ## 6. 查询接口
 
 | 查询 | 命令 | 状态 |
 | --- | --- | --- |
-| 按函数名 | `lift --func NAME`、`disasm --func NAME` | 已实现 |
-| 按地址/符号 | `lift --address ADDR --size N` | 已实现 |
-| 按结构体名/ID | `structs --struct NAME` | 已实现（仍跑全量恢复） |
-| 按 Java 类名 | `java --class a.b.C --source` | 已实现 |
-| 反查 xref | 无 | 规划 |
-| 按类型查字段 | 无 | 规划 |
+| 按函数名 | `lift --func NAME`、`disasm --func NAME` | 入口已接 |
+| 按地址/符号 | `lift --address ADDR --size N` | 入口已接 |
+| 按结构体名/ID | `structs --struct NAME` | 入口已接（后端仍全量恢复） |
+| 按 Java 类名 | `java --class a.b.C --source` | 入口已接 |
+| 反查 xref | 无 | 上游未实现 |
+| 按类型查字段 | 无 | 上游未实现 |
 
 ## 7. Token 友好
 

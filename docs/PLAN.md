@@ -13,7 +13,7 @@ reify/
 │   ├── service/               识别、分派、limit、detail、错误
 │   ├── detect/                魔数、ZIP 中央目录、目录有界探测
 │   └── backend/
-│       ├── native/            yaklang reify 适配 + 结构恢复粘合
+│       ├── native/            yaklang reify 适配（只调用，恢复算法在后端）
 │       └── java/              javajive 适配 + 归档枚举
 ├── schema/schema.go           公开统一 envelope
 ├── reify.go                   公开 facade（Detect/Structs/Lift/Disasm/Java）
@@ -69,54 +69,48 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 - `replace` 是绝对路径，换机器必须改；CI 要 checkout 两个仓库后生成。
 - 依赖模块的 `replace` 会被忽略，所以 sqlite3 的 fork 必须在本模块重复。
 - yaklang 只保证 `common/yak/reify` 的公开 API；内部包升级可能改签名。
+- 本仓库只调用这些公开 API；不复制、不迁移后端实现。
 - 升级后必须重跑 `go test ./...` 和 `data/collect` 的两条端到端。
 
-## 抽包顺序（后续）
+## 范围边界（不做）
 
-1. **已可独立**：`core`、`loader`、`loader/fileformat/*`、`loader/arch/*`、
-   `loader/language`、`core/asm2lowir`、`core/lowirtext`、`core/symbol`。
-   它们只依赖 stdlib + `golang.org/x/arch`。抽成 `reify-native-loader`。
-2. **先拆 SSA 核心**：`common/yak/ssa` 把 IR、MemFacts、ssadb 与 yaklang 的
-   utils/grpc/日志拆开。当前 `structrecover` 通过它带进 74 个 yaklang 包。
-3. **再迁结构恢复**：`core/structrecover` + `core/lowir2ssa` + `core/ssa2source`。
-   这三块共享 `ssa.Program`，必须一起迁。
-4. **最后迁 javajive 适配**：javajive 本身已独立，无需拆。
+- 不实现 ELF/PE/Mach-O/COFF/ar 解析器、反汇编器、SSA、结构恢复或伪 C。
+- 不把 `core/structrecover`、`core/lowir2ssa`、`core/ssa2source` 迁入本仓库。
+- 不修恢复准确性、语言支持深度或 Java 反编译质量；这些问题属于后端。
+- 不补 xref、调用图、PDB、CIL 或 diff；上游没有的能力不在本仓库造。
+- 本仓库只做入口、schema、数据、安装与分发。
 
 ## 与 yaklang CLI 的兼容
 
 - `detect` 对应 `inspect`，但多了 `symbols`/`functions` 摘要。
 - `lift --mode *` 的文本输出保持同义；JSON 改成统一 envelope，字段名尽量对齐
   上游（`structs`/`stack`/`diagnostics`/`stats`）。
-- `structs` 是新增命令。上游把结构表并进 `lift`，列名和顺序保持一致：
+- `structs` 是新增入口命令。上游把结构恢复并进 `lift`；本仓库只把后端的
+  `structs`/`stack` 结果单独暴露，列名和顺序保持一致：
   `STRUCT SIZE FIELDS MEMBERS HITS CONFIDENCE`。
 - `disasm` 等价于上游 `lift --mode asm`。
-- 上游的 `loaders`、`parsers`、`check`、`strings`、`save`、`audit` 暂未封装；
-  需要时再加子命令，不改变现有命令语义。
+- 上游的 `loaders`、`parsers`、`check`、`strings`、`save`、`audit` 不在本仓库
+  封装范围；本仓库不再新增子命令。
 
 ## 已交付
 
 - CLI 五个子命令 + `mcp` + `version`。
 - MCP 五个工具，实测 `initialize`/`tools/list`/`tools/call`。
 - 公开 facade 和统一 schema。
-- 结构恢复：`/bin/ls` 27 个结构、337 个栈变量。
-- Java：jd-gui 1,606 类；单类源码。
+- 后端结构恢复入口：`/bin/ls` 27 个结构、337 个栈变量。
+- 后端 Java 反编译入口：jd-gui 1,606 类；单类源码。
 - 双语 README、AI-native/支持矩阵/架构/盘点/分发/发布/验证文档。
 - 数据 schema、索引、采集脚本、构建矩阵脚本、install 脚本、release workflow。
 - Go 测试（见 VERIFICATION）。
 
-## 剩余工作
+## 剩余工作（只做入口、数据、文档）
 
 | 项 | 优先级 | 规模 | 说明 |
 | --- | --- | --- | --- |
-| 持久索引 + 按需展开 | 高 | M | 先缓存 detect/函数表；`structs` 仍全量恢复 |
-| xref / 调用图 | 高 | M | 从 SSA call 指令生成，按函数/地址查询 |
-| cursor 分页 | 中 | S | 当前只有 offset+limit |
-| DWARF 结构恢复 | 中 | M | 后端目前只加载 DWARF，不消费 |
-| PDB / CIL | 低 | L | 需要新后端 |
-| 32 位/PE/Mach-O 真实样本 | 高 | S | 只差样本与数据记录 |
-| 结构恢复性能 | 高 | M | `/bin/ls` 恢复约 4.5 分钟，GC 占大头 |
-| 差分对比 | 低 | M | 两个报告按 ID 对齐 |
-| `save` 到 ssadb | 低 | S | 上游已有，加子命令即可 |
+| 样本补全 | 高 | S | PE、Mach-O、ELF32、ar 真实样本；只补数据，不改后端 |
+| 发布产物验证 | 高 | S | darwin、windows/arm64 没有本地工具链，保持 `unverified` |
+| 文档与 data 一致性 | 中 | S | 新增样本后重跑 schema，更新 README 数字 |
+| 大样本超时提示 | 中 | S | 保留 `timeout` 记录；算法优化属于后端 |
 
 ## 风险
 
@@ -124,7 +118,7 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 | --- | --- | --- |
 | yaklang worktree 漂移 | 输出变化、编译失败 | 固定 commit；数据记录写 commit；升级跑回归 |
 | cgo / PCRE2 | 交叉编译和“纯 Go”承诺 | 发布用 native runner；文档明确边界；静态 Linux 产物 |
-| 单二进制体积 43–59 MiB | 下载/冷启动 | `-trimpath -s -w`；评估 `irify_exclude` 裁剪；不引额外依赖 |
-| 结构恢复耗时/内存 | 大样本超时或 OOM | 默认 10m 超时；数据里记录 timeout；后续做索引/增量 |
-| 依赖 74 个 yaklang 包 | 抽包成本高 | 先拆 `common/yak/ssa` 的核心 IR |
-| Java 反编译质量 | Kotlin/Scala 语义丢失 | 支持矩阵标“部分”；单类源码可回退到字节码列表 |
+| 单二进制体积 40–43 MB | 下载/冷启动 | `-trimpath -s -w`；评估 `irify_exclude` 裁剪；不引额外依赖 |
+| 结构恢复耗时/内存 | 大样本超时或 OOM | 入口记录 timeout 并写清限制；优化属于后端 |
+| 依赖 74 个 yaklang 包 | 体积与升级成本 | 不抽包；固定 replace；只依赖公开 API |
+| Java 反编译质量 | Kotlin/Scala 语义丢失 | 支持矩阵标“部分”；质量归 javajive |

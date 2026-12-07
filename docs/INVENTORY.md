@@ -10,6 +10,9 @@
 选择该 yaklang worktree 的原因：`core/structrecover` 和“结构恢复并入 lift”只在这里，
 主 worktree `test-codescan-scan-hotspot-baseline` 还没有这些提交。
 
+本仓库只接入口：下表的 loader、SSA、结构恢复、反编译都由 yaklang reify 或
+javajive 实现；`reify` 不复制算法。
+
 ## 能力矩阵
 
 | 能力 | 包与关键入口 | yaklang CLI | 本仓库入口 | 可独立程度 |
@@ -39,8 +42,8 @@
 | 字符串 | `core.Artifact.StringAt`、`loader/language` 的字符串模型 | `strings --at` | 未暴露 | 高 |
 | 重定位 / GOT | `core.Image.Relocations`、`Artifact.Hints` | `inspect --json` | `detect` 部分 | 高 |
 | 保存到 ssadb | `reify.Save`、`ssa.ProgramCache` | `save` | 未暴露 | 中 |
-| 调用图 / xref | 无独立实现；SSA 里有 call 指令 | 无 | 规划 | 低 |
-| 差异对比 | 无 | 无 | 规划 | 无 |
+| 调用图 / xref | 无独立实现；SSA 里有 call 指令 | 无 | 上游未实现 | 低 |
+| 差异对比 | 无 | 无 | 上游未实现 | 无 |
 
 ### PASS 名称
 
@@ -71,13 +74,13 @@ SSA（`core/ssa2source/pass/apply.go`）：
 | `core/symbol` | 2 | 0 | 0 |
 | `loader/language` | 87 | 0 | 0 |
 
-结论：
+结论（只用于评估依赖重量，不是本仓库的迁移计划）：
 
-- 加载、反汇编、LowIR 三层几乎自包含。抽包时先迁 `core`、`loader`、
+- 加载、反汇编、LowIR 三层几乎自包含。若上游要拆包，可先看 `core`、`loader`、
   `core/asm2lowir`、`core/symbol`、`loader/language`。
 - 结构恢复和 SSA 绑在 `common/yak/ssa`。`ssa` 又带进 `common/yakgrpc/ypb`、
-  `common/third_party/utls`、`common/utils/memedit` 等 75 个包。抽包必须先把
-  “SSA 核心 IR + MemFacts” 与 yaklang 的 utils/grpc 拆开。
+  `common/third_party/utls`、`common/utils/memedit` 等 75 个包。上游拆包必须先拆
+  “SSA 核心 IR + MemFacts” 与 utils/grpc，这一步不在本仓库范围。
 - `common/utils/memedit` 依赖 `go-pcre2-lite`（内嵌 PCRE2 C 源码），因此构建
   需要 cgo。`irify_exclude` 只裁其他语言前端，不裁这条链。
 
@@ -97,8 +100,9 @@ javajive 只依赖标准库和 8 个轻量第三方包，独立程度高。
 ## 本仓库的适配点
 
 1. `internal/backend/native` 调 `reify.Inspect` / `reify.Lift`。
-2. 结构恢复的粘合代码约 40 行，使用公开的 `structrecover` API；上游同逻辑在
-   `package main`，不能 import。
+2. 结构恢复结果的后端调用与字段映射，约 40 行：调用公开的
+   `structrecover.RecoverDetailed`，再把 `Struct`/`Field`/`StackVar` 映射到 schema。
+   恢复算法、启发式命名和跨函数合并都在 yaklang reify。
 3. `internal/backend/java` 用 `archive/zip` 枚举 `.class`，再用
    `javajive.ParseClass` + `classparser.AddVerboseAndType` 取名字/描述符/标志。
    `Parse` 只填常量池索引，不调 `AddVerboseAndType` 时成员名是空串。

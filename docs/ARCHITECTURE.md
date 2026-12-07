@@ -9,7 +9,17 @@ reify 是**入口层**，不是解析器。它负责四件事：
 3. 把后端结果收敛到统一 JSON schema。
 4. 通过 CLI、MCP server、skill 三种方式暴露同一套能力。
 
-解析、反汇编、SSA、结构恢复只调用：
+## 能力归属
+
+| 能力 | 实现方 | 本仓库职责 |
+| --- | --- | --- |
+| ELF/PE/Mach-O/COFF/ar 加载，符号、反汇编、LowIR、SSA、结构恢复、伪 C | `github.com/yaklang/yaklang/common/yak/reify` | 调用公开 API，映射 schema |
+| Java `.class` 解析、类枚举、反编译 | `github.com/yaklang/javajive` | 枚举 `.jar`/`.war`/目录，调用公开 API，映射 schema |
+
+`reify` 没有解析器、结构恢复 pass、lifter 或反编译器。能力质量与准确性问题
+属于上表的后端。
+
+解析、反汇编、SSA、结构恢复、反编译只调用：
 
 - `github.com/yaklang/yaklang/common/yak/reify`
 - `github.com/yaklang/javajive`
@@ -46,6 +56,9 @@ report, err := reify.Structs(ctx, "/bin/ls", reify.Options{})
 ```
 
 `internal/service` 同时被 CLI 和 MCP 调用，因此两条入口的字段、限制、错误码不会漂移。
+依赖方向固定为 `internal/cli` / `internal/mcp` → `internal/service` →
+`internal/backend/{native,java}` → yaklang reify / javajive。CLI 和 MCP 不直接
+import 后端，也没有解析或恢复代码。
 
 ## 输入分派
 
@@ -260,7 +273,7 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 - 本地绝对路径不可移植。CI 或新机器必须改成本地 checkout 或发布 tag。
 - yaklang 未打 tag，worktree HEAD 移动会改变行为。
 - 只引 reify 相关包，但 Go 会编译整条 import 图。`common/yak/ssa` 带进 74 个
-  yaklang 包、275 个第三方包；二进制约 42–59 MiB。
+  yaklang 包、275 个第三方包；二进制约 40–43 MB（实测）。
 - `common/utils/memedit` 依赖 `go-pcre2-lite`，**需要 cgo**。见
   [DISTRIBUTION.md](DISTRIBUTION.md)。
 

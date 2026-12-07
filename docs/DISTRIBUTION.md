@@ -80,9 +80,9 @@ Linux amd64，Go 1.27.4，2026-12-07：
 | `REIFY_TAGS` | `build-matrix.sh` 透传 `-tags` | 已支持 |
 | `CGO_ENABLED=0` | 纯 Go | 失败：`go-pcre2-lite` 的 `lib.Compile` 等符号不存在 |
 
-如果要进一步减体积，下一步不是加 `-ldflags`，而是把 `common/yak/ssa` 的
-“IR + MemFacts” 从 yaklang 的 utils/grpc 依赖里拆出来。这属于抽包工作，见
-[PLAN.md](PLAN.md)。
+进一步减体积要靠上游把 `common/yak/ssa` 的 “IR + MemFacts” 从 yaklang 的
+utils/grpc 依赖里拆出来。这属于上游拆包评估，不在本仓库范围；见
+[PLAN.md](PLAN.md) 的“范围边界”。
 
 ## 交叉编译
 

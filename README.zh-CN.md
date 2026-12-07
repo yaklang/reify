@@ -3,7 +3,7 @@
 **单文件、为 AI agent 优化的二进制逆向入口。** `reify` 不重写解析器：原生二进制交给
 [yaklang reify](https://github.com/yaklang/yaklang)，Java 字节码交给
 [javajive](https://github.com/yaklang/javajive)，自己只做输入识别、分派、统一 JSON
-schema 和 CLI/MCP/skill 封装。
+schema 和 CLI/MCP/skill 封装。本仓库不实现解析、结构恢复、lift 或反编译；这些能力属于两个后端。
 
 ```bash
 curl -fsSL -O https://github.com/wlingze/reify/releases/latest/download/reify-linux-amd64.tar.gz
@@ -35,23 +35,28 @@ tar -xzf reify-linux-amd64.tar.gz && chmod +x reify-linux-amd64
 
 ## 能力
 
-| 能力 | 命令 / 工具 | 状态 |
-| --- | --- | --- |
-| 格式、架构、语言、符号、函数 | `detect` / `reify_detect` | ELF64 已验证 |
-| 结构体与栈布局恢复（含跨函数） | `structs` / `reify_structs` | `/bin/ls` 已验证 |
-| 反汇编 | `disasm` / `reify_disasm` | 已验证 |
-| lift 到 LowIR | `lift --mode lowir` | 已验证 |
-| lift 到 SSA | `lift --mode ssair` | 已验证 |
-| 伪 C | `lift --mode source` | 上游已验证，本仓库已接 |
-| Java 类/方法列表 | `java` / `reify_java` | 已验证 |
-| Java 单类源码 | `java --class X --source` | 已验证 |
-| 函数边界 | `lift`/`structs` 内部 | 已验证 |
-| DWARF / `.eh_frame` / 导出表 | 后端加载 | 部分 |
-| PDB | 无 | 不支持 |
-| 调用图 / xref | 无 | 规划 |
-| 差异对比 | 无 | 规划 |
+下表的解析、恢复、lift、反编译全部由后端实现。`reify` 只选择后端、调用公开 API、
+裁剪输出，并映射到统一 schema。
 
-完整状态、限制和测试依据见 [docs/SUPPORT.md](docs/SUPPORT.md)。
+| 能力 | 后端实现方 | 命令 / 工具 | 入口状态 |
+| --- | --- | --- | --- |
+| 格式、架构、语言、符号、函数 | yaklang reify | `detect` / `reify_detect` | ELF64 已验证 |
+| 结构体与栈布局 | yaklang reify `core/structrecover` | `structs` / `reify_structs` | `/bin/ls` 已验证 |
+| 反汇编 | yaklang reify `core/asm2lowir` | `disasm` / `reify_disasm` | 已验证 |
+| lift 到 LowIR | yaklang reify `core/asm2lowir` | `lift --mode lowir` | 已验证 |
+| lift 到 SSA | yaklang reify `core/lowir2ssa` | `lift --mode ssair` | 已验证 |
+| 伪 C | yaklang reify `core/ssa2source` | `lift --mode source` | 上游已验证，本仓库已接 |
+| Java 类/方法列表 | javajive | `java` / `reify_java` | 已验证 |
+| Java 单类源码 | javajive | `java --class X --source` | 已验证 |
+| 函数边界 | yaklang reify | `lift`/`structs` 内部 | 已验证 |
+| DWARF / `.eh_frame` / 导出表 | yaklang reify | 后端加载 | 部分 |
+| PDB | 无 | 无 | 上游未实现 |
+| 调用图 / xref | 无 | 无 | 上游未实现 |
+| 差异对比 | 无 | 无 | 上游未实现 |
+
+完整状态、限制和测试依据见 [docs/SUPPORT.md](docs/SUPPORT.md)。CLI 与 MCP 都只调用
+`internal/service`；只有适配器 import yaklang reify 与 javajive。恢复与反编译质量
+由后端负责，不由本仓库实现。
 
 ## 安装
 
@@ -254,7 +259,7 @@ reify      (JVM 字节码)
 ```
 
 详见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)、后端盘点
-[INVENTORY.md](docs/INVENTORY.md)、复用与迁移计划 [PLAN.md](docs/PLAN.md)。
+[INVENTORY.md](docs/INVENTORY.md)、范围与计划 [PLAN.md](docs/PLAN.md)。
 
 ## 相关链接
 

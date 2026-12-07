@@ -124,7 +124,7 @@ func Detect(ctx context.Context, path string, o Options) (*Report, error) {
 	return result(detail(service.Detect(ctx, path, options(o)), o))
 }
 
-// Structs recovers aggregate layouts from a native image.
+// Structs asks the native backend to recover aggregate layouts from a native image.
 func Structs(ctx context.Context, path string, o Options) (*Report, error) {
 	return result(detail(service.Structs(ctx, path, options(o)), o))
 }

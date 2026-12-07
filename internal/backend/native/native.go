@@ -1,6 +1,6 @@
 // Package native adapts github.com/yaklang/yaklang/common/yak/reify to the
-// reify schema. It adds no parsing of its own: every byte-level decision stays
-// in the yaklang package.
+// reify schema. It adds no parsing or recovery of its own: every byte-level and
+// layout decision stays in the yaklang package.
 package native
 
 import (
@@ -78,9 +78,10 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	return report, nil
 }
 
-// Structs lifts the whole program to SSA and recovers aggregate layouts. The
-// orchestration mirrors the yaklang CLI's lift struct section, because that
-// glue lives in package main and cannot be imported.
+// Structs calls the yaklang backend to lift the whole program to SSA and
+// recover aggregate layouts. The argument mapping mirrors the yaklang CLI's
+// lift struct section, because that glue lives in package main and cannot be
+// imported.
 func Structs(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	started := time.Now()
 	report := schema.New("structs")
@@ -91,7 +92,7 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 		reify.WithSkipText(),
 		reify.WithProgramName("reify-structs"),
 	)
-	// Structure recovery reads the whole program; a function-only lift would
+	// The backend recovery reads the whole program; a function-only lift would
 	// drop the cross-function evidence.
 	options = append(options, reify.WithCallees(false))
 	result, err := reify.Lift(ctx, path, options...)
@@ -316,9 +317,9 @@ func addCoreDiagnostics(report *schema.Report, diagnostics []core.Diagnostic) {
 	}
 }
 
-// recoverLayouts mirrors cmd/reify/structreport.go. The upstream glue is in
-// package main, so it cannot be imported; the logic below is a thin adapter
-// over the public structrecover API.
+// recoverLayouts calls the backend recovery through the public structrecover
+// API. The upstream CLI glue is in package main, so it cannot be imported; the
+// logic below only maps options and result fields.
 func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([]schema.Struct, []schema.StackVar, error) {
 	language := ""
 	if result.Artifact != nil && result.Artifact.Language != nil {
