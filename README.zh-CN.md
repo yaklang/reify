@@ -226,6 +226,7 @@ Linux amd64、Go 1.27.4、2026-12-07 实测：
 | `reify detect /bin/ls --json` | ok，ELF，amd64，C，247 个符号 |
 | `reify structs /bin/ls --json` | 27 结构、337 栈变量、340 函数、100,392 指令、300.0 秒（GOGC=400） |
 | `reify structs /usr/bin/git --json --timeout 60m` | 60 分钟超时，在 `data/index.json` 记为 `timeout` |
+| `reify structs protoc`（9.2 MiB） | 10 分钟服务默认超时；`detect` 返回 22,665 个符号 |
 | `reify java jd-gui-1.6.6.jar --json` | 1,606 类，显示 200，0.686 秒 |
 | `reify java ... --class ... --source` | ok，返回源码 |
 | MCP `initialize` + `tools/list` | 5 个工具 |

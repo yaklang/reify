@@ -192,8 +192,24 @@ cmp a.json b.json   # 相同
 - 这是当前最大的限制：`structs` 需要全程序 SSA + 结构恢复，符号少的大二进制会
   先花大量时间在函数边界和 SSA 上。
 
+### /mnt/data 大样本
+
+`/mnt/data/tools/protoc-29.4/bin/protoc`，9,623,664 字节，静态 C++：
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify detect ...` | ok，ELF amd64，C，22,665 符号，15,891 函数（`protoc-detect`） |
+| `reify structs ...` | 10 分钟服务默认超时，`error.code=timeout`；记录 `protoc-structs` |
+| `reify structs ... --timeout 15m` | 脚本已改为把 `--timeout` 透传给 CLI；本轮未重跑 |
+
+同目录的 `libjvm.so`（26 MiB）只做了 detect：ok，67,667 符号、54,874 函数。
+`/usr/bin/git`（4.97 MiB）60 分钟仍未完成。
+
+结论：`structs` 的当前成本不适合按“任意大二进制”宣传。大样本先用 `detect` 取索引；
+需要布局时给足超时，或等增量/缓存实现。
+
 ## 待补
 
-- 9.2 MiB `protoc` 的结构恢复：正在跑 15 分钟上限；结果按 timeout 或 ok 记录。
 - darwin/amd64、darwin/arm64、windows/arm64 没有本地 C 工具链，记为未验证。
 - 32 位、PE、Mach-O、ar 真实样本未跑；只有上游测试依据。
+- 大二进制的结构恢复性能优化（增量/缓存）未开始。

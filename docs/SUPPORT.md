@@ -14,8 +14,8 @@
 
 | 语言 | 状态 | 依据 | 已知限制 |
 | --- | --- | --- | --- |
-| C | 已验证 | `reify structs /bin/ls` 得到 27 个结构、340 个函数；上游 `test/native_recover_test.go`、`test/struct_recover_test.go` | 无调试信息时字段名是 `field_<offset>`；类型靠内存事实推断 |
-| C++ | 部分 | 后端有 C++ 结构恢复路径；上游 `test/native_recover_test.go` 的 `TestRecoveredCppMainCompiles`；本仓库只跑了 detect/结构恢复中的一部分 | 不做 Itanium demangle、vtable/RTTI、异常表语义；`std::` 类型只按内存布局看 |
+| C | 已验证 | `reify structs /bin/ls` 得到 27 个结构、340 个函数；上游 `test/native_recover_test.go`、`test/struct_recover_test.go` | 无调试信息时字段名是 `field_<offset>`；类型靠内存事实推断；5 MiB 以上可能超过 10 分钟 |
+| C++ | 部分 | 后端有 C++ 结构恢复路径；上游 `test/native_recover_test.go` 的 `TestRecoveredCppMainCompiles`；本仓库对 9.2 MiB `protoc` 的 `structs` 在 10 分钟超时，只完成 detect | 不做 Itanium demangle、vtable/RTTI、异常表语义；`std::` 类型只按内存布局看；大样本结构恢复未跑通 |
 | Rust | 部分 | 上游 `loader/language/rust` 单测、`test/language_test.go` 的 `TestRustBinaryIdentifyDemangleAndLift` | 依赖符号/编码名；strip 后只能靠扫描；本仓库未跑真实 Rust 样本 |
 | Go | 部分 | `reify detect` 对 Go 二进制识别 `language=go`；上游 `test/language_test.go` 的 Go 识别/lift/泛型测试 | 结构恢复对 Go 的 slice/string/interface 有 flavor，但未在本仓库验证大样本 |
 | Java | 已验证 | `reify java ~/Target/jar/jd-gui-1.6.6.jar` 列出 1606 个类；`--class ... --source` 输出源码 | 依赖 javajive 的反编译质量；混淆/高版本字节码可能退化 |

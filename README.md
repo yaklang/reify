@@ -240,6 +240,7 @@ Measured on Linux amd64, Go 1.27.4, 2026-12-07:
 | `reify detect /bin/ls --json` | ok, ELF, amd64, C, 247 symbols |
 | `reify structs /bin/ls --json` | 27 structs, 337 stack vars, 340 functions, 100,392 instructions, 300.0 s (GOGC=400) |
 | `reify structs /usr/bin/git --json --timeout 60m` | timeout at 60 min; recorded as `timeout` in `data/index.json` |
+| `reify structs protoc` (9.2 MiB) | timeout at the 10 min service default; `detect` returns 22,665 symbols |
 | `reify java jd-gui-1.6.6.jar --json` | 1,606 classes, 200 shown, 0.686 s |
 | `reify java ... --class ... --source` | ok, source returned |
 | MCP `initialize` + `tools/list` | 5 tools |

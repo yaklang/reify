@@ -90,11 +90,21 @@ REPORT="$OUT/$ID.json"
 LOG="$OUT/$ID.stderr.log"
 RECORD_FILE="$OUT/$ID.record.json"
 
-COMMANDLINE=$(printf '%q ' "reify" "$COMMAND" "$@" "--json")
+HAS_TIMEOUT=0
+for arg in "$@"; do
+	if [[ "$arg" == "--timeout" ]]; then
+		HAS_TIMEOUT=1
+	fi
+done
+EXTRA=()
+if [[ $HAS_TIMEOUT -eq 0 ]]; then
+	EXTRA=(--timeout "$TIMEOUT")
+fi
+COMMANDLINE=$(printf '%q ' "reify" "$COMMAND" "$@" "${EXTRA[@]}" "--json")
 COMMANDLINE=${COMMANDLINE% }
 START_NS=$(date +%s%N)
 set +e
-timeout "$TIMEOUT" "$REIFY_BIN" "$COMMAND" "$@" --json >"$REPORT" 2>"$LOG"
+timeout "$TIMEOUT" "$REIFY_BIN" "$COMMAND" "$@" "${EXTRA[@]}" --json >"$REPORT" 2>"$LOG"
 EXIT_CODE=$?
 set -e
 END_NS=$(date +%s%N)
@@ -129,6 +139,8 @@ status = env("STATUS")
 error_code = env("ERROR_CODE")
 if error.get("code"):
     error_code = error["code"]
+if error_code == "timeout":
+    status = "timeout"
 
 def integer(value, fallback=0):
     try:
