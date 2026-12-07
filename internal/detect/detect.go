@@ -1,0 +1,223 @@
+// Package detect classifies an input path before a backend is chosen. It only
+// reads headers and archive central directories; it never loads a full image.
+package detect
+
+import (
+	"archive/zip"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/wlingze/reify/schema"
+)
+
+// Info is the result of classification.
+type Info struct {
+	Kind   string
+	Format string
+	// Note explains a non-obvious classification, for example that an MZ file
+	// carries no PE header.
+	Note string
+}
+
+// Classify inspects path and names the backend family and container format.
+func Classify(path string) (Info, error) {
+	stat, err := os.Stat(path)
+	if err != nil {
+		return Info{}, err
+	}
+	if stat.IsDir() {
+		return classifyDir(path)
+	}
+	if !stat.Mode().IsRegular() {
+		return Info{Kind: schema.KindUnknown, Format: "unknown"}, fmt.Errorf("%s is not a regular file", path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return Info{}, err
+	}
+	defer file.Close()
+	return classifyReader(file, stat.Size())
+}
+
+func classifyReader(r io.ReaderAt, size int64) (Info, error) {
+	head := make([]byte, 16)
+	n, err := r.ReadAt(head, 0)
+	if err != nil && err != io.EOF {
+		return Info{}, err
+	}
+	head = head[:n]
+
+	switch {
+	case len(head) >= 4 && head[0] == 0x7f && string(head[1:4]) == "ELF":
+		return Info{Kind: schema.KindNative, Format: "elf"}, nil
+	case len(head) >= 2 && head[0] == 'M' && head[1] == 'Z':
+		if isPE(r) {
+			return Info{Kind: schema.KindNative, Format: "pe"}, nil
+		}
+		return Info{Kind: schema.KindNative, Format: "mz", Note: "MZ image without a PE header"}, nil
+	case len(head) >= 8 && isMachO(head):
+		return Info{Kind: schema.KindNative, Format: "macho"}, nil
+	case len(head) >= 8 && string(head[:8]) == "!<arch>\n":
+		return Info{Kind: schema.KindNative, Format: "archive"}, nil
+	case len(head) >= 4 && head[0] == 0xca && head[1] == 0xfe && head[2] == 0xba && head[3] == 0xbe:
+		if isJavaClass(head) {
+			return Info{Kind: schema.KindJava, Format: "class"}, nil
+		}
+		return Info{Kind: schema.KindNative, Format: "macho"}, nil
+	case len(head) >= 4 && head[0] == 'P' && head[1] == 'K':
+		return classifyZip(r, size)
+	}
+	return Info{Kind: schema.KindUnknown, Format: "unknown"}, nil
+}
+
+func isPE(r io.ReaderAt) bool {
+	var off [4]byte
+	if _, err := r.ReadAt(off[:], 0x3c); err != nil {
+		return false
+	}
+	pos := int64(binary.LittleEndian.Uint32(off[:]))
+	var sig [4]byte
+	if _, err := r.ReadAt(sig[:], pos); err != nil {
+		return false
+	}
+	return string(sig[:]) == "PE\x00\x00"
+}
+
+func isMachO(head []byte) bool {
+	if len(head) < 8 {
+		return false
+	}
+	magic := binary.BigEndian.Uint32(head[:4])
+	switch magic {
+	case 0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe:
+		return true
+	case 0xcafebabe, 0xcafebabf:
+		// Fat Mach-O and Java class share the magic. A Java class stores the
+		// minor version at 4:6 and the major version at 6:8; the major is
+		// 45..100 for every class file since JDK 1.1. A fat header stores a
+		// 32-bit architecture count at 4:8.
+		if isJavaClass(head) {
+			return false
+		}
+		count := binary.BigEndian.Uint32(head[4:8])
+		return count > 0 && count <= 64
+	}
+	return false
+}
+
+func isJavaClass(head []byte) bool {
+	if len(head) < 8 {
+		return false
+	}
+	minor := binary.BigEndian.Uint16(head[4:6])
+	major := binary.BigEndian.Uint16(head[6:8])
+	return minor <= 0xffff && major >= 45 && major <= 100
+}
+
+func classifyZip(r io.ReaderAt, size int64) (Info, error) {
+	reader, err := zip.NewReader(r, size)
+	if err != nil {
+		return Info{Kind: schema.KindUnknown, Format: "zip", Note: err.Error()}, nil
+	}
+	var classes, dex int
+	nested := 0
+	for _, file := range reader.File {
+		name := strings.ToLower(file.Name)
+		switch {
+		case strings.HasSuffix(name, ".class"):
+			classes++
+		case strings.HasSuffix(name, ".dex"):
+			dex++
+		case strings.HasSuffix(name, ".jar"), strings.HasSuffix(name, ".war"):
+			nested++
+		}
+	}
+	note := ""
+	if nested > 0 {
+		note = fmt.Sprintf("%d nested archive(s) are listed but not expanded", nested)
+	}
+	switch {
+	case classes > 0:
+		return Info{Kind: schema.KindJava, Format: "jar", Note: note}, nil
+	case dex > 0:
+		return Info{Kind: schema.KindUnknown, Format: "apk", Note: "APK/DEX input is not supported"}, nil
+	default:
+		return Info{Kind: schema.KindUnknown, Format: "zip", Note: "zip archive without .class entries"}, nil
+	}
+}
+
+// classifyDir probes a directory for a supported payload. It stops after a
+// bounded number of entries so a large tree cannot stall dispatch.
+func classifyDir(root string) (Info, error) {
+	const maxEntries = 5000
+	const maxDepth = 6
+	entries := 0
+
+	var java, native, jars int
+	var nativeFormat string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		entries++
+		if entries > maxEntries {
+			return fs.SkipAll
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr == nil {
+			depth := strings.Count(filepath.ToSlash(rel), "/")
+			if entry.IsDir() && depth >= maxDepth {
+				return fs.SkipDir
+			}
+		}
+		if entry.IsDir() {
+			name := entry.Name()
+			if name == ".git" || name == "node_modules" || name == ".idea" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		name := strings.ToLower(entry.Name())
+		switch {
+		case strings.HasSuffix(name, ".class"):
+			java++
+		case strings.HasSuffix(name, ".jar"), strings.HasSuffix(name, ".war"):
+			jars++
+		default:
+			if nativeFormat != "" {
+				return nil
+			}
+			file, openErr := os.Open(path)
+			if openErr != nil {
+				return nil
+			}
+			info, classErr := classifyReader(file, 16)
+			file.Close()
+			if classErr == nil && info.Kind == schema.KindNative {
+				native++
+				nativeFormat = info.Format
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Info{}, err
+	}
+	note := ""
+	if entries > maxEntries {
+		note = fmt.Sprintf("directory probe stopped after %d entries", maxEntries)
+	}
+	switch {
+	case java > 0 || jars > 0:
+		return Info{Kind: schema.KindJava, Format: "directory", Note: note}, nil
+	case native > 0:
+		return Info{Kind: schema.KindNative, Format: "directory", Note: fmt.Sprintf("directory contains a %s image; pass the file path, not the directory", nativeFormat)}, nil
+	default:
+		return Info{Kind: schema.KindUnknown, Format: "directory", Note: note}, nil
+	}
+}
