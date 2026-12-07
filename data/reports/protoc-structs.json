@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "command": "structs",
+  "backend": "yaklang.reify",
+  "detail": "full",
+  "input": {
+    "path": "/mnt/data/tools/protoc-29.4/bin/protoc",
+    "abs_path": "/mnt/data/tools/protoc-29.4/bin/protoc",
+    "size": 9623664,
+    "sha256": "a4846cf22d07cad25aa37d904e5f0d5b3203fe8e9bd6a5cb2befc6608b45e29b"
+  },
+  "kind": "native",
+  "format": "elf",
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "timeout",
+      "message": "context deadline exceeded"
+    }
+  ],
+  "error": {
+    "code": "timeout",
+    "message": "context deadline exceeded",
+    "backend": "yaklang.reify"
+  }
+}

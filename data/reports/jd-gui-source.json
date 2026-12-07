@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "java",
+  "backend": "javajive",
+  "detail": "full",
+  "input": {
+    "path": "/home/wlz/Target/jar/jd-gui-1.6.6.jar",
+    "abs_path": "/home/wlz/Target/jar/jd-gui-1.6.6.jar",
+    "size": 3238491,
+    "sha256": "2c9d3efa8b06438a7284139f68f6efcbfb2a11e0b9d20a3370d50189685afc0b"
+  },
+  "kind": "java",
+  "format": "jar",
+  "java": {
+    "classes": [
+      {
+        "id": "class:org/abego/treelayout/Configuration",
+        "name": "org.abego.treelayout.Configuration",
+        "internal_name": "org/abego/treelayout/Configuration",
+        "super": "java.lang.Object",
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "major_version": 49,
+        "methods": [
+          {
+            "name": "getRootLocation",
+            "descriptor": "()Lorg/abego/treelayout/Configuration$Location;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "getAlignmentInLevel",
+            "descriptor": "()Lorg/abego/treelayout/Configuration$AlignmentInLevel;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "getGapBetweenLevels",
+            "descriptor": "(I)D",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "getGapBetweenNodes",
+            "descriptor": "(Ljava/lang/Object;Ljava/lang/Object;)D",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 0,
+        "method_count": 4,
+        "source_file": "Configuration.java"
+      }
+    ],
+    "total_classes": 1606,
+    "source": "package org.abego.treelayout;\n\npublic interface Configuration<TreeNode extends Object> {\n\tpublic abstract Configuration$Location getRootLocation();\n\tpublic abstract Configuration$AlignmentInLevel getAlignmentInLevel();\n\tpublic abstract double getGapBetweenLevels(int var0);\n\tpublic abstract double getGapBetweenNodes(TreeNode var0, TreeNode var1);\n}",
+    "source_class": "org.abego.treelayout.Configuration"
+  },
+  "diagnostics": [],
+  "stats": {
+    "classes_total": 1606,
+    "elapsed_ms": 5
+  }
+}

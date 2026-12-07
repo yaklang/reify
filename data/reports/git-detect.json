@@ -1,0 +1,4000 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "detect",
+  "backend": "yaklang.reify",
+  "detail": "full",
+  "input": {
+    "path": "/usr/bin/git",
+    "abs_path": "/usr/bin/git",
+    "size": 4968112,
+    "sha256": "022c1f8ad9730bcd06f9fd4426a627be1579f2173d8ea31c33e66a11d6faad60"
+  },
+  "kind": "native",
+  "format": "elf",
+  "arch": "amd64",
+  "bits": 64,
+  "os": "unknown",
+  "byte_order": "little",
+  "language": "rust",
+  "symbols": [
+    {
+      "id": "sym:chmod",
+      "name": "chmod",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_setcancelstate",
+      "name": "pthread_setcancelstate",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:symlink",
+      "name": "symlink",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:tcsetattr",
+      "name": "tcsetattr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:chdir",
+      "name": "chdir",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fileno",
+      "name": "fileno",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_join",
+      "name": "pthread_join",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:dirname",
+      "name": "dirname",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:dup2",
+      "name": "dup2",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_cond_destroy",
+      "name": "pthread_cond_destroy",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strcasestr",
+      "name": "strcasestr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_mutexattr_destroy",
+      "name": "pthread_mutexattr_destroy",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:mktime",
+      "name": "mktime",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:memset",
+      "name": "memset",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:ftell",
+      "name": "ftell",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:setsid",
+      "name": "setsid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:shutdown",
+      "name": "shutdown",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:dcngettext",
+      "name": "dcngettext",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:mmap64",
+      "name": "mmap64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:gnu_get_libc_version",
+      "name": "gnu_get_libc_version",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_sigmask",
+      "name": "pthread_sigmask",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:close",
+      "name": "close",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:utime",
+      "name": "utime",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:ioctl",
+      "name": "ioctl",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:abort",
+      "name": "abort",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_setspecific",
+      "name": "pthread_setspecific",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:memchr",
+      "name": "memchr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__isoc23_strtoimax",
+      "name": "__isoc23_strtoimax",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:clock_gettime",
+      "name": "clock_gettime",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:nl_langinfo",
+      "name": "nl_langinfo",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__fprintf_chk",
+      "name": "__fprintf_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:isatty",
+      "name": "isatty",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__gmon_start__",
+      "name": "__gmon_start__",
+      "kind": "unknown",
+      "imported": true
+    },
+    {
+      "id": "sym:puts",
+      "name": "puts",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:uname",
+      "name": "uname",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fseek",
+      "name": "fseek",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_cond_signal",
+      "name": "pthread_cond_signal",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:textdomain",
+      "name": "textdomain",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_set_character_tables_8",
+      "name": "pcre2_set_character_tables_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:select",
+      "name": "select",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:execvp",
+      "name": "execvp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:exit",
+      "name": "exit",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__assert_fail",
+      "name": "__assert_fail",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__printf_chk",
+      "name": "__printf_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getaddrinfo",
+      "name": "getaddrinfo",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strcasecmp",
+      "name": "strcasecmp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:bindtextdomain",
+      "name": "bindtextdomain",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:gettimeofday",
+      "name": "gettimeofday",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:setvbuf",
+      "name": "setvbuf",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:putchar",
+      "name": "putchar",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strpbrk",
+      "name": "strpbrk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:execl",
+      "name": "execl",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_deflateSetHeader",
+      "name": "zng_deflateSetHeader",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:read",
+      "name": "read",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strncmp",
+      "name": "strncmp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:malloc",
+      "name": "malloc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:setitimer",
+      "name": "setitimer",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sigfillset",
+      "name": "sigfillset",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:dup",
+      "name": "dup",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:regexec",
+      "name": "regexec",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:execlp",
+      "name": "execlp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__uflow",
+      "name": "__uflow",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_deflateInit",
+      "name": "zng_deflateInit",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:pcre2_get_error_message_8",
+      "name": "pcre2_get_error_message_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:unlink",
+      "name": "unlink",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:rmdir",
+      "name": "rmdir",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:_obstack_newchunk",
+      "name": "_obstack_newchunk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:_exit",
+      "name": "_exit",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_cond_timedwait",
+      "name": "pthread_cond_timedwait",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__memcpy_chk",
+      "name": "__memcpy_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__cxa_atexit",
+      "name": "__cxa_atexit",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:setsockopt",
+      "name": "setsockopt",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__isoc23_fscanf",
+      "name": "__isoc23_fscanf",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sysconf",
+      "name": "sysconf",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strchrnul",
+      "name": "strchrnul",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getpid",
+      "name": "getpid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_pattern_info_8",
+      "name": "pcre2_pattern_info_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:pthread_mutex_init",
+      "name": "pthread_mutex_init",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fgets",
+      "name": "fgets",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__vsnprintf_chk",
+      "name": "__vsnprintf_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:freopen64",
+      "name": "freopen64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:iconv_open",
+      "name": "iconv_open",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getpwuid",
+      "name": "getpwuid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:_ITM_deregisterTMCloneTable",
+      "name": "_ITM_deregisterTMCloneTable",
+      "kind": "unknown",
+      "imported": true
+    },
+    {
+      "id": "sym:geteuid",
+      "name": "geteuid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:ungetc",
+      "name": "ungetc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_create",
+      "name": "pthread_create",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fputc",
+      "name": "fputc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:freeaddrinfo",
+      "name": "freeaddrinfo",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:free",
+      "name": "free",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strlen",
+      "name": "strlen",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:_ITM_registerTMCloneTable",
+      "name": "_ITM_registerTMCloneTable",
+      "kind": "unknown",
+      "imported": true
+    },
+    {
+      "id": "sym:ferror",
+      "name": "ferror",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:stat64",
+      "name": "stat64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_jit_match_8",
+      "name": "pcre2_jit_match_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:opendir",
+      "name": "opendir",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_cond_init",
+      "name": "pthread_cond_init",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__xpg_basename",
+      "name": "__xpg_basename",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__vfprintf_chk",
+      "name": "__vfprintf_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:mkstemp64",
+      "name": "mkstemp64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:listen",
+      "name": "listen",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__ctype_b_loc",
+      "name": "__ctype_b_loc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__cxa_finalize",
+      "name": "__cxa_finalize",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:statvfs64",
+      "name": "statvfs64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:link",
+      "name": "link",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_mutexattr_init",
+      "name": "pthread_mutexattr_init",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fgetc",
+      "name": "fgetc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_key_create",
+      "name": "pthread_key_create",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fdopen",
+      "name": "fdopen",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strrchr",
+      "name": "strrchr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_inflateReset",
+      "name": "zng_inflateReset",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:getpagesize",
+      "name": "getpagesize",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:statfs64",
+      "name": "statfs64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getrandom",
+      "name": "getrandom",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_inflateInit",
+      "name": "zng_inflateInit",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:pipe",
+      "name": "pipe",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:regerror",
+      "name": "regerror",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sleep",
+      "name": "sleep",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fsync",
+      "name": "fsync",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:iconv",
+      "name": "iconv",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_self",
+      "name": "pthread_self",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:poll",
+      "name": "poll",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_compile_8",
+      "name": "pcre2_compile_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:gmtime_r",
+      "name": "gmtime_r",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:kill",
+      "name": "kill",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strerror",
+      "name": "strerror",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:open64",
+      "name": "open64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strstr",
+      "name": "strstr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sigprocmask",
+      "name": "sigprocmask",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_deflate",
+      "name": "zng_deflate",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:sigaction",
+      "name": "sigaction",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_match_8",
+      "name": "pcre2_match_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:socketpair",
+      "name": "socketpair",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:rewind",
+      "name": "rewind",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fstat64",
+      "name": "fstat64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_exit",
+      "name": "pthread_exit",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_compile_context_create_8",
+      "name": "pcre2_compile_context_create_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:fputs",
+      "name": "fputs",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:ftruncate64",
+      "name": "ftruncate64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:readlink",
+      "name": "readlink",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:obstack_free",
+      "name": "obstack_free",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__isoc23_sscanf",
+      "name": "__isoc23_sscanf",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:connect",
+      "name": "connect",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:gethostname",
+      "name": "gethostname",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:regcomp",
+      "name": "regcomp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:execve",
+      "name": "execve",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getpgid",
+      "name": "getpgid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:tcgetattr",
+      "name": "tcgetattr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fcntl64",
+      "name": "fcntl64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:inotify_init1",
+      "name": "inotify_init1",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_inflateEnd",
+      "name": "zng_inflateEnd",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:raise",
+      "name": "raise",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:putc",
+      "name": "putc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:signal",
+      "name": "signal",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strspn",
+      "name": "strspn",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:setbuf",
+      "name": "setbuf",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:memmove",
+      "name": "memmove",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strchr",
+      "name": "strchr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:waitpid",
+      "name": "waitpid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_crc32",
+      "name": "zng_crc32",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:socket",
+      "name": "socket",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fread",
+      "name": "fread",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:setenv",
+      "name": "setenv",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getrlimit64",
+      "name": "getrlimit64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__isoc23_strtoull",
+      "name": "__isoc23_strtoull",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getenv",
+      "name": "getenv",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:alarm",
+      "name": "alarm",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__open64_2",
+      "name": "__open64_2",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_maketables_8",
+      "name": "pcre2_maketables_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:_obstack_begin",
+      "name": "_obstack_begin",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pread64",
+      "name": "pread64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__errno_location",
+      "name": "__errno_location",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:qsort",
+      "name": "qsort",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_match_data_free_8",
+      "name": "pcre2_match_data_free_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:strdup",
+      "name": "strdup",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:dcgettext",
+      "name": "dcgettext",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sigaddset",
+      "name": "sigaddset",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strncasecmp",
+      "name": "strncasecmp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__stack_chk_fail",
+      "name": "__stack_chk_fail",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getnameinfo",
+      "name": "getnameinfo",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_config_8",
+      "name": "pcre2_config_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:strcmp",
+      "name": "strcmp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__memset_chk",
+      "name": "__memset_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__fread_chk",
+      "name": "__fread_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_key_delete",
+      "name": "pthread_key_delete",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getcwd",
+      "name": "getcwd",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:inotify_rm_watch",
+      "name": "inotify_rm_watch",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_general_context_create_8",
+      "name": "pcre2_general_context_create_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:__isoc23_strtol",
+      "name": "__isoc23_strtol",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_deflateInit2",
+      "name": "zng_deflateInit2",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:pcre2_code_free_8",
+      "name": "pcre2_code_free_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:lstat64",
+      "name": "lstat64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:srand",
+      "name": "srand",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getuid",
+      "name": "getuid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_getspecific",
+      "name": "pthread_getspecific",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_get_ovector_pointer_8",
+      "name": "pcre2_get_ovector_pointer_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:zng_deflateEnd",
+      "name": "zng_deflateEnd",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:pthread_cond_wait",
+      "name": "pthread_cond_wait",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_mutexattr_settype",
+      "name": "pthread_mutexattr_settype",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:memmem",
+      "name": "memmem",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_deflateBound",
+      "name": "zng_deflateBound",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:regfree",
+      "name": "regfree",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:mkdtemp",
+      "name": "mkdtemp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:memcmp",
+      "name": "memcmp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:calloc",
+      "name": "calloc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_inflate",
+      "name": "zng_inflate",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:munmap",
+      "name": "munmap",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:feof",
+      "name": "feof",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:writev",
+      "name": "writev",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fclose",
+      "name": "fclose",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:flockfile",
+      "name": "flockfile",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:inotify_add_watch",
+      "name": "inotify_add_watch",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:localtime_r",
+      "name": "localtime_r",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:lseek64",
+      "name": "lseek64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:unsetenv",
+      "name": "unsetenv",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__isoc23_strtoumax",
+      "name": "__isoc23_strtoumax",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:bind_textdomain_codeset",
+      "name": "bind_textdomain_codeset",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:zng_deflateReset",
+      "name": "zng_deflateReset",
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:funlockfile",
+      "name": "funlockfile",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:closedir",
+      "name": "closedir",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_general_context_free_8",
+      "name": "pcre2_general_context_free_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:strcspn",
+      "name": "strcspn",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:clearerr",
+      "name": "clearerr",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__snprintf_chk",
+      "name": "__snprintf_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:access",
+      "name": "access",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fork",
+      "name": "fork",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sigemptyset",
+      "name": "sigemptyset",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getppid",
+      "name": "getppid",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fopen64",
+      "name": "fopen64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:bind",
+      "name": "bind",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fwrite",
+      "name": "fwrite",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_mutex_lock",
+      "name": "pthread_mutex_lock",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:realloc",
+      "name": "realloc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:setlocale",
+      "name": "setlocale",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_match_data_create_from_pattern_8",
+      "name": "pcre2_match_data_create_from_pattern_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:pcre2_compile_context_free_8",
+      "name": "pcre2_compile_context_free_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:perror",
+      "name": "perror",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:rand",
+      "name": "rand",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:gai_strerror",
+      "name": "gai_strerror",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__memmove_chk",
+      "name": "__memmove_chk",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__isoc23_strtoul",
+      "name": "__isoc23_strtoul",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_mutex_destroy",
+      "name": "pthread_mutex_destroy",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getdelim",
+      "name": "getdelim",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:__libc_start_main",
+      "name": "__libc_start_main",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:write",
+      "name": "write",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_cond_broadcast",
+      "name": "pthread_cond_broadcast",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strftime",
+      "name": "strftime",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:tcgetpgrp",
+      "name": "tcgetpgrp",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_jit_compile_8",
+      "name": "pcre2_jit_compile_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:accept",
+      "name": "accept",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sysinfo",
+      "name": "sysinfo",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pthread_mutex_unlock",
+      "name": "pthread_mutex_unlock",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:umask",
+      "name": "umask",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:memcpy",
+      "name": "memcpy",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getpwnam",
+      "name": "getpwnam",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:iconv_close",
+      "name": "iconv_close",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:rename",
+      "name": "rename",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:sync_file_range",
+      "name": "sync_file_range",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:strtod",
+      "name": "strtod",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:readdir64",
+      "name": "readdir64",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:mkdir",
+      "name": "mkdir",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:fflush",
+      "name": "fflush",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:getc",
+      "name": "getc",
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:pcre2_maketables_free_8",
+      "name": "pcre2_maketables_free_8",
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4bd5e0:__environ",
+      "name": "__environ",
+      "address": 4969952,
+      "size": 8,
+      "kind": "object",
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4bd5f0:stdin",
+      "name": "stdin",
+      "address": 4969968,
+      "size": 8,
+      "kind": "object",
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4bd5e0:environ",
+      "name": "environ",
+      "address": 4969952,
+      "size": 8,
+      "kind": "object",
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x399680:error",
+      "name": "error",
+      "address": 3774080,
+      "size": 193,
+      "kind": "function"
+    },
+    {
+      "id": "sym:0x4bd600:stderr",
+      "name": "stderr",
+      "address": 4969984,
+      "size": 8,
+      "kind": "object",
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4bd608:stdout",
+      "name": "stdout",
+      "address": 4969992,
+      "size": 8,
+      "kind": "object",
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7a8:chmod",
+      "name": "chmod",
+      "address": 4900776,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7b0:pthread_setcancelstate",
+      "name": "pthread_setcancelstate",
+      "address": 4900784,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7b8:symlink",
+      "name": "symlink",
+      "address": 4900792,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7c0:tcsetattr",
+      "name": "tcsetattr",
+      "address": 4900800,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7c8:chdir",
+      "name": "chdir",
+      "address": 4900808,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7d0:fileno",
+      "name": "fileno",
+      "address": 4900816,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7d8:pthread_join",
+      "name": "pthread_join",
+      "address": 4900824,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7e0:dirname",
+      "name": "dirname",
+      "address": 4900832,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7e8:dup2",
+      "name": "dup2",
+      "address": 4900840,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7f0:pthread_cond_destroy",
+      "name": "pthread_cond_destroy",
+      "address": 4900848,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac7f8:strcasestr",
+      "name": "strcasestr",
+      "address": 4900856,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac800:pthread_mutexattr_destroy",
+      "name": "pthread_mutexattr_destroy",
+      "address": 4900864,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac808:mktime",
+      "name": "mktime",
+      "address": 4900872,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac810:memset",
+      "name": "memset",
+      "address": 4900880,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac818:ftell",
+      "name": "ftell",
+      "address": 4900888,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac820:setsid",
+      "name": "setsid",
+      "address": 4900896,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac828:shutdown",
+      "name": "shutdown",
+      "address": 4900904,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac830:dcngettext",
+      "name": "dcngettext",
+      "address": 4900912,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac838:mmap64",
+      "name": "mmap64",
+      "address": 4900920,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac840:gnu_get_libc_version",
+      "name": "gnu_get_libc_version",
+      "address": 4900928,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac848:pthread_sigmask",
+      "name": "pthread_sigmask",
+      "address": 4900936,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac850:close",
+      "name": "close",
+      "address": 4900944,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac858:utime",
+      "name": "utime",
+      "address": 4900952,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac860:ioctl",
+      "name": "ioctl",
+      "address": 4900960,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac868:abort",
+      "name": "abort",
+      "address": 4900968,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac870:pthread_setspecific",
+      "name": "pthread_setspecific",
+      "address": 4900976,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac878:memchr",
+      "name": "memchr",
+      "address": 4900984,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac880:__isoc23_strtoimax",
+      "name": "__isoc23_strtoimax",
+      "address": 4900992,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac888:clock_gettime",
+      "name": "clock_gettime",
+      "address": 4901000,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac890:nl_langinfo",
+      "name": "nl_langinfo",
+      "address": 4901008,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac898:__fprintf_chk",
+      "name": "__fprintf_chk",
+      "address": 4901016,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8a0:isatty",
+      "name": "isatty",
+      "address": 4901024,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8a8:__gmon_start__",
+      "name": "__gmon_start__",
+      "address": 4901032,
+      "size": 8,
+      "kind": "unknown",
+      "imported": true
+    },
+    {
+      "id": "sym:0x4ac8b0:puts",
+      "name": "puts",
+      "address": 4901040,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8b8:uname",
+      "name": "uname",
+      "address": 4901048,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8c0:fseek",
+      "name": "fseek",
+      "address": 4901056,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8c8:pthread_cond_signal",
+      "name": "pthread_cond_signal",
+      "address": 4901064,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8d0:textdomain",
+      "name": "textdomain",
+      "address": 4901072,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8d8:pcre2_set_character_tables_8",
+      "name": "pcre2_set_character_tables_8",
+      "address": 4901080,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4ac8e0:select",
+      "name": "select",
+      "address": 4901088,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8e8:execvp",
+      "name": "execvp",
+      "address": 4901096,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8f0:exit",
+      "name": "exit",
+      "address": 4901104,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac8f8:__assert_fail",
+      "name": "__assert_fail",
+      "address": 4901112,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac900:__printf_chk",
+      "name": "__printf_chk",
+      "address": 4901120,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac908:getaddrinfo",
+      "name": "getaddrinfo",
+      "address": 4901128,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac910:strcasecmp",
+      "name": "strcasecmp",
+      "address": 4901136,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac918:bindtextdomain",
+      "name": "bindtextdomain",
+      "address": 4901144,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac920:gettimeofday",
+      "name": "gettimeofday",
+      "address": 4901152,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac928:setvbuf",
+      "name": "setvbuf",
+      "address": 4901160,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac930:putchar",
+      "name": "putchar",
+      "address": 4901168,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac938:strpbrk",
+      "name": "strpbrk",
+      "address": 4901176,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac940:execl",
+      "name": "execl",
+      "address": 4901184,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac948:zng_deflateSetHeader",
+      "name": "zng_deflateSetHeader",
+      "address": 4901192,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4ac950:read",
+      "name": "read",
+      "address": 4901200,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac958:strncmp",
+      "name": "strncmp",
+      "address": 4901208,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac960:malloc",
+      "name": "malloc",
+      "address": 4901216,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac968:setitimer",
+      "name": "setitimer",
+      "address": 4901224,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac970:sigfillset",
+      "name": "sigfillset",
+      "address": 4901232,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac978:dup",
+      "name": "dup",
+      "address": 4901240,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac980:regexec",
+      "name": "regexec",
+      "address": 4901248,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac988:execlp",
+      "name": "execlp",
+      "address": 4901256,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac990:__uflow",
+      "name": "__uflow",
+      "address": 4901264,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac998:zng_deflateInit",
+      "name": "zng_deflateInit",
+      "address": 4901272,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4ac9a0:pcre2_get_error_message_8",
+      "name": "pcre2_get_error_message_8",
+      "address": 4901280,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4ac9a8:unlink",
+      "name": "unlink",
+      "address": 4901288,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9b0:rmdir",
+      "name": "rmdir",
+      "address": 4901296,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9b8:_obstack_newchunk",
+      "name": "_obstack_newchunk",
+      "address": 4901304,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9c0:_exit",
+      "name": "_exit",
+      "address": 4901312,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9c8:pthread_cond_timedwait",
+      "name": "pthread_cond_timedwait",
+      "address": 4901320,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9d0:__memcpy_chk",
+      "name": "__memcpy_chk",
+      "address": 4901328,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9d8:__cxa_atexit",
+      "name": "__cxa_atexit",
+      "address": 4901336,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9e0:setsockopt",
+      "name": "setsockopt",
+      "address": 4901344,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9e8:__isoc23_fscanf",
+      "name": "__isoc23_fscanf",
+      "address": 4901352,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9f0:sysconf",
+      "name": "sysconf",
+      "address": 4901360,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ac9f8:strchrnul",
+      "name": "strchrnul",
+      "address": 4901368,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca00:getpid",
+      "name": "getpid",
+      "address": 4901376,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca08:pcre2_pattern_info_8",
+      "name": "pcre2_pattern_info_8",
+      "address": 4901384,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4aca10:pthread_mutex_init",
+      "name": "pthread_mutex_init",
+      "address": 4901392,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca18:fgets",
+      "name": "fgets",
+      "address": 4901400,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca20:__vsnprintf_chk",
+      "name": "__vsnprintf_chk",
+      "address": 4901408,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca28:freopen64",
+      "name": "freopen64",
+      "address": 4901416,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca30:iconv_open",
+      "name": "iconv_open",
+      "address": 4901424,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca38:getpwuid",
+      "name": "getpwuid",
+      "address": 4901432,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca40:_ITM_deregisterTMCloneTable",
+      "name": "_ITM_deregisterTMCloneTable",
+      "address": 4901440,
+      "size": 8,
+      "kind": "unknown",
+      "imported": true
+    },
+    {
+      "id": "sym:0x4aca48:geteuid",
+      "name": "geteuid",
+      "address": 4901448,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca50:ungetc",
+      "name": "ungetc",
+      "address": 4901456,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca58:pthread_create",
+      "name": "pthread_create",
+      "address": 4901464,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca60:fputc",
+      "name": "fputc",
+      "address": 4901472,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca68:freeaddrinfo",
+      "name": "freeaddrinfo",
+      "address": 4901480,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca70:free",
+      "name": "free",
+      "address": 4901488,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca78:strlen",
+      "name": "strlen",
+      "address": 4901496,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca80:_ITM_registerTMCloneTable",
+      "name": "_ITM_registerTMCloneTable",
+      "address": 4901504,
+      "size": 8,
+      "kind": "unknown",
+      "imported": true
+    },
+    {
+      "id": "sym:0x4aca88:ferror",
+      "name": "ferror",
+      "address": 4901512,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca90:stat64",
+      "name": "stat64",
+      "address": 4901520,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aca98:pcre2_jit_match_8",
+      "name": "pcre2_jit_match_8",
+      "address": 4901528,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acaa0:opendir",
+      "name": "opendir",
+      "address": 4901536,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acaa8:pthread_cond_init",
+      "name": "pthread_cond_init",
+      "address": 4901544,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acab0:__xpg_basename",
+      "name": "__xpg_basename",
+      "address": 4901552,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acab8:__vfprintf_chk",
+      "name": "__vfprintf_chk",
+      "address": 4901560,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acac0:mkstemp64",
+      "name": "mkstemp64",
+      "address": 4901568,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acac8:listen",
+      "name": "listen",
+      "address": 4901576,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acad0:__ctype_b_loc",
+      "name": "__ctype_b_loc",
+      "address": 4901584,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acad8:__cxa_finalize",
+      "name": "__cxa_finalize",
+      "address": 4901592,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acae0:statvfs64",
+      "name": "statvfs64",
+      "address": 4901600,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acae8:link",
+      "name": "link",
+      "address": 4901608,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acaf0:pthread_mutexattr_init",
+      "name": "pthread_mutexattr_init",
+      "address": 4901616,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acaf8:fgetc",
+      "name": "fgetc",
+      "address": 4901624,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb00:pthread_key_create",
+      "name": "pthread_key_create",
+      "address": 4901632,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb08:fdopen",
+      "name": "fdopen",
+      "address": 4901640,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb10:strrchr",
+      "name": "strrchr",
+      "address": 4901648,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb18:zng_inflateReset",
+      "name": "zng_inflateReset",
+      "address": 4901656,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acb20:getpagesize",
+      "name": "getpagesize",
+      "address": 4901664,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb28:statfs64",
+      "name": "statfs64",
+      "address": 4901672,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb30:getrandom",
+      "name": "getrandom",
+      "address": 4901680,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb38:zng_inflateInit",
+      "name": "zng_inflateInit",
+      "address": 4901688,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acb40:pipe",
+      "name": "pipe",
+      "address": 4901696,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb48:regerror",
+      "name": "regerror",
+      "address": 4901704,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb50:sleep",
+      "name": "sleep",
+      "address": 4901712,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb58:fsync",
+      "name": "fsync",
+      "address": 4901720,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb60:iconv",
+      "name": "iconv",
+      "address": 4901728,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb68:pthread_self",
+      "name": "pthread_self",
+      "address": 4901736,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb70:poll",
+      "name": "poll",
+      "address": 4901744,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb78:pcre2_compile_8",
+      "name": "pcre2_compile_8",
+      "address": 4901752,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acb80:gmtime_r",
+      "name": "gmtime_r",
+      "address": 4901760,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb88:kill",
+      "name": "kill",
+      "address": 4901768,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb90:strerror",
+      "name": "strerror",
+      "address": 4901776,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acb98:open64",
+      "name": "open64",
+      "address": 4901784,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acba0:strstr",
+      "name": "strstr",
+      "address": 4901792,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acba8:sigprocmask",
+      "name": "sigprocmask",
+      "address": 4901800,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acbb0:zng_deflate",
+      "name": "zng_deflate",
+      "address": 4901808,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acbb8:sigaction",
+      "name": "sigaction",
+      "address": 4901816,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acbc0:pcre2_match_8",
+      "name": "pcre2_match_8",
+      "address": 4901824,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acbc8:socketpair",
+      "name": "socketpair",
+      "address": 4901832,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acbd0:rewind",
+      "name": "rewind",
+      "address": 4901840,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acbd8:fstat64",
+      "name": "fstat64",
+      "address": 4901848,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acbe0:pthread_exit",
+      "name": "pthread_exit",
+      "address": 4901856,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acbe8:pcre2_compile_context_create_8",
+      "name": "pcre2_compile_context_create_8",
+      "address": 4901864,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acbf0:fputs",
+      "name": "fputs",
+      "address": 4901872,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acbf8:ftruncate64",
+      "name": "ftruncate64",
+      "address": 4901880,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc00:readlink",
+      "name": "readlink",
+      "address": 4901888,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc08:obstack_free",
+      "name": "obstack_free",
+      "address": 4901896,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc10:__isoc23_sscanf",
+      "name": "__isoc23_sscanf",
+      "address": 4901904,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc18:connect",
+      "name": "connect",
+      "address": 4901912,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc20:gethostname",
+      "name": "gethostname",
+      "address": 4901920,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc28:regcomp",
+      "name": "regcomp",
+      "address": 4901928,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc30:execve",
+      "name": "execve",
+      "address": 4901936,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc38:getpgid",
+      "name": "getpgid",
+      "address": 4901944,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc40:tcgetattr",
+      "name": "tcgetattr",
+      "address": 4901952,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc48:fcntl64",
+      "name": "fcntl64",
+      "address": 4901960,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc50:inotify_init1",
+      "name": "inotify_init1",
+      "address": 4901968,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc58:zng_inflateEnd",
+      "name": "zng_inflateEnd",
+      "address": 4901976,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acc60:raise",
+      "name": "raise",
+      "address": 4901984,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc68:putc",
+      "name": "putc",
+      "address": 4901992,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc70:signal",
+      "name": "signal",
+      "address": 4902000,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc78:strspn",
+      "name": "strspn",
+      "address": 4902008,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc80:setbuf",
+      "name": "setbuf",
+      "address": 4902016,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc88:memmove",
+      "name": "memmove",
+      "address": 4902024,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc90:strchr",
+      "name": "strchr",
+      "address": 4902032,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acc98:waitpid",
+      "name": "waitpid",
+      "address": 4902040,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acca0:zng_crc32",
+      "name": "zng_crc32",
+      "address": 4902048,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acca8:socket",
+      "name": "socket",
+      "address": 4902056,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4accb0:fread",
+      "name": "fread",
+      "address": 4902064,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4accb8:setenv",
+      "name": "setenv",
+      "address": 4902072,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4accc0:getrlimit64",
+      "name": "getrlimit64",
+      "address": 4902080,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4accc8:__isoc23_strtoull",
+      "name": "__isoc23_strtoull",
+      "address": 4902088,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4accd0:getenv",
+      "name": "getenv",
+      "address": 4902096,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4accd8:alarm",
+      "name": "alarm",
+      "address": 4902104,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acce0:__open64_2",
+      "name": "__open64_2",
+      "address": 4902112,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acce8:pcre2_maketables_8",
+      "name": "pcre2_maketables_8",
+      "address": 4902120,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4accf0:_obstack_begin",
+      "name": "_obstack_begin",
+      "address": 4902128,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4accf8:pread64",
+      "name": "pread64",
+      "address": 4902136,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd00:__errno_location",
+      "name": "__errno_location",
+      "address": 4902144,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd08:qsort",
+      "name": "qsort",
+      "address": 4902152,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd10:pcre2_match_data_free_8",
+      "name": "pcre2_match_data_free_8",
+      "address": 4902160,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acd18:strdup",
+      "name": "strdup",
+      "address": 4902168,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd20:dcgettext",
+      "name": "dcgettext",
+      "address": 4902176,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd28:sigaddset",
+      "name": "sigaddset",
+      "address": 4902184,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd30:strncasecmp",
+      "name": "strncasecmp",
+      "address": 4902192,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd38:__stack_chk_fail",
+      "name": "__stack_chk_fail",
+      "address": 4902200,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd40:getnameinfo",
+      "name": "getnameinfo",
+      "address": 4902208,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd48:pcre2_config_8",
+      "name": "pcre2_config_8",
+      "address": 4902216,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acd50:strcmp",
+      "name": "strcmp",
+      "address": 4902224,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd58:__memset_chk",
+      "name": "__memset_chk",
+      "address": 4902232,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd60:__fread_chk",
+      "name": "__fread_chk",
+      "address": 4902240,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd68:pthread_key_delete",
+      "name": "pthread_key_delete",
+      "address": 4902248,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd70:getcwd",
+      "name": "getcwd",
+      "address": 4902256,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd78:inotify_rm_watch",
+      "name": "inotify_rm_watch",
+      "address": 4902264,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd80:pcre2_general_context_create_8",
+      "name": "pcre2_general_context_create_8",
+      "address": 4902272,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acd88:__isoc23_strtol",
+      "name": "__isoc23_strtol",
+      "address": 4902280,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acd90:zng_deflateInit2",
+      "name": "zng_deflateInit2",
+      "address": 4902288,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acd98:pcre2_code_free_8",
+      "name": "pcre2_code_free_8",
+      "address": 4902296,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acda0:lstat64",
+      "name": "lstat64",
+      "address": 4902304,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acda8:srand",
+      "name": "srand",
+      "address": 4902312,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acdb0:getuid",
+      "name": "getuid",
+      "address": 4902320,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acdb8:pthread_getspecific",
+      "name": "pthread_getspecific",
+      "address": 4902328,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acdc0:pcre2_get_ovector_pointer_8",
+      "name": "pcre2_get_ovector_pointer_8",
+      "address": 4902336,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4acdc8:zng_deflateEnd",
+      "name": "zng_deflateEnd",
+      "address": 4902344,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acdd0:pthread_cond_wait",
+      "name": "pthread_cond_wait",
+      "address": 4902352,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acdd8:pthread_mutexattr_settype",
+      "name": "pthread_mutexattr_settype",
+      "address": 4902360,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acde0:memmem",
+      "name": "memmem",
+      "address": 4902368,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acde8:zng_deflateBound",
+      "name": "zng_deflateBound",
+      "address": 4902376,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4acdf0:regfree",
+      "name": "regfree",
+      "address": 4902384,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acdf8:mkdtemp",
+      "name": "mkdtemp",
+      "address": 4902392,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace00:memcmp",
+      "name": "memcmp",
+      "address": 4902400,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace08:calloc",
+      "name": "calloc",
+      "address": 4902408,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace10:zng_inflate",
+      "name": "zng_inflate",
+      "address": 4902416,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4ace18:munmap",
+      "name": "munmap",
+      "address": 4902424,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace20:feof",
+      "name": "feof",
+      "address": 4902432,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace28:writev",
+      "name": "writev",
+      "address": 4902440,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace30:fclose",
+      "name": "fclose",
+      "address": 4902448,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace38:flockfile",
+      "name": "flockfile",
+      "address": 4902456,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace40:inotify_add_watch",
+      "name": "inotify_add_watch",
+      "address": 4902464,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace48:localtime_r",
+      "name": "localtime_r",
+      "address": 4902472,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace50:lseek64",
+      "name": "lseek64",
+      "address": 4902480,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace58:unsetenv",
+      "name": "unsetenv",
+      "address": 4902488,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace60:__isoc23_strtoumax",
+      "name": "__isoc23_strtoumax",
+      "address": 4902496,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace68:bind_textdomain_codeset",
+      "name": "bind_textdomain_codeset",
+      "address": 4902504,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace70:zng_deflateReset",
+      "name": "zng_deflateReset",
+      "address": 4902512,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libz-ng.so.2"
+    },
+    {
+      "id": "sym:0x4ace78:funlockfile",
+      "name": "funlockfile",
+      "address": 4902520,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace80:closedir",
+      "name": "closedir",
+      "address": 4902528,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace88:pcre2_general_context_free_8",
+      "name": "pcre2_general_context_free_8",
+      "address": 4902536,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libpcre2-8.so.0"
+    },
+    {
+      "id": "sym:0x4ace90:strcspn",
+      "name": "strcspn",
+      "address": 4902544,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4ace98:clearerr",
+      "name": "clearerr",
+      "address": 4902552,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acea0:__snprintf_chk",
+      "name": "__snprintf_chk",
+      "address": 4902560,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acea8:access",
+      "name": "access",
+      "address": 4902568,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aceb0:fork",
+      "name": "fork",
+      "address": 4902576,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aceb8:sigemptyset",
+      "name": "sigemptyset",
+      "address": 4902584,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acec0:getppid",
+      "name": "getppid",
+      "address": 4902592,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4acec8:fopen64",
+      "name": "fopen64",
+      "address": 4902600,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    },
+    {
+      "id": "sym:0x4aced0:bind",
+      "name": "bind",
+      "address": 4902608,
+      "size": 8,
+      "kind": "function",
+      "imported": true,
+      "library": "libc.so.6"
+    }
+  ],
+  "functions": [
+    {
+      "id": "fn:0x399680:error",
+      "name": "error",
+      "address": 3774080,
+      "size": 193
+    }
+  ],
+  "diagnostics": [],
+  "stats": {
+    "symbols_total": 534,
+    "functions_total": 1,
+    "sections": 28,
+    "elapsed_ms": 6,
+    "truncated_symbols": 34
+  },
+  "truncated": [
+    "symbols"
+  ]
+}

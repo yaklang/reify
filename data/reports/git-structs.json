@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "command": "structs",
+  "backend": "yaklang.reify",
+  "detail": "full",
+  "input": {
+    "path": "/usr/bin/git",
+    "abs_path": "/usr/bin/git",
+    "size": 4968112,
+    "sha256": "022c1f8ad9730bcd06f9fd4426a627be1579f2173d8ea31c33e66a11d6faad60"
+  },
+  "kind": "native",
+  "format": "elf",
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "timeout",
+      "message": "context deadline exceeded"
+    }
+  ],
+  "error": {
+    "code": "timeout",
+    "message": "context deadline exceeded",
+    "backend": "yaklang.reify"
+  }
+}

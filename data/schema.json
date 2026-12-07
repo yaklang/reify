@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ssa.to/schemas/reify-data-v1.json",
+  "title": "reify reproducible analysis index",
+  "description": "Samples and build baselines produced by scripts/collect-binary-data.sh and scripts/build-matrix.sh. Field names are stable; ssa.to may consume this file directly.",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "generator", "tool", "samples", "builds"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "generator": { "type": "string" },
+    "tool": { "$ref": "#/$defs/tool" },
+    "samples": { "type": "array", "items": { "$ref": "#/$defs/sample" } },
+    "builds": { "type": "array", "items": { "$ref": "#/$defs/build" } }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "required": ["name", "version", "commit"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "commit": { "type": "string" },
+        "build_time": { "type": "string" }
+      }
+    },
+    "hash": {
+      "anyOf": [
+        { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        { "const": "" }
+      ]
+    },
+    "sample": {
+      "type": "object",
+      "required": [
+        "id", "path", "sha256", "size", "format", "arch", "language",
+        "command", "timestamp", "status", "error_code", "reify", "summary", "output"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/hash" },
+        "size": { "type": "integer", "minimum": 0 },
+        "format": {
+          "type": "string",
+          "enum": ["elf", "pe", "macho", "coff", "archive", "mz", "jar", "class", "directory", "unknown"]
+        },
+        "arch": { "type": "string" },
+        "language": { "type": "string" },
+        "command": { "type": "string", "minLength": 1 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "status": { "enum": ["ok", "failed", "timeout", "skipped", "unverified"] },
+        "error_code": { "type": "string" },
+        "reify": { "$ref": "#/$defs/tool" },
+        "summary": {
+          "type": "object",
+          "required": ["symbols", "functions", "structs", "classes", "instructions", "elapsed_ms"],
+          "additionalProperties": false,
+          "properties": {
+            "symbols": { "type": "integer", "minimum": 0 },
+            "functions": { "type": "integer", "minimum": 0 },
+            "structs": { "type": "integer", "minimum": 0 },
+            "classes": { "type": "integer", "minimum": 0 },
+            "instructions": { "type": "integer", "minimum": 0 },
+            "elapsed_ms": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "output": { "type": "string", "description": "path to the full JSON report" },
+        "notes": { "type": "string" }
+      }
+    },
+    "build": {
+      "type": "object",
+      "required": [
+        "id", "platform", "arch", "go_version", "cgo", "tags", "ldflags",
+        "cold", "duration_ms", "size", "sha256", "timestamp", "binary", "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "platform": { "enum": ["linux", "darwin", "windows"] },
+        "arch": { "enum": ["amd64", "arm64"] },
+        "go_version": { "type": "string" },
+        "cgo": { "type": "boolean" },
+        "tags": { "type": "string" },
+        "ldflags": { "type": "string" },
+        "cold": { "type": "boolean" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/hash" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "binary": { "type": "string" },
+        "status": { "enum": ["ok", "failed", "unverified", "skipped"] },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}

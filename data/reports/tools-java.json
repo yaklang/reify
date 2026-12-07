@@ -1,0 +1,1434 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "java",
+  "backend": "javajive",
+  "detail": "full",
+  "input": {
+    "path": "/home/wlz/Target/jar/tools.jar",
+    "abs_path": "/home/wlz/Target/jar/tools.jar",
+    "size": 18377228,
+    "sha256": "02b53417d2dc2351ac93de68440cdc5cf2848ac9f7903fdf6ce65edbdd8a1e23"
+  },
+  "kind": "java",
+  "format": "jar",
+  "java": {
+    "classes": [
+      {
+        "id": "class:com/sun/codemodel/internal/ClassType",
+        "name": "com.sun.codemodel.internal.ClassType",
+        "internal_name": "com/sun/codemodel/internal/ClassType",
+        "super": "java.lang.Object",
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "declarationToken",
+            "descriptor": "Ljava/lang/String;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          },
+          {
+            "name": "CLASS",
+            "descriptor": "Lcom/sun/codemodel/internal/ClassType;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public",
+              "static",
+              "final"
+            ]
+          },
+          {
+            "name": "INTERFACE",
+            "descriptor": "Lcom/sun/codemodel/internal/ClassType;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public",
+              "static",
+              "final"
+            ]
+          },
+          {
+            "name": "ANNOTATION_TYPE_DECL",
+            "descriptor": "Lcom/sun/codemodel/internal/ClassType;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public",
+              "static",
+              "final"
+            ]
+          },
+          {
+            "name": "ENUM",
+            "descriptor": "Lcom/sun/codemodel/internal/ClassType;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public",
+              "static",
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Ljava/lang/String;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private"
+            ]
+          },
+          {
+            "name": "<clinit>",
+            "descriptor": "()V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "static"
+            ]
+          }
+        ],
+        "field_count": 5,
+        "method_count": 2,
+        "source_file": "ClassType.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/CodeWriter$1",
+        "name": "com.sun.codemodel.internal.CodeWriter$1",
+        "internal_name": "com/sun/codemodel/internal/CodeWriter$1",
+        "super": "com.sun.codemodel.internal.util.UnicodeEscapeWriter",
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "encoder",
+            "descriptor": "Ljava/nio/charset/CharsetEncoder;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          },
+          {
+            "name": "val$bw",
+            "descriptor": "Ljava/io/OutputStreamWriter;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          },
+          {
+            "name": "this$0",
+            "descriptor": "Lcom/sun/codemodel/internal/CodeWriter;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/CodeWriter;Ljava/io/Writer;Ljava/io/OutputStreamWriter;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "requireEscaping",
+            "descriptor": "(I)Z",
+            "type": "MemberInfo",
+            "access_flags": [
+              "protected"
+            ]
+          }
+        ],
+        "field_count": 3,
+        "method_count": 2,
+        "source_file": "CodeWriter.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/CodeWriter",
+        "name": "com.sun.codemodel.internal.CodeWriter",
+        "internal_name": "com/sun/codemodel/internal/CodeWriter",
+        "super": "java.lang.Object",
+        "access_flags": [
+          "public",
+          "abstract"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "encoding",
+            "descriptor": "Ljava/lang/String;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "protected"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "()V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "openBinary",
+            "descriptor": "(Lcom/sun/codemodel/internal/JPackage;Ljava/lang/String;)Ljava/io/OutputStream;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "openSource",
+            "descriptor": "(Lcom/sun/codemodel/internal/JPackage;Ljava/lang/String;)Ljava/io/Writer;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "close",
+            "descriptor": "()V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 1,
+        "method_count": 4,
+        "source_file": "CodeWriter.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotatable",
+        "name": "com.sun.codemodel.internal.JAnnotatable",
+        "internal_name": "com/sun/codemodel/internal/JAnnotatable",
+        "super": "java.lang.Object",
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "major_version": 52,
+        "methods": [
+          {
+            "name": "annotate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JClass;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotate",
+            "descriptor": "(Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotate2",
+            "descriptor": "(Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationWriter;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotations",
+            "descriptor": "()Ljava/util/Collection;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 0,
+        "method_count": 4,
+        "source_file": "JAnnotatable.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationArrayMember$1",
+        "name": "com.sun.codemodel.internal.JAnnotationArrayMember$1",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationArrayMember$1",
+        "super": "com.sun.codemodel.internal.JAnnotationValue",
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "val$value",
+            "descriptor": "Ljava/lang/Enum;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          },
+          {
+            "name": "this$0",
+            "descriptor": "Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAnnotationArrayMember;Ljava/lang/Enum;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 2,
+        "method_count": 2,
+        "source_file": "JAnnotationArrayMember.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationArrayMember$2",
+        "name": "com.sun.codemodel.internal.JAnnotationArrayMember$2",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationArrayMember$2",
+        "super": "com.sun.codemodel.internal.JExpressionImpl",
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "val$value",
+            "descriptor": "Ljava/lang/Class;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          },
+          {
+            "name": "this$0",
+            "descriptor": "Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAnnotationArrayMember;Ljava/lang/Class;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 2,
+        "method_count": 2,
+        "source_file": "JAnnotationArrayMember.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationArrayMember",
+        "name": "com.sun.codemodel.internal.JAnnotationArrayMember",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationArrayMember",
+        "super": "com.sun.codemodel.internal.JAnnotationValue",
+        "interfaces": [
+          "com.sun.codemodel.internal.JAnnotatable"
+        ],
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "values",
+            "descriptor": "Ljava/util/List;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          },
+          {
+            "name": "owner",
+            "descriptor": "Lcom/sun/codemodel/internal/JCodeModel;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JCodeModel;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Z)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(B)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(C)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(D)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(J)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(S)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(I)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(F)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/Enum;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Lcom/sun/codemodel/internal/JEnumConstant;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Lcom/sun/codemodel/internal/JType;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotate",
+            "descriptor": "(Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JClass;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotate2",
+            "descriptor": "(Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationWriter;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotations",
+            "descriptor": "()Ljava/util/Collection;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAnnotationUse;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "access$000",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAnnotationArrayMember;)Lcom/sun/codemodel/internal/JCodeModel;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "static"
+            ]
+          }
+        ],
+        "field_count": 2,
+        "method_count": 22,
+        "source_file": "JAnnotationArrayMember.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationStringValue",
+        "name": "com.sun.codemodel.internal.JAnnotationStringValue",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationStringValue",
+        "super": "com.sun.codemodel.internal.JAnnotationValue",
+        "access_flags": [
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "value",
+            "descriptor": "Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 1,
+        "method_count": 2,
+        "source_file": "JAnnotationStringValue.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationUse$1",
+        "name": "com.sun.codemodel.internal.JAnnotationUse$1",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationUse$1",
+        "super": "com.sun.codemodel.internal.JAnnotationValue",
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "val$value",
+            "descriptor": "Ljava/lang/Enum;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          },
+          {
+            "name": "this$0",
+            "descriptor": "Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAnnotationUse;Ljava/lang/Enum;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 2,
+        "method_count": 2,
+        "source_file": "JAnnotationUse.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationUse$2",
+        "name": "com.sun.codemodel.internal.JAnnotationUse$2",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationUse$2",
+        "super": "com.sun.codemodel.internal.JExpressionImpl",
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "val$value",
+            "descriptor": "Ljava/lang/Class;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          },
+          {
+            "name": "this$0",
+            "descriptor": "Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAnnotationUse;Ljava/lang/Class;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 2,
+        "method_count": 2,
+        "source_file": "JAnnotationUse.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationUse",
+        "name": "com.sun.codemodel.internal.JAnnotationUse",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationUse",
+        "super": "com.sun.codemodel.internal.JAnnotationValue",
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "clazz",
+            "descriptor": "Lcom/sun/codemodel/internal/JClass;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          },
+          {
+            "name": "memberValues",
+            "descriptor": "Ljava/util/Map;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JClass;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "getAnnotationClass",
+            "descriptor": "()Lcom/sun/codemodel/internal/JClass;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "getAnnotationMembers",
+            "descriptor": "()Ljava/util/Map;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "owner",
+            "descriptor": "()Lcom/sun/codemodel/internal/JCodeModel;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private"
+            ]
+          },
+          {
+            "name": "addValue",
+            "descriptor": "(Ljava/lang/String;Lcom/sun/codemodel/internal/JAnnotationValue;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;Z)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;B)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;C)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;D)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;F)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;J)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;S)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;I)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;Ljava/lang/String;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotationParam",
+            "descriptor": "(Ljava/lang/String;Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;Ljava/lang/Enum;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;Lcom/sun/codemodel/internal/JEnumConstant;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;Lcom/sun/codemodel/internal/JType;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "param",
+            "descriptor": "(Ljava/lang/String;Lcom/sun/codemodel/internal/JExpression;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "paramArray",
+            "descriptor": "(Ljava/lang/String;)Lcom/sun/codemodel/internal/JAnnotationArrayMember;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "annotate",
+            "descriptor": "(Ljava/lang/Class;)Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "isOptimizable",
+            "descriptor": "()Z",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private"
+            ]
+          },
+          {
+            "name": "access$000",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAnnotationUse;)Lcom/sun/codemodel/internal/JCodeModel;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "static"
+            ]
+          }
+        ],
+        "field_count": 2,
+        "method_count": 25,
+        "source_file": "JAnnotationUse.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationValue",
+        "name": "com.sun.codemodel.internal.JAnnotationValue",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationValue",
+        "super": "java.lang.Object",
+        "interfaces": [
+          "com.sun.codemodel.internal.JGenerable"
+        ],
+        "access_flags": [
+          "public",
+          "abstract"
+        ],
+        "major_version": 52,
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "()V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 0,
+        "method_count": 1,
+        "source_file": "JAnnotationValue.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnnotationWriter",
+        "name": "com.sun.codemodel.internal.JAnnotationWriter",
+        "internal_name": "com/sun/codemodel/internal/JAnnotationWriter",
+        "super": "java.lang.Object",
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "major_version": 52,
+        "methods": [
+          {
+            "name": "getAnnotationUse",
+            "descriptor": "()Lcom/sun/codemodel/internal/JAnnotationUse;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "getAnnotationType",
+            "descriptor": "()Ljava/lang/Class;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 0,
+        "method_count": 2,
+        "source_file": "JAnnotationWriter.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAnonymousClass",
+        "name": "com.sun.codemodel.internal.JAnonymousClass",
+        "internal_name": "com/sun/codemodel/internal/JAnonymousClass",
+        "super": "com.sun.codemodel.internal.JDefinedClass",
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "base",
+            "descriptor": "Lcom/sun/codemodel/internal/JClass;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JClass;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "fullName",
+            "descriptor": "()Ljava/lang/String;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 1,
+        "method_count": 3,
+        "source_file": "JAnonymousClass.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JArray",
+        "name": "com.sun.codemodel.internal.JArray",
+        "internal_name": "com/sun/codemodel/internal/JArray",
+        "super": "com.sun.codemodel.internal.JExpressionImpl",
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "type",
+            "descriptor": "Lcom/sun/codemodel/internal/JType;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          },
+          {
+            "name": "size",
+            "descriptor": "Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          },
+          {
+            "name": "exprs",
+            "descriptor": "Ljava/util/List;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "add",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;)Lcom/sun/codemodel/internal/JArray;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JType;Lcom/sun/codemodel/internal/JExpression;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 3,
+        "method_count": 3,
+        "source_file": "JArray.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JArrayClass",
+        "name": "com.sun.codemodel.internal.JArrayClass",
+        "internal_name": "com/sun/codemodel/internal/JArrayClass",
+        "super": "com.sun.codemodel.internal.JClass",
+        "access_flags": [
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "componentType",
+            "descriptor": "Lcom/sun/codemodel/internal/JType;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JCodeModel;Lcom/sun/codemodel/internal/JType;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "name",
+            "descriptor": "()Ljava/lang/String;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "fullName",
+            "descriptor": "()Ljava/lang/String;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "binaryName",
+            "descriptor": "()Ljava/lang/String;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "_package",
+            "descriptor": "()Lcom/sun/codemodel/internal/JPackage;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "_extends",
+            "descriptor": "()Lcom/sun/codemodel/internal/JClass;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "_implements",
+            "descriptor": "()Ljava/util/Iterator;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "isInterface",
+            "descriptor": "()Z",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "isAbstract",
+            "descriptor": "()Z",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "elementType",
+            "descriptor": "()Lcom/sun/codemodel/internal/JType;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "isArray",
+            "descriptor": "()Z",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "equals",
+            "descriptor": "(Ljava/lang/Object;)Z",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "hashCode",
+            "descriptor": "()I",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "substituteParams",
+            "descriptor": "([Lcom/sun/codemodel/internal/JTypeVar;Ljava/util/List;)Lcom/sun/codemodel/internal/JClass;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "protected"
+            ]
+          }
+        ],
+        "field_count": 1,
+        "method_count": 15,
+        "source_file": "JArrayClass.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JArrayCompRef",
+        "name": "com.sun.codemodel.internal.JArrayCompRef",
+        "internal_name": "com/sun/codemodel/internal/JArrayCompRef",
+        "super": "com.sun.codemodel.internal.JExpressionImpl",
+        "interfaces": [
+          "com.sun.codemodel.internal.JAssignmentTarget"
+        ],
+        "access_flags": [
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "array",
+            "descriptor": "Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          },
+          {
+            "name": "index",
+            "descriptor": "Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;Lcom/sun/codemodel/internal/JExpression;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "assign",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;)Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "assignPlus",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;)Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 2,
+        "method_count": 4,
+        "source_file": "JArrayCompRef.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAssignment",
+        "name": "com.sun.codemodel.internal.JAssignment",
+        "internal_name": "com/sun/codemodel/internal/JAssignment",
+        "super": "com.sun.codemodel.internal.JExpressionImpl",
+        "interfaces": [
+          "com.sun.codemodel.internal.JStatement"
+        ],
+        "access_flags": [
+          "public"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "lhs",
+            "descriptor": "Lcom/sun/codemodel/internal/JAssignmentTarget;",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "rhs",
+            "descriptor": "Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "op",
+            "descriptor": "Ljava/lang/String;",
+            "type": "MemberInfo"
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAssignmentTarget;Lcom/sun/codemodel/internal/JExpression;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "<init>",
+            "descriptor": "(Lcom/sun/codemodel/internal/JAssignmentTarget;Lcom/sun/codemodel/internal/JExpression;Ljava/lang/String;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "state",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 3,
+        "method_count": 4,
+        "source_file": "JAssignment.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAssignmentTarget",
+        "name": "com.sun.codemodel.internal.JAssignmentTarget",
+        "internal_name": "com/sun/codemodel/internal/JAssignmentTarget",
+        "super": "java.lang.Object",
+        "interfaces": [
+          "com.sun.codemodel.internal.JGenerable",
+          "com.sun.codemodel.internal.JExpression"
+        ],
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "major_version": 52,
+        "methods": [
+          {
+            "name": "assign",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;)Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          },
+          {
+            "name": "assignPlus",
+            "descriptor": "(Lcom/sun/codemodel/internal/JExpression;)Lcom/sun/codemodel/internal/JExpression;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 0,
+        "method_count": 2,
+        "source_file": "JAssignmentTarget.java"
+      },
+      {
+        "id": "class:com/sun/codemodel/internal/JAtom",
+        "name": "com.sun.codemodel.internal.JAtom",
+        "internal_name": "com/sun/codemodel/internal/JAtom",
+        "super": "com.sun.codemodel.internal.JExpressionImpl",
+        "access_flags": [
+          "final"
+        ],
+        "major_version": 52,
+        "fields": [
+          {
+            "name": "what",
+            "descriptor": "Ljava/lang/String;",
+            "type": "MemberInfo",
+            "access_flags": [
+              "private",
+              "final"
+            ]
+          }
+        ],
+        "methods": [
+          {
+            "name": "<init>",
+            "descriptor": "(Ljava/lang/String;)V",
+            "type": "MemberInfo"
+          },
+          {
+            "name": "generate",
+            "descriptor": "(Lcom/sun/codemodel/internal/JFormatter;)V",
+            "type": "MemberInfo",
+            "access_flags": [
+              "public"
+            ]
+          }
+        ],
+        "field_count": 1,
+        "method_count": 2,
+        "source_file": "JAtom.java"
+      }
+    ],
+    "total_classes": 4710
+  },
+  "diagnostics": [],
+  "stats": {
+    "classes_total": 4710,
+    "elapsed_ms": 23
+  }
+}
