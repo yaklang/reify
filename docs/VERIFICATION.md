@@ -146,12 +146,13 @@ bin/reify java ~/Target/jar/tools.jar --json --max-classes 20
 
 ## MCP
 
-见 `scripts/mcp-smoke.py`。实测：
+见 `scripts/mcp-smoke.py`。一次实跑同时覆盖 detect、structs、java：
 
 ```text
 INIT capabilities.tools.listChanged=false, serverInfo.name=reify
 TOOLS ['reify_detect', 'reify_structs', 'reify_lift', 'reify_java', 'reify_disasm']
 DETECT ok=True format=elf arch=amd64 backend=yaklang.reify
+STRUCTS ok=True structs=1 stack=2 (tiny ELF fixture)
 JAVA ok=True format=jar classes=1606
 ERR isError=True code=input_not_found
 ```

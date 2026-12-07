@@ -64,6 +64,16 @@ try:
         raise SystemExit(f"reify_detect failed: {report.get('error')}")
     print("detect:", report["format"], report.get("arch"), report["stats"]["symbols_total"])
 
+    structs_sample = os.environ.get("REIFY_STRUCTS_SAMPLE", "")
+    if structs_sample:
+        is_error, report = call(5, "reify_structs", {
+            "path": structs_sample, "max_structs": 2, "detail": "summary",
+            "deterministic": True, "timeout_seconds": 120})
+        if is_error or not report.get("ok"):
+            raise SystemExit(f"reify_structs failed: {report.get('error')}")
+        print("structs:", len(report.get("structs") or []), "returned",
+              report.get("stats", {}).get("structs_total", 0), "total")
+
     jar = os.environ.get("REIFY_JAR", "")
     if jar:
         is_error, report = call(4, "reify_java", {
