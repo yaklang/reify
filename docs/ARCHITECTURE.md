@@ -1,0 +1,280 @@
+# 架构
+
+## 定位
+
+reify 是**入口层**，不是解析器。它负责四件事：
+
+1. 识别输入类型（native / Java / 目录 / 未知）。
+2. 把请求分派给一个后端。
+3. 把后端结果收敛到统一 JSON schema。
+4. 通过 CLI、MCP server、skill 三种方式暴露同一套能力。
+
+解析、反汇编、SSA、结构恢复只调用：
+
+- `github.com/yaklang/yaklang/common/yak/reify`
+- `github.com/yaklang/javajive`
+
+本仓库不复制这两者的实现，也不读它们的私有字段。
+
+## 分层
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ 入口层                                                       │
+│                                                              │
+│  cmd/reify ──► internal/cli ──┐                              │
+│  MCP client ─► internal/mcp ──┼──► internal/service          │
+│  AI agent ───► skills/reify   │      (detect, dispatch,      │
+│                               │       limits, detail, IDs)   │
+└───────────────────────────────┼──────────────────────────────┘
+                                │
+                 ┌──────────────┴───────────────┐
+                 ▼                              ▼
+        internal/backend/native        internal/backend/java
+        (ELF/PE/Mach-O/COFF/ar)        (.class/.jar/.war/.zip)
+                 │                              │
+                 ▼                              ▼
+        yaklang common/yak/reify        github.com/yaklang/javajive
+        loader → asm2lowir →            classparser → decompiler
+        lowir2ssa → structrecover
+```
+
+公开 facade 是根包 `github.com/wlingze/reify`。外部调用者只依赖：
+
+```go
+report, err := reify.Structs(ctx, "/bin/ls", reify.Options{})
+```
+
+`internal/service` 同时被 CLI 和 MCP 调用，因此两条入口的字段、限制、错误码不会漂移。
+
+## 输入分派
+
+| 输入 | 判定 | 后端 |
+| --- | --- | --- |
+| ELF / PE / Mach-O / COFF / ar / MZ | 魔数，MZ 需要 PE 头 | yaklang reify |
+| `.class` | `CAFEBABE` + 合法 major version | javajive |
+| `.jar` / `.war` / `.zip` | ZIP 中央目录里有 `.class` | javajive |
+| 目录 | 有界探测 `.class` / `.jar` / native 魔数 | javajive 或拒绝 |
+| APK / DEX | ZIP 里有 `.dex` 且没有 `.class` | 拒绝，`unsupported_input` |
+| 其他 | - | 拒绝，`unsupported_input` |
+
+`CAFEBABE` 同时是 Java class 和 Mach-O fat 的魔数。判定顺序：先看 Java 的
+minor/major（major 45–100），否则看 fat header 的架构数（1–64）。
+
+## 统一 schema
+
+所有命令返回一个对象。字段名稳定，版本号在 `schema_version`。
+
+```json
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "structs",
+  "backend": "yaklang.reify",
+  "detail": "summary",
+  "input": {
+    "path": "/bin/ls",
+    "abs_path": "/bin/ls",
+    "size": 166640,
+    "sha256": "8dbd8e..."
+  },
+  "kind": "native",
+  "format": "elf",
+  "arch": "amd64",
+  "bits": 64,
+  "os": "unknown",
+  "byte_order": "little",
+  "language": "c",
+  "symbols": [],
+  "functions": [],
+  "structs": [],
+  "stack": [],
+  "disassembly": "",
+  "lowir": "",
+  "ssair": "",
+  "source": "",
+  "java": null,
+  "diagnostics": [],
+  "stats": {
+    "symbols_total": 247,
+    "functions_total": 340,
+    "structs_total": 27,
+    "instructions": 100392,
+    "elapsed_ms": 306533
+  },
+  "truncated": ["symbols", "functions"],
+  "error": null
+}
+```
+
+约定：
+
+- `ok=false` 时 `error` 必填，`error.code` 是稳定字符串。
+- `truncated` 列出被 `--detail=summary` 或 limit 裁掉的段。
+- 计数放 `stats`，即使对应数组被裁掉也保留。
+- 空数组用 `[]`，不省略必需字段；可选段用 `omitempty`。
+
+### 稳定 ID
+
+| 类型 | 格式 | 用途 |
+| --- | --- | --- |
+| symbol | `sym:0x<addr>:<name>` 或 `sym:<name>` | 后续按符号追问 |
+| function | `fn:0x<addr>:<name>` | 后续 `lift --func` |
+| struct | `struct:<name>` | 后续 `structs --struct` |
+| stack var | `stack:<func_id>:<offset>` | 定位栈槽 |
+| Java class | `class:<internal/name>` | 后续 `java --class` |
+
+ID 由输入本身推导，不含时间或随机数。
+
+## 退出码
+
+| 退出码 | 含义 | `error.code` |
+| --- | --- | --- |
+| 0 | 成功 | - |
+| 1 | 内部错误 | `internal_error` |
+| 2 | 用法错误 | `usage_error` |
+| 3 | 输入不存在 | `input_not_found` |
+| 4 | 输入类型不支持 | `unsupported_input` |
+| 5 | 后端失败 / 找不到类 | `backend_failed` / `class_not_found` |
+| 6 | 超时 | `timeout` |
+
+`--json` 模式下错误也写 stdout，stderr 保留一行可读信息。脚本应读退出码和
+`error.code`，不要解析错误文本。
+
+## MCP 契约
+
+传输：stdio，换行分隔的 JSON-RPC 2.0。同时接受 `Content-Length` 帧。
+stdout 只写协议消息；日志写 stderr。
+
+### initialize
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+  "protocolVersion":"2025-06-18",
+  "capabilities":{},
+  "clientInfo":{"name":"agent","version":"1"}
+}}
+```
+
+响应：
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{
+  "protocolVersion":"2025-06-18",
+  "capabilities":{"tools":{"listChanged":false}},
+  "serverInfo":{"name":"reify","version":"0.1.0"},
+  "instructions":"..."
+}}
+```
+
+### tools/list
+
+五个工具。所有工具的 `inputSchema.required` 都只要求 `path`。
+
+| 工具 | 参数 | 后端 |
+| --- | --- | --- |
+| `reify_detect` | `path`, `detail`, `deterministic`, `timeout_seconds` | 自动分派 |
+| `reify_structs` | `path`, `min_fields`, `max_structs`, `struct`, `offset`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_lift` | `path`, `mode`, `function`, `address`, `size`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_java` | `path`, `class`, `source`, `max_classes`, `offset`, `detail`, `deterministic`, `timeout_seconds` | javajive |
+| `reify_disasm` | `path`, `function`, `address`, `size`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+
+`detail` 在 MCP 默认 `summary`；在 CLI 默认 `full`。`deterministic` 清除
+`stats` 里的耗时字段。
+
+`detail` 默认 `summary`，与 CLI 的默认 `full` 不同：agent 默认拿小结果。
+
+### tools/call
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+  "name":"reify_structs",
+  "arguments":{"path":"/bin/ls","min_fields":2,"detail":"summary"}
+}}
+```
+
+成功响应同时给文本和结构化内容：
+
+```json
+{"jsonrpc":"2.0","id":3,"result":{
+  "content":[{"type":"text","text":"{... same JSON ...}"}],
+  "structuredContent":{
+    "schema_version":1,"ok":true,"command":"structs",
+    "backend":"yaklang.reify","kind":"native","format":"elf",
+    "structs":[{"id":"struct:struct_1","name":"struct_1","size":536,
+                "fields":[{"offset":0,"size":4,"kind":"array"}],
+                "hits":385,"confidence":1}],
+    "diagnostics":[],"error":null
+  }
+}}
+```
+
+工具执行失败时 `isError=true`，`structuredContent` 仍是完整报告：
+
+```json
+{"jsonrpc":"2.0","id":4,"result":{
+  "content":[{"type":"text","text":"{\"ok\":false,...}"}],
+  "isError":true,
+  "structuredContent":{"ok":false,"error":{"code":"input_not_found","message":"..."}}
+}}
+```
+
+协议级错误用 JSON-RPC `error`：
+
+| code | 含义 |
+| --- | --- |
+| -32700 | JSON 解析失败 |
+| -32600 | 请求非法 |
+| -32601 | 方法不存在 |
+| -32602 | 参数非法 / 工具不存在 |
+| -32603 | 服务内部错误 |
+
+### 调用示例
+
+```bash
+# 启动 server
+reify mcp
+
+# 手工探测
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+  | reify mcp
+```
+
+## 依赖与 replace
+
+`go.mod` 使用本地 checkout：
+
+```go
+replace github.com/yaklang/yaklang => /home/wlz/Developer/yaklang-workspace/feature-reify-struct-recover
+replace github.com/yaklang/javajive => /home/wlz/Developer/work/javajive
+replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
+```
+
+第三个 replace 必须重复：依赖模块里的 `replace` 会被忽略。
+
+风险：
+
+- 本地绝对路径不可移植。CI 或新机器必须改成本地 checkout 或发布 tag。
+- yaklang 未打 tag，worktree HEAD 移动会改变行为。
+- 只引 reify 相关包，但 Go 会编译整条 import 图。`common/yak/ssa` 带进 74 个
+  yaklang 包、275 个第三方包；二进制约 42–59 MiB。
+- `common/utils/memedit` 依赖 `go-pcre2-lite`，**需要 cgo**。见
+  [DISTRIBUTION.md](DISTRIBUTION.md)。
+
+## 兼容策略
+
+| yaklang 命令 | 本仓库命令 | 行为 |
+| --- | --- | --- |
+| `reify inspect` | `reify detect` | 超集：多了 symbols/functions 摘要 |
+| `reify lift --mode ssair` | `reify lift --mode ssair` | 文本模式对齐；JSON 走统一 envelope |
+| `reify lift --mode asm` | `reify disasm` | 同义 |
+| `reify lift` 的结构体表 | `reify structs` | 列名和顺序对齐：`STRUCT SIZE FIELDS MEMBERS HITS CONFIDENCE` |
+| 无 | `reify java` | javajive 新增能力 |
+
+结构体恢复的粘合代码原本在 yaklang `cmd/reify/structreport.go` 的 `package main`，
+无法 import。本仓库在 `internal/backend/native` 里用公开 API
+`structrecover.RecoverDetailed` + `HeuristicNamer` 重写了约 40 行编排，字段映射
+逐项对齐。
