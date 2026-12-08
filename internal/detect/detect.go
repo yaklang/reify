@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/schema"
 )
 
 // Info is the result of classification.

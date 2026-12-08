@@ -49,7 +49,7 @@ reify 是**入口层**，不是解析器。它负责四件事：
         lowir2ssa → structrecover
 ```
 
-公开 facade 是根包 `github.com/wlingze/reify`。外部调用者只依赖：
+公开 facade 是根包 `github.com/yaklang/reify`。外部调用者只依赖：
 
 ```go
 report, err := reify.Structs(ctx, "/bin/ls", reify.Options{})

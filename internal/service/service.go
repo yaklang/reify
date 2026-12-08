@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wlingze/reify/internal/backend/java"
-	"github.com/wlingze/reify/internal/backend/native"
-	"github.com/wlingze/reify/internal/detect"
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/internal/backend/java"
+	"github.com/yaklang/reify/internal/backend/native"
+	"github.com/yaklang/reify/internal/detect"
+	"github.com/yaklang/reify/schema"
 )
 
 // Options carries every knob the CLI and MCP expose. Zero values select the

@@ -18,7 +18,7 @@ import (
 	"github.com/yaklang/javajive"
 	classparser "github.com/yaklang/javajive/classparser"
 
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/schema"
 )
 
 // Options controls one Java call.

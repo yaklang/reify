@@ -1,16 +1,16 @@
 #!/usr/bin/env sh
 # Install a reify release binary.
 #
-#   curl -fsSL https://raw.githubusercontent.com/wlingze/reify/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 #
 # Environment:
 #   REIFY_VERSION       version tag, for example v0.1.0 (default: latest)
-#   REIFY_REPO          GitHub owner/repo (default: wlingze/reify)
+#   REIFY_REPO          GitHub owner/repo (default: yaklang/reify)
 #   REIFY_INSTALL_DIR   target directory (default: ~/.local/bin)
 #   REIFY_BASE_URL      override the download base (used by tests)
 set -eu
 
-REPO=${REIFY_REPO:-wlingze/reify}
+REPO=${REIFY_REPO:-yaklang/reify}
 VERSION=${REIFY_VERSION:-latest}
 INSTALL_DIR=${REIFY_INSTALL_DIR:-"$HOME/.local/bin"}
 BASE=${REIFY_BASE_URL:-"https://github.com/$REPO/releases/download"}

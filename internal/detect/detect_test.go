@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/schema"
 )
 
 func writeFile(t *testing.T, name string, data []byte) string {

@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/wlingze/reify"
+	"github.com/yaklang/reify"
 )
 
 // Exit codes are part of the CLI contract.

@@ -127,6 +127,8 @@ github.com/hashicorp/go-version v1.6.0 h1:feTTfFNnjP967rlCxM/I9g701jU+RN74YKx2mO
 github.com/hashicorp/go-version v1.6.0/go.mod h1:fltr4n8CU8Ke44wwGCBoEymUuxUHl09ZGVZPK5anwXA=
 github.com/hpcloud/tail v1.0.0 h1:nfCOvKYfkgYP8hkirhJocXT2+zOD8yUNjXaWfTlyFKI=
 github.com/hpcloud/tail v1.0.0/go.mod h1:ab1qPbhIpdTxEkNHXyeSf5vhxWSCs/tWer42PpOxQnU=
+github.com/ianlancetaylor/demangle v0.0.0-20240312041847-bd984b5ce465 h1:KwWnWVWCNtNq/ewIX7HIKnELmEx2nDP42yskD/pi7QE=
+github.com/ianlancetaylor/demangle v0.0.0-20240312041847-bd984b5ce465/go.mod h1:gx7rwoVhcfuVKG5uya9Hs3Sxj7EIvldVofAWIUtGouw=
 github.com/icza/bitio v1.1.0 h1:ysX4vtldjdi3Ygai5m1cWy4oLkhWTAi+SyO6HC8L9T0=
 github.com/icza/bitio v1.1.0/go.mod h1:0jGnlLAx8MKMr9VGnn/4YrvZiprkvBelsVIbA9Jjr9A=
 github.com/itchyny/gojq v0.12.8 h1:Zxcwq8w4IeR8JJYEtoG2MWJZUv0RGY6QqJcO1cqV8+A=
@@ -275,8 +277,8 @@ github.com/xuri/excelize/v2 v2.9.0 h1:1tgOaEq92IOEumR1/JfYS/eR0KHOCsRv/rYXXh6YJQ
 github.com/xuri/excelize/v2 v2.9.0/go.mod h1:uqey4QBZ9gdMeWApPLdhm9x+9o2lq4iVmjiLfBS5hdE=
 github.com/xuri/nfp v0.0.0-20240318013403-ab9948c2c4a7 h1:hPVCafDV85blFTabnqKgNhDCkJX25eik94Si9cTER4A=
 github.com/xuri/nfp v0.0.0-20240318013403-ab9948c2c4a7/go.mod h1:WwHg+CVyzlv/TX9xqBFXEZAuxOPxn2k1GNHwG41IIUQ=
-github.com/yaklang/antlr/v4 v4.1.0 h1:cETq7MaMga15j+QAlx0fRWg3kQP49jOOrRRq9nArmFM=
-github.com/yaklang/antlr/v4 v4.1.0/go.mod h1:Iy/qj07Ec2kcOY9OhdclyPd0IieCSf4ZkzwhKSXPBn8=
+github.com/yaklang/antlr/v4 v4.2.0 h1:gSXZ0uAdZroZzMDLqFAB6fkOXzJvGE6ma4NoQjJsj0A=
+github.com/yaklang/antlr/v4 v4.2.0/go.mod h1:Iy/qj07Ec2kcOY9OhdclyPd0IieCSf4ZkzwhKSXPBn8=
 github.com/yaklang/fastgocaptcha v1.1.0 h1:Q6aigWdM1hm71rU+iTe1n9Q6Xo8ubdBDEIbNVdebpbo=
 github.com/yaklang/fastgocaptcha v1.1.0/go.mod h1:fymGgV4ndLQHr+NZakv91Dlc2iri1fpeyzSKIPWsFlI=
 github.com/yaklang/go-sqlite3 v0.0.2 h1:PFp1aIHBKBA0Ss7i/NaVtB2eHbueRxWJI7QGSCNHgOk=

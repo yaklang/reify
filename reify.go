@@ -22,8 +22,8 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/wlingze/reify/internal/service"
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/internal/service"
+	"github.com/yaklang/reify/schema"
 )
 
 // Report is the unified answer returned by every entry point.

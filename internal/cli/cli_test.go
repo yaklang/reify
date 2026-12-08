@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/schema"
 )
 
 func runCLI(t *testing.T, args ...string) (int, schema.Report, string) {

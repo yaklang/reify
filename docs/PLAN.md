@@ -49,7 +49,7 @@ Java 参数：`--class`、`--source`、`--max-classes`、`--offset`、`--verbose
 当前 `go.mod`：
 
 ```go
-module github.com/wlingze/reify
+module github.com/yaklang/reify
 go 1.25.0
 
 require (

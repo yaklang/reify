@@ -1,4 +1,4 @@
-module github.com/wlingze/reify
+module github.com/yaklang/reify
 
 go 1.25.0
 
@@ -36,6 +36,7 @@ require (
 	github.com/gorilla/websocket v1.4.2 // indirect
 	github.com/h2non/filetype v1.1.3 // indirect
 	github.com/hpcloud/tail v1.0.0 // indirect
+	github.com/ianlancetaylor/demangle v0.0.0-20240312041847-bd984b5ce465 // indirect
 	github.com/jellydator/ttlcache/v3 v3.3.0 // indirect
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/kataras/golog v0.0.10 // indirect
@@ -66,7 +67,7 @@ require (
 	github.com/tklauser/numcpus v0.6.1 // indirect
 	github.com/twmb/murmur3 v1.1.6 // indirect
 	github.com/xdg-go/pbkdf2 v1.0.0 // indirect
-	github.com/yaklang/antlr/v4 v4.1.0 // indirect
+	github.com/yaklang/antlr/v4 v4.2.0 // indirect
 	github.com/yaklang/gorm v1.9.18-0.20261027075104-00c777df9a43 // indirect
 	github.com/yaklang/gorm/dm v0.0.0-20261027074109-c09736ed36a6 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect

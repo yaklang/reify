@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/wlingze/reify/internal/cli"
+	"github.com/yaklang/reify/internal/cli"
 )
 
 func main() {

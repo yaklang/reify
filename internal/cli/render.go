@@ -6,7 +6,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/schema"
 )
 
 func renderDetect(report *schema.Report, w io.Writer) {

@@ -16,7 +16,7 @@ import (
 	"github.com/yaklang/yaklang/common/yak/reify/core/structrecover"
 	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
 
-	"github.com/wlingze/reify/schema"
+	"github.com/yaklang/reify/schema"
 )
 
 // Options controls one native call.

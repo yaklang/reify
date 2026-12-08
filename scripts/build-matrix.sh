@@ -87,7 +87,7 @@ for target in $TARGETS; do
 			exit 1
 		fi
 	else
-		ldflags="-s -w -X github.com/wlingze/reify.Version=$VERSION -X github.com/wlingze/reify.Commit=$COMMIT -X github.com/wlingze/reify.BuildTime=$BUILD_TIME"
+		ldflags="-s -w -X github.com/yaklang/reify.Version=$VERSION -X github.com/yaklang/reify.Commit=$COMMIT -X github.com/yaklang/reify.BuildTime=$BUILD_TIME"
 		if [[ -n "$static" ]]; then
 			ldflags="$ldflags $static"
 		fi
