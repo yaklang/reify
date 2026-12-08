@@ -8,9 +8,9 @@
 - 版本号写入二进制：
 
 ```bash
--X github.com/wlingze/reify.Version=0.1.0
--X github.com/wlingze/reify.Commit=<sha>
--X github.com/wlingze/reify.BuildTime=<UTC RFC3339>
+-X github.com/yaklang/reify.Version=0.1.0
+-X github.com/yaklang/reify.Commit=<sha>
+-X github.com/yaklang/reify.BuildTime=<UTC RFC3339>
 ```
 
 `reify --version` 输出这四项 + Go 版本 + 平台；`reify version --json` 供脚本读取。
@@ -28,6 +28,23 @@ Security。每条写行为变化和迁移影响，不写“优化了体验”。
 4. MCP 冒烟：`initialize`、`tools/list`、`reify_detect` 各一次。
 5. `docs/SUPPORT.md` 的状态与新能力一致。
 
+## CI 与 release 草稿
+
+`.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 是草稿。两个
+workflow 都要求仓库变量：
+
+| 变量 | 含义 |
+| --- | --- |
+| `YAKLANG_REF` | 可 fetch 的 yaklang commit/tag；必须含 `common/yak/reify` 与 structrecover |
+| `JAVAJIVE_REF` | 可 fetch 的 javajive commit/tag |
+
+workflow 会把这些 ref fetch 到 `.deps/yaklang` 与 `.deps/javajive`，再执行
+`go mod edit -replace`。因此 CI 不依赖本机绝对路径；`go install` 仍然需要
+后端正式 tag。
+
+release workflow 创建的是 **draft release**。人工检查资产与 checksums 后再
+publish；不要直接依赖 tag 自动发布。
+
 ## 产物
 
 命名：
@@ -43,7 +60,7 @@ sha256sums.txt
 ```
 
 每个压缩包只含一个 `reify`（Windows 为 `reify.exe`）。`sha256sums.txt` 覆盖所有
-压缩包。release workflow 在 tag push 时自动生成。
+压缩包。release workflow 在 tag push 时生成 draft release，不自动 publish。
 
 ## 构建矩阵
 
@@ -72,11 +89,11 @@ scripts/build-matrix.sh --out /mnt/data/scan-outputs/reify-builds --record data/
 git add -A && git commit -m "release: v0.1.0"
 git tag -a v0.1.0 -m "reify v0.1.0"
 git push origin main --tags    # 由有权限的人执行
-# 4. workflow 自动构建并创建 release
+# 4. workflow 构建并创建 draft release；人工 publish
 ```
 
-仓库当前没有 remote。workflow 文件和 install 脚本已经按上述路径写好，等远端建好后
-直接可用。
+仓库当前没有 remote。workflow 文件和 install 脚本已经按上述路径写好；创建远端后，
+先设置 `YAKLANG_REF` 与 `JAVAJIVE_REF`，再打 tag。
 
 ## 产物验证
 

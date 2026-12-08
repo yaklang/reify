@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Module path is `github.com/yaklang/reify`; imports and release ldflags follow.
+- README is bilingual and uses the new SVG logo in `assets/logo.svg`.
+- Added the lazy loading, background job and cache design in
+  `docs/AI-RE-DESIGN.md`.
+
+### Added
+
+- Draft CI and release workflows. CI requires `YAKLANG_REF` and
+  `JAVAJIVE_REF` repository variables; release creates a draft release.
+- Contract examples for `detect`, `index`, `show`, `lift`, `search`, `evidence`
+  and `program` in both READMEs.
+
 ## v0.1.0 - 2026-12-07
 
 ### Added
@@ -14,7 +30,7 @@
 - Native backend: yaklang reify (ELF/PE/Mach-O/COFF/ar/MZ) with struct and stack
   recovery, disassembly, LowIR, SSAIR and pseudo-C.
 - Java backend: javajive class listing and single-class decompilation.
-- Public facade package `github.com/wlingze/reify`.
+- Public facade package `github.com/yaklang/reify`.
 - Data schema, sample index, full reports, collection and build-matrix scripts.
 - Bilingual README, AI-native design, architecture, inventory, support matrix,
   distribution and release docs.

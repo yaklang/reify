@@ -1,3 +1,6 @@
+> 本页部分记录早于 2026-12-08 的 module 重命名；旧输出保留原始
+> `github.com/wlingze/reify` 路径。当前模块路径是 `github.com/yaklang/reify`。
+
 # 验证记录
 
 环境：Linux amd64，32 核，Go 1.27.4-X:nodwarf5，2026-12-07。

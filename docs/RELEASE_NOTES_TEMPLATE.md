@@ -25,7 +25,7 @@ Verify with `sha256sum -c sha256sums.txt`.
 ### Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wlingze/reify/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 reify --version
 ```
 

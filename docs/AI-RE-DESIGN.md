@@ -33,10 +33,10 @@
 | 项 | 现状 | 证据 |
 | --- | --- | --- |
 | 仓库 | `/home/wlz/Developer/work/reify`，分支 `master`，无 remote | `git remote -v` 为空 |
-| 目标仓库 | `yaklang/reify` 当前 404（未创建/未公开）；`wlingze/reify` 也 404 | `curl -I` 2026-12-08 |
+| 目标仓库 | `yaklang/reify` 当前 404（未创建/未公开）；`yaklang/reify` 也 404 | `curl -I` 2026-12-08 |
 | HEAD | `3139006`，工作区干净 | `git log` / `git status` |
-| module | `github.com/wlingze/reify` | `go.mod` |
-| 发布地址 | `wlingze/reify` | README、install.sh、release.yml |
+| module | `github.com/yaklang/reify` | `go.mod` |
+| 发布地址 | `yaklang/reify` | README、install.sh、release.yml |
 | CLI | `detect/structs/lift/java/disasm` + `mcp/version` | `internal/cli/cli.go` |
 | MCP | 5 个工具，stdio JSON-RPC | `internal/mcp/server.go` |
 | 统一信封 | `schema_version=1`，`ok/command/backend/input/kind/format/...` | `schema/schema.go` |
@@ -62,7 +62,7 @@
 | 输出预算 | `detail=summary/full`、`--save` | 没有统一字节上限/行上限 | 增加默认上限与 `--max-bytes` |
 | Skill | 156 行，重复 CLI 手册 | 不专注 MCP；无证据纪律 | 重写为 120–160 行 |
 | 品牌 | 无 logo，README 偏长 | 无 hero、无社会预览 | 设计 logo 与 README 结构 |
-| 分发 | wlingze 地址；本地 replace | 不能 `go install`；不能 GitHub 托管发布 | 迁移步骤 + 依赖决策 |
+| 分发 | 旧 `wlingze` 地址；本地 replace | 不能 `go install`；不能 GitHub 托管发布 | 迁移步骤 + 依赖决策 |
 | 已知缺口 | 无 PDB/xref/diff；大二进制 timeout | 不能假装支持 | 在 capabilities/结果中显式列出 |
 
 ### 1.3 关键约束
@@ -1595,7 +1595,7 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 
 1. **创建组织仓库**（需要 yaklang org 权限）：`yaklang/reify`，设置描述、主页、topics、
    logo；暂不 push。
-2. **改 module/imports/ldflags**：`github.com/wlingze/reify` →
+2. **改 module/imports/ldflags**：已从 `github.com/wlingze/reify` 改为
    `github.com/yaklang/reify`；`release.yml` 的 `-X` 路径同步。
 3. **解决后端依赖**（阻塞项）：
    当前 `go.mod` 有绝对路径 `replace`，`go install` 和 GitHub 托管构建不可用。
@@ -1605,14 +1605,26 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
    - **B** CI checkout yaklang 固定 commit，构建前 `go mod edit -replace`；
      产物可用，但 `go install` 仍不可用，README 必须写明。
    - **C** 临时 fork 并 tag；维护成本高，只在 A 短期不可行时用。
-4. **CI**：新增 `test.yml`（Linux amd64、`go test ./...`、schema 校验、MCP smoke）；
+4. **CI**：新增 `ci.yml`（Linux amd64、`go test ./...`、JSON 校验、MCP smoke）；
    `release.yml` 保留矩阵；增加 `sha256sums.txt`、SBOM、provenance（可选）。
-5. **更新文档/链接**：README、install.sh、RELEASE、DISTRIBUTION、目录中的 `wlingze`。
+5. **更新文档/链接**：README、install.sh、RELEASE、DISTRIBUTION；旧
+   `wlingze` 路径只保留在历史验证记录中。
 6. **版本**：`v0.2.0`（新增 index/show/search/evidence/program，schema additive）；
    `v1.0.0` 放在 search/evidence 稳定、兼容别名至少一个 minor 后。
 7. **验证**：本地构建矩阵、`install.sh` 从 fake release/真实 release 安装、
    `reify --version`、MCP `tools/list`、`reify search` 端到端。
 8. **创建 remote + push**：只在用户确认后执行；本轮不做。
+
+### 10.2.1 当前准备状态
+
+| 项 | 状态 |
+| --- | --- |
+| module 改为 `github.com/yaklang/reify` | 已完成，测试通过 |
+| README 中英双份、logo、契约示例 | 已完成 |
+| `.github/workflows/ci.yml` | 草稿已完成；需要 `YAKLANG_REF`/`JAVAJIVE_REF` |
+| `.github/workflows/release.yml` | 草稿已完成；draft release + 校验和 |
+| 后端可拉取 tag | 未开始（阻塞 `go install`） |
+| 创建远端 | 未开始，按用户指示等待 |
 
 ### 10.3 发布物
 
