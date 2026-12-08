@@ -1,0 +1,90 @@
+name: ci
+
+# Draft CI. It becomes active only after the repository variables
+# YAKLANG_REF and JAVAJIVE_REF point at fetchable backend commits.
+# Until then the preflight step fails with an explicit message instead of
+# pretending the backend was tested.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  YAKLANG_REPO: https://github.com/yaklang/yaklang
+  YAKLANG_REF: ${{ vars.YAKLANG_REF }}
+  JAVAJIVE_REPO: https://github.com/yaklang/javajive
+  JAVAJIVE_REF: ${{ vars.JAVAJIVE_REF }}
+  CGO_ENABLED: "1"
+
+jobs:
+  test:
+    name: test linux/amd64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Require backend pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${YAKLANG_REF}" ] || [ -z "${JAVAJIVE_REF}" ]; then
+            echo "::error::Set repository variables YAKLANG_REF and JAVAJIVE_REF."
+            echo "reify pins local yaklang and javajive checkouts; CI must fetch both."
+            exit 1
+          fi
+
+      - name: Fetch backend checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .deps
+          fetch() {
+            local repo=$1 dir=$2 ref=$3
+            git init -q "$dir"
+            git -C "$dir" remote add origin "$repo"
+            git -C "$dir" fetch --depth=1 origin "$ref"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+          }
+          fetch "${YAKLANG_REPO}" .deps/yaklang "${YAKLANG_REF}"
+          fetch "${JAVAJIVE_REPO}" .deps/javajive "${JAVAJIVE_REF}"
+          go mod edit -replace "github.com/yaklang/yaklang=${PWD}/.deps/yaklang"
+          go mod edit -replace "github.com/yaklang/javajive=${PWD}/.deps/javajive"
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Format check
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$out" ]; then
+            printf 'gofmt needed:\n%s\n' "$out" >&2
+            exit 1
+          fi
+
+      - name: Build
+        run: go build -trimpath -o bin/reify ./cmd/reify
+
+      - name: MCP smoke
+        run: python3 scripts/mcp-smoke.py ./bin/reify
+
+      - name: Validate data index
+        run: python3 -m json.tool data/index.json >/dev/null

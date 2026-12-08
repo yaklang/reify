@@ -1,5 +1,9 @@
 name: release
 
+# Draft release workflow. It creates a *draft* GitHub release; publishing is a
+# manual step. The backend pins are repository variables, not secrets.
+# Set YAKLANG_REF and JAVAJIVE_REF before tagging v0.2.0.
+
 on:
   push:
     tags:
@@ -7,6 +11,16 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  YAKLANG_REPO: https://github.com/yaklang/yaklang
+  YAKLANG_REF: ${{ vars.YAKLANG_REF }}
+  JAVAJIVE_REPO: https://github.com/yaklang/javajive
+  JAVAJIVE_REF: ${{ vars.JAVAJIVE_REF }}
 
 jobs:
   build:
@@ -50,11 +64,39 @@ jobs:
             optional: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
+
+      - name: Require backend pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${YAKLANG_REF}" ] || [ -z "${JAVAJIVE_REF}" ]; then
+            echo "::error::Set repository variables YAKLANG_REF and JAVAJIVE_REF."
+            exit 1
+          fi
+
+      - name: Fetch backend checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .deps
+          fetch() {
+            local repo=$1 dir=$2 ref=$3
+            git init -q "$dir"
+            git -C "$dir" remote add origin "$repo"
+            git -C "$dir" fetch --depth=1 origin "$ref"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+          }
+          fetch "${YAKLANG_REPO}" .deps/yaklang "${YAKLANG_REF}"
+          fetch "${JAVAJIVE_REPO}" .deps/javajive "${JAVAJIVE_REF}"
+          go mod edit -replace "github.com/yaklang/yaklang=${PWD}/.deps/yaklang"
+          go mod edit -replace "github.com/yaklang/javajive=${PWD}/.deps/javajive"
 
       - name: Install Linux arm64 cross compiler
         if: matrix.apt != ''
@@ -79,7 +121,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           commit=$(git rev-parse HEAD)
           built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          flags="-s -w -X github.com/wlingze/reify.Version=${version} -X github.com/wlingze/reify.Commit=${commit} -X github.com/wlingze/reify.BuildTime=${built}"
+          flags="-s -w -X github.com/yaklang/reify.Version=${version} -X github.com/yaklang/reify.Commit=${commit} -X github.com/yaklang/reify.BuildTime=${built}"
           if [ "${{ matrix.static }}" = "true" ]; then
             flags="$flags -linkmode external -extldflags -static"
           fi
@@ -132,7 +174,7 @@ jobs:
           ls -l
           sha256sum *.tar.gz *.zip > sha256sums.txt
 
-      - name: Create release
+      - name: Create draft release
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -141,5 +183,5 @@ jobs:
             dist/sha256sums.txt
           generate_release_notes: true
           body_path: docs/RELEASE_NOTES_TEMPLATE.md
-          draft: false
+          draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
