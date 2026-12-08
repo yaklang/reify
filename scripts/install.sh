@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 #
 # Environment:
-#   REIFY_VERSION       version tag, for example v0.1.0 (default: latest)
+#   REIFY_VERSION       version tag, for example v0.2.0 (default: latest)
 #   REIFY_REPO          GitHub owner/repo (default: yaklang/reify)
 #   REIFY_INSTALL_DIR   target directory (default: ~/.local/bin)
 #   REIFY_BASE_URL      override the download base (used by tests)

@@ -8,7 +8,7 @@
 - 版本号写入二进制：
 
 ```bash
--X github.com/yaklang/reify.Version=0.1.0
+-X github.com/yaklang/reify.Version=0.2.0
 -X github.com/yaklang/reify.Commit=<sha>
 -X github.com/yaklang/reify.BuildTime=<UTC RFC3339>
 ```
@@ -86,8 +86,8 @@ $EDITOR CHANGELOG.md
 go test ./...
 scripts/build-matrix.sh --out /mnt/data/scan-outputs/reify-builds --record data/index.json
 # 3. 提交并打 tag
-git add -A && git commit -m "release: v0.1.0"
-git tag -a v0.1.0 -m "reify v0.1.0"
+git add -A && git commit -m "release: v0.2.0"
+git tag -a v0.2.0 -m "reify v0.2.0"
 git push origin main --tags    # 由有权限的人执行
 # 4. workflow 构建并创建 draft release；人工 publish
 ```
