@@ -215,6 +215,7 @@ A timeout is recorded as `status=timeout`; it is never reported as success.
 - [INVENTORY.md](docs/INVENTORY.md) — backend capability inventory
 - [PLAN.md](docs/PLAN.md) — scope and slices
 - [RELEASE.md](docs/RELEASE.md) — release process
+- [site/index.html](site/index.html) — static project page
 
 ## Related
 

@@ -207,6 +207,7 @@ scripts/collect-binary-data.sh --out /mnt/data/scan-outputs/reify-data
 - [INVENTORY.md](docs/INVENTORY.md) — 后端能力盘点
 - [PLAN.md](docs/PLAN.md) — 范围与切片
 - [RELEASE.md](docs/RELEASE.md) — 发布流程
+- [site/index.html](site/index.html) — 静态项目页面
 
 ## 相关链接
 

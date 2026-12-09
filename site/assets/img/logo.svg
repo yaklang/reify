@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">reify</title>
+  <desc id="desc">A white R on deep ink, marked by a cyan evidence point.</desc>
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="#0B1220"/>
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="none" stroke="#1E293B" stroke-width="4"/>
+  <path d="M150 128h112c66 0 108 38 108 96 0 42-22 72-62 86l70 74h-72l-60-64h-40v64h-56V128zm56 48v96h54c34 0 54-18 54-48s-20-48-54-48h-54z" fill="#F8FAFC"/>
+  <circle cx="390" cy="122" r="18" fill="#22D3EE"/>
+  <path d="M108 404h296" stroke="#22D3EE" stroke-opacity=".55" stroke-width="8" stroke-linecap="round"/>
+</svg>
