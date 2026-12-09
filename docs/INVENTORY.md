@@ -41,7 +41,8 @@ javajive 实现；`reify` 不复制算法。
 | 字符串 | `core.Artifact.StringAt`、`loader/language` 的字符串模型 | `strings --at` | 未暴露 | 高 |
 | 重定位 / GOT | `core.Image.Relocations`、`Artifact.Hints` | `inspect --json` | `detect` 部分 | 高 |
 | 保存到 ssadb | `reify.Save`、`ssa.ProgramCache` | `save` | 未暴露 | 中 |
-| 调用图 / xref | 无独立实现；SSA 里有 call 指令 | 无 | 上游未实现 | 低 |
+| xref | `core/xref.Scan`；指令、重定位、GOT/PLT、数据指针 | 无 | `xref`、`explain` | 高。`explain` 合并单地址事实 |
+| 调用图 | 无独立实现；SSA 里有 call 指令 | 无 | 上游未实现 | 低 |
 | 差异对比 | 无 | 无 | 上游未实现 | 无 |
 
 ### PASS 名称
@@ -111,6 +112,6 @@ javajive 只依赖标准库和 8 个轻量第三方包，独立程度高。
 
 - PDB、CIL/.NET、APK/DEX：后端没有实现，明确不支持。
 - DWARF 结构恢复：后端不读，未验证。
-- 调用图、xref、diff、增量缓存：未实现。
+- 完整调用图、diff、增量缓存：未实现；`xref` 只给直接引用。
 - Windows / macOS 二进制：代码路径存在，但本机只实测 Linux ELF 与 JVM 归档。
 - 32 位、16 位、ARM、RISC-V：loader/parser 有实现和上游测试，本仓库未跑真实样本。

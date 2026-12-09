@@ -7,19 +7,22 @@ reify 的首要用户是 AI agent，不是终端里的人。人看的表格只�
 
 | # | 设计 | 状态 | 证据 / 位置 |
 | --- | --- | --- | --- |
-| 1 | MCP 一等公民：五个工具、结构化内容、稳定错误码 | 已实现 | `internal/mcp/server.go`；`tools/list` 实测返回 5 个工具 |
+| 1 | MCP 一等公民：18 个数据工具、结构化内容、稳定错误码 | 已实现 | `internal/mcp/server.go`；`tools/list` 实测返回 18 个工具 |
 | 2 | 稳定字段与 ID：symbol/function/struct/class/stack 都有可复用 ID | 已实现 | `schema/schema.go`；`docs/ARCHITECTURE.md` 的 ID 表 |
 | 3 | 增量 / 懒加载：先给轻量索引，按需展开 | 部分 | `detect` 给符号/函数；`lift --func`、`structs --struct`、`java --class` 收窄。没有持久索引缓存 |
 | 4 | 输出可控：limit、offset、summary/full、落盘 | 部分 | `--max-symbols/--max-structs/--max-classes/--offset/--detail/--save`；无 cursor 分页 |
 | 5 | 确定性：同输入同版本同输出 | 部分 | `--deterministic` 清除 timing；detect 双跑逐字节相同，structs 同路径但未双跑 |
-| 6 | agent 查询：按函数/地址/结构体/类查 | 部分 | `--func`、`--address/--size`、`--struct`、`--class`；xref 与按类型查字段上游未实现 |
+| 6 | agent 查询：按函数/地址/结构体/类查 | 部分 | `--func`、`--address/--size`、`--struct`、`--class`、`xref`、`explain`；按类型查字段未实现 |
 | 7 | token 友好：默认不塞大段文本 | 已实现 | MCP `detail` 默认 `summary`；CLI `--save` 把完整 JSON 落盘 |
 | 8 | 错误可判定：稳定 code + diagnostics，不靠自由文本 | 已实现 | `schema.Error`；退出码表；MCP `isError` + `structuredContent.error.code` |
 
 ## 1. MCP 一等公民
 
-- 工具名固定：`reify_detect`、`reify_structs`、`reify_lift`、`reify_java`、
-  `reify_disasm`。
+- 工具名固定：`reify_detect`、`reify_structs`、`reify_lift`、`reify_source`、
+  `reify_java`、`reify_symbols`、`reify_functions`、`reify_sections`、
+  `reify_relocs`、`reify_dynamic`、`reify_strings`、`reify_dump`,
+  `reify_addr2line`、`reify_constants`、`reify_xref`、`reify_explain`,
+  `reify_extract`、`reify_disasm`。
 - 每个工具都有 `inputSchema` 和 `outputSchema`。
 - `tools/call` 同时返回：
   - `content[0].text`：同一份 JSON 的文本，兼容只读 text 的客户端。
@@ -64,7 +67,7 @@ ID 由地址、名字或内部类名组成，不含时间、随机数或数组�
 | --- | --- | --- | --- |
 | `--detail summary` | 有 | 默认 | 去掉 symbols/functions/stack/文本/成员，保留计数、结构、诊断 |
 | `--detail full` | 默认 | 可选 | 保留全部 |
-| `--max-symbols N` | 有 | 无（summary 已去掉） | 防止符号表撑爆上下文 |
+| `--max-symbols N` | 有 | `max_symbols` | 防止符号表撑爆上下文 |
 | `--max-structs N` | 有 | `max_structs` | 只取前 N 个结构 |
 | `--max-classes N` | 有 | `max_classes` | Java 类上限 |
 | `--offset N` | 有 | `offset` | 跳过前 N 个结构/类 |
@@ -95,7 +98,7 @@ cmp a.json b.json    # 已验证：相同
 | 按地址/符号 | `lift --address ADDR --size N` | 入口已接 |
 | 按结构体名/ID | `structs --struct NAME` | 入口已接（后端仍全量恢复） |
 | 按 Java 类名 | `java --class a.b.C --source` | 入口已接 |
-| 反查 xref | 无 | 上游未实现 |
+| 反查 xref | `xref --addr`、`explain --addr` | 入口已接；默认四类来源 |
 | 按类型查字段 | 无 | 上游未实现 |
 
 ## 7. Token 友好

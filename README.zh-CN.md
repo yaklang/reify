@@ -82,52 +82,111 @@ go build -o bin/reify ./cmd/reify
 
 ### 当前 checkout 可运行
 
+先设置样本路径。`main` 只是示例；被 strip 时，从 `symbols` 或 `functions`
+取真实名字。
+
 ```sh
-reify detect /bin/ls --json
-reify structs /bin/ls --json
-reify lift /bin/ls --func error_at_line --mode lowir --json
-reify java app.jar --class com.example.App --source --json
-reify disasm /bin/ls --func error_at_line --json
-reify functions /bin/ls --filter main --json
-reify sections /bin/ls --exec --json
-reify xref /bin/ls --address 0x2590 --json
-reify explain /bin/ls --addr 0x3040 --json
-reify extract /bin/ls --addr 0x2590 --kind string_c --json
-reify symbols /bin/ls --max-symbols -1 --json
-reify source /bin/ls --func main --json
-reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring --json
-reify xref /bin/ls --address 0x1f0000 --progress=false --json
-reify relocs /bin/ls --limit 5 --json
-reify dynamic /bin/ls --json
-reify strings /bin/ls --min-len 8 --limit 5 --json
-reify dump /bin/ls --section .rodata --json
-reify sections /bin/ls --fields name,vaddr,executable --format table
+FILE=/bin/ls
+JAR=/path/to/app.jar
+
+# 元数据与地址空间
+reify detect "$FILE" --detail summary --json
+reify sections "$FILE" --exec --format table
+reify symbols "$FILE" --max-symbols -1 --json
+reify functions "$FILE" --limit 20 --json
+reify dynamic "$FILE" --json
+reify relocs "$FILE" --limit 20 --json
+reify dump "$FILE" --section .rodata --max-bytes 64 --format text
+reify addr2line "$FILE" --addr 0x3040 --json
+
+# 字符串、常量与引用
+reify strings "$FILE" --min-len 8 --limit 20 --json
+reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --json
+reify extract "$FILE" --addr 0x3040 --kind u32 --json
+reify xref "$FILE" --addr 0x3040 --json --progress=false
+reify explain "$FILE" --addr 0x3040 --json
+
+# 代码与布局
+reify disasm "$FILE" --func main --format text
+reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
+reify source "$FILE" --func main --detail body
+reify source "$FILE" --func main --data external --save /tmp/source.json
+reify lift "$FILE" --func main --mode ssair --json
+reify structs "$FILE" --min-fields 2 --max-structs 20 --json
+
+# Java
+reify java "$JAR" --max-classes 20 --json
+reify java "$JAR" --class com.example.App --source --json
+
+# 服务与身份
 reify mcp
 reify version
+reify --help
 ```
+
+### 基本逆向思路
+
+按这个顺序做；问题已经窄时可以直接跳到对应步骤：
+
+1. `detect` 确认格式、架构、语言、运行时和统计。
+2. `sections` 建立 `vaddr`/`offset`、可执行和 file-backed 范围。
+3. `symbols` 与 `functions` 建立符号和函数边界；先信 `trusted` 边界。
+4. `strings`、`constants`、`extract` 找字符串、常量和一个地址的值。
+5. `xref` 找指令、重定位、GOT/PLT、数据指针引用；`explain` 合并单地址事实。
+6. `disasm`、`source`、`lift` 读调用、分支和数据流。
+7. 用独立证据交叉检查，再写结论。
+
+完整步骤、证据强度和误判排除见
+[REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md)。
 
 ### 输出控制
 
 所有命令共用同一组参数：
 
 ```sh
+--json                          # 强制完整 JSON 信封
+--format json|table|text        # disasm/source/explain 默认 text
 --fields name,vaddr,size
---filter 'size>=16'            # =、!=、>=、<=、contains，可重复
+--filter 'size>=16'             # =、!=、>=、<=、>、<、contains，可重复
+--filter 'value contains realm' # 裸词匹配顶层字符串字段
 --sort name[:asc|desc]
---limit N --offset N
+--limit N --offset N            # 对主列表分页；支持时 -1 表示全部
 --jq '.sections[] | .name'
---format json|table|text        # disasm/source 默认 text
+--detail summary|body|full
+--save PATH                     # 先写完整报告，再应用 --detail
+--deterministic                 # 清除耗时字段，便于逐字节比较
 --loader elf|pe|macho|coff|archive|mz
+--timeout 90s
 ```
 
 顺序：`filter -> fields -> sort -> offset/limit -> jq -> format`。
 
+`disasm`、`source`、`explain` 默认输出可读文本；其他命令默认输出 JSON。
+`--json` 始终输出完整信封。text 模式保留地址列，并把已知 call 目标显示为
+符号，例如 `call sub_0x3974c60`。
+
+分页时不要只看当前页：
+
+| 命令 | 主列表 | 总数 | 截断提示 |
+| --- | --- | --- | --- |
+| `functions` | `functions[]` | `stats.functions_total` | `stats.truncated_functions` / `truncated` |
+| `symbols` | `symbols[]` | `stats.symbols_total` | `--max-symbols` / `truncated` |
+| `strings` | `strings[]` | `stats.strings_total` | `truncated:["strings"]` |
+| `xref` | `xrefs[]` | `stats.xrefs_total` | `--max-refs` |
+| `constants` | `constants[]` | `stats.constants_total` | `--limit` |
+| `relocs` | `relocations[]` | `stats.relocations_total` | 当前页 |
+| `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | 当前页 |
+| `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
+
 ```sh
-reify sections /bin/ls --filter 'executable=true' --fields name,vaddr --format table
-reify functions /bin/ls --filter main --jq '.[] | {name, address}'
-reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring \
-  --jq 'map(select(.size > 10)) | length'
+reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
+reify functions "$FILE" --filter main --jq '.[] | {name, address}'
+reify strings "$FILE" --filter 'value contains password' --limit 20 --json
+reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 ```
+
+`--jq` 使用完整信封路径（`.extract.string_value`、`.sections[]`）；表达式在
+信封上失败时，会在主列表上重试。`--fields` 按记录顶层字段投影。
 
 ### v0.2 契约示例
 
@@ -162,7 +221,8 @@ reify program save /bin/ls --name ls-ssa --json
 
 ## JSON 信封
 
-CLI 与 MCP 共用同一信封：
+数据命令默认返回这个 JSON 信封。`disasm`、`source`、`explain` 默认输出文本；
+加 `--json` 才输出信封；MCP 始终返回信封。共享结构如下：
 
 ```json
 {
@@ -191,7 +251,7 @@ CLI 与 MCP 共用同一信封：
 reify mcp
 ```
 
-当前工具：`reify_detect`、`reify_structs`、`reify_lift`、`reify_source`、
+当前有 18 个数据工具：`reify_detect`、`reify_structs`、`reify_lift`、`reify_source`、
 `reify_java`、`reify_symbols`、`reify_functions`、`reify_sections`、
 `reify_relocs`、`reify_dynamic`、`reify_strings`、`reify_dump`、
 `reify_addr2line`、`reify_constants`、`reify_xref`、`reify_explain`、
@@ -209,8 +269,9 @@ python3 scripts/mcp-smoke.py ./bin/reify
 
 ## Skill
 
-代理使用的 skill 在 [skills/reify/SKILL.md](skills/reify/SKILL.md)。它只负责
-路由到 MCP 工具并约束证据，不重复 CLI 手册。目标长度 120–160 行。
+代理使用的 skill 在 [skills/reify/SKILL.md](skills/reify/SKILL.md)。它覆盖完整
+命令面、每个命令的可复制示例、输出控制与分页、基本逆向流程和证据纪律，是
+当前 checkout 的操作指南，不是工具名清单。
 
 先安装二进制，再安装 skill。首个 release 之前，按上面的源码方式构建，
 并把 `bin/reify` 加入 `PATH`：
@@ -250,14 +311,19 @@ scripts/collect-binary-data.sh --out /mnt/data/scan-outputs/reify-data
 ## 限制
 
 - 没有 PDB、CIL、APK、DEX 后端。
-- 后端目前没有交叉引用 API、调用图、二进制 diff 或持久索引；不可用字段
-  必须带原因。
+- `xref` 覆盖指令、重定位、GOT/PLT 和数据指针的直接引用；没有完整调用图、
+  二进制 diff 或持久索引。不可用字段必须带原因。
 - `structs` 是全程序操作，可能很慢；先 `detail=summary`，必要时 `--save`。
+- `branch-target-outside-region` 的 owner 注解在目标不在当前边界子集时
+  只是部分完成。
+- Bun/Node SEA/Deno 只按段名识别，尚未解析内嵌脚本入口。
 - 大目标可能超时；后台 job/handle 的设计见设计文档。
 - darwin 与 windows-arm64 构建在产出前保持 `unverified`。
 
 ## 文档
 
+- [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md) — 基本流程、证据强度与误判排除
+- [CLI-MCP-PARITY.md](docs/CLI-MCP-PARITY.md) — 命令/工具集合、等价测试与 stdio 记录
 - [AI-RE-DESIGN.md](docs/AI-RE-DESIGN.md) — AI 工作流、工具面、懒加载与后台任务、品牌、迁移
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) — 包边界
 - [AI-NATIVE.md](docs/AI-NATIVE.md) — 机器接口设计

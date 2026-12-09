@@ -1,6 +1,6 @@
 # 计划与现状
 
-更新：2026-12-07。架构已按“只做编排”修正，本文记录落地结果和剩余工作。
+更新：2026-12-09。架构已按“只做编排”修正，本文记录落地结果和剩余工作。
 
 ## 目录结构
 
@@ -9,7 +9,7 @@ reify/
 ├── cmd/reify/                 CLI 入口，只接信号与流
 ├── internal/
 │   ├── cli/                   参数解析、文本渲染、退出码
-│   ├── mcp/                   stdio JSON-RPC server，5 个工具
+│   ├── mcp/                   stdio JSON-RPC server，18 个数据工具
 │   ├── service/               识别、分派、limit、detail、错误
 │   ├── detect/                魔数、ZIP 中央目录、目录有界探测
 │   └── backend/
@@ -40,10 +40,10 @@ reify/
 | `disasm <path>` | native 文件 | 汇编 | 同上 |
 | `functions <path>` | native 文件 | 函数边界表（symbol/eh_frame/scan） | 同上 |
 | `sections <path>` | native 文件 | 段表（vaddr/offset/flags/executable） | 同上 |
-| `xref <path> --address A` | native 文件 | 引用 A 的指令与所属函数 | 同上 |
+| `xref <path> --address A` | native 文件 | 指令、重定位、GOT/PLT、数据指针引用 | 同上 |
+| `explain <path> --addr A` | native 文件 | 函数、节、符号、xrefs、反汇编合并 | 同上 |
 | `extract <path> --addr A --kind K` | native 文件 | 按类型解码一个值 | 同上 |
 | `constants <path> --value V --kind K` | native 文件 | 常量搜索 | 同上 |
-| `xref <path> --address A` | native 文件 | 常量引用（复用 xref） | 同上 |
 | `relocs <path>` | native 文件 | 重定位表 | 同上 |
 | `dynamic <path>` | native 文件 | 动态依赖与动态符号 | 同上 |
 | `strings <path>` | native 文件 | 字符串池 | 同上 |
@@ -113,8 +113,8 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 
 ## 已交付
 
-- CLI 五个子命令 + `mcp` + `version`。
-- MCP 五个工具，实测 `initialize`/`tools/list`/`tools/call`。
+- CLI 18 个数据子命令 + `mcp` + `version` + `help`。
+- MCP 18 个数据工具，实测 `initialize`/`tools/list`/`tools/call`。
 - 公开 facade 和统一 schema。
 - 后端结构恢复入口：`/bin/ls` 27 个结构、337 个栈变量。
 - 后端 Java 反编译入口：jd-gui 1,606 类；单类源码。

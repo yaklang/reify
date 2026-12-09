@@ -623,7 +623,7 @@ MCP 工具 `reify_extract` 参数：`path`、`address`、`kind`、`size`、
 | 项 | 状态 | 实测 |
 | --- | --- | --- |
 | rebase 链 | 已完成 | yaklang `feat/reify/lazy-binary-project-store` 基于 `fix/reify/pass_demangle`（`78fae3bc5b`），`cli.go` 冲突两侧保留 |
-| `core/xref` | 已完成 | sunshine `0x13b5658` → `from=0x1ed8ac`、`function=0x1ed600`，3.7 s；opencode `0x1a4af70` → `from=0x1a40d21`，23.3 s |
+| `core/xref` | 已完成 | sunshine `0x13b5658` → `from=2021548`、`function=sub_0x1ed600`、`ref_type=rip_relative`；opencode `0x32d268` → `from=78297646`、`function=sub_0x3e6e740` |
 | 段表 | 已完成 | sunshine 38 段；opencode 37 段；`.bun` `executable=false` |
 | 函数表 | 已完成 | sunshine 19,682 条 / 1.25 s；opencode 9,761 条 / 0.87 s |
 | `--max-symbols -1` | 已完成 | sunshine 3,480 条，无 `truncated_symbols` |

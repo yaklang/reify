@@ -97,7 +97,7 @@ reify java /path/to/sample.jar --json --max-classes 50
 ## 未实现能力与运行限制
 
 - PDB/CodeView、CIL/.NET、APK/DEX：后端没有实现，本仓库不补。
-- 调用图、xref、diff：上游未实现；本仓库没有自研计划。
+- 完整调用图、diff：上游未实现；`xref` 已提供直接引用，`explain` 合并单地址事实。
 - 持久索引：本仓库不做缓存，每次调用都走后端。
 - 大二进制结构恢复：`/usr/bin/git` 60 分钟超时，9.2 MiB `protoc` 在
   10 分钟服务默认超时。记录见 `data/index.json`。

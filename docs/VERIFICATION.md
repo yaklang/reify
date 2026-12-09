@@ -52,7 +52,7 @@ ok  github.com/wlingze/reify/internal/service         0.015s
 - `detect` 双跑 `--deterministic` 的 sha/符号数一致。
 - 现场用 `javac` 生成 jar，验证类列表、字段/方法名、单类源码（无 JDK 时跳过）。
 - 现场用 `cc` 生成 tiny ELF，验证 `structs` 返回非空布局和合法字段（无编译器时跳过）。
-- MCP `initialize`、`tools/list`（5 个工具）、`tools/call reify_detect`、未知工具 `-32602`。
+- MCP `initialize`、`tools/list`（当前 18 个数据工具，smoke 只调用其中 5 个）、`tools/call reify_detect`、未知工具 `-32602`。
 
 ## 原生：/bin/ls
 
@@ -151,15 +151,27 @@ bin/reify java ~/Target/jar/tools.jar --json --max-classes 20
 
 ## MCP
 
-见 `scripts/mcp-smoke.py`。一次实跑同时覆盖 detect、structs、java：
+`scripts/mcp-smoke.py` 覆盖 initialize、`tools/list`、detect、structs、java 和
+一个未知工具错误。当前 `tools/list` 返回 18 个数据工具；smoke 只调用其中 5
+个，完整集合与 CLI 的等价由
+[CLI-MCP-PARITY.md](CLI-MCP-PARITY.md) 的测试约束。一次实跑：
 
 ```text
 INIT capabilities.tools.listChanged=false, serverInfo.name=reify
-TOOLS ['reify_detect', 'reify_structs', 'reify_lift', 'reify_java', 'reify_disasm']
+TOOLS 18 data tools
 DETECT ok=True format=elf arch=amd64 backend=yaklang.reify
 STRUCTS ok=True structs=1 stack=2 (tiny ELF fixture)
 JAVA ok=True format=jar classes=1606
 ERR isError=True code=input_not_found
+```
+
+当前 `tools/list` 名字：
+
+```text
+reify_detect reify_structs reify_lift reify_source reify_java reify_symbols
+reify_functions reify_sections reify_relocs reify_dynamic reify_strings
+reify_dump reify_addr2line reify_constants reify_xref reify_explain
+reify_extract reify_disasm
 ```
 
 `summary` 模式下 `detect` 不返回符号数组，`java` 不返回成员数组，符合设计。
@@ -283,8 +295,9 @@ ok  github.com/yaklang/reify/internal/service
 
 | 命令 | 结果 |
 | --- | --- |
-| `reify xref /usr/bin/sunshine --address 0x13b5658 --json` | 1 条：`from=0x1ed8ac`、`function=0x1ed600`、`kind=absolute`、`confidence=heuristic`；6.0 s |
-| `reify xref /usr/bin/opencode --address 0x1a4af70 --json` | 1 条：`from=0x1a40d21`、`function=0x1a40d00`、`kind=absolute`；27.4 s |
+| `reify xref /usr/bin/sunshine --addr 0x13b5658 --json --progress=false` | 1 条：`from_address=2021548`、`function_name=sub_0x1ed600`、`ref_type=rip_relative`；约 4.6 s |
+| `reify xref /usr/bin/opencode --addr 0x32d268 --json --progress=false` | 1 条：`from_address=78297646`、`function_name=sub_0x3e6e740`、`ref_type=absolute`；约 19.9 s |
+| `reify explain /bin/ls --addr 0x3040 --json` | 1 个函数、1 个节、1 条 xref、反汇编 5 条指令 |
 
 ### 全量反汇编容错
 
@@ -325,7 +338,6 @@ reify lift /usr/bin/sunshine --func main --mode source --detail body \
 
 ### MCP
 
-`tools/list` 返回 9 个工具：`reify_detect`、`reify_structs`、`reify_lift`、
-`reify_java`、`reify_functions`、`reify_sections`、`reify_xref`、
-`reify_extract`、`reify_disasm`。`reify_extract` 实测返回同一
-`extract` 结构；`reify_sections` 与 `reify_functions` 实测 `ok=true`。
+当前 `tools/list` 返回 18 个数据工具；较早的 9 工具记录已过期。当前集合见
+[CLI-MCP-PARITY.md](CLI-MCP-PARITY.md)。`reify_extract` 返回同一 `extract`
+结构；`reify_sections`、`reify_functions` 与 `reify_explain` 实测 `ok=true`。

@@ -132,8 +132,9 @@ minor/major（major 45–100），否则看 fat header 的架构数（1–64）�
 - `functions[]` 的 `source` 是发现通道，`trusted` 只对
   `symbol`/`eh_frame`/`function_start` 为真。
 - `sections[].executable` 由 loader 的可执行区间判定，不靠格式 flag 猜测。
-- `xrefs[]` 的 `confidence` 取 `exact`（直接 call/jump）或
-  `heuristic`（RIP 相对、立即数）。
+- `xrefs[]` 的 `ref_type` 是 `absolute`、`rip_relative`、`reloc`、
+  `got_plt` 或 `data_pointer`；`confidence` 是 `exact` 或 `heuristic`。
+  两者独立，不能按 `ref_type` 推断置信度。
 - `extract` 是单个类型化解码结果；地址错误码在 `extract.error.code`。
 - 空数组用 `[]`，不省略必需字段；可选段用 `omitempty`。
 
@@ -192,20 +193,35 @@ stdout 只写协议消息；日志写 stderr。
 
 ### tools/list
 
-五个工具。所有工具的 `inputSchema.required` 都只要求 `path`。
+当前 18 个数据工具。除 `reify_explain` 需要 `path` 和 `address`，其余工具的
+`inputSchema.required` 只要求 `path`。完整参数 schema 由 `reify mcp` 的
+`tools/list` 返回；工具集合与 CLI 的差异由
+[CLI-MCP-PARITY.md](CLI-MCP-PARITY.md) 的一致性测试约束。
 
 | 工具 | 参数 | 后端 |
 | --- | --- | --- |
 | `reify_detect` | `path`, `detail`, `deterministic`, `timeout_seconds` | 自动分派 |
 | `reify_structs` | `path`, `min_fields`, `max_structs`, `struct`, `offset`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
 | `reify_lift` | `path`, `mode`, `function`, `address`, `size`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_source` | `path`, `function`, `address`, `size`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
 | `reify_java` | `path`, `class`, `source`, `max_classes`, `offset`, `detail`, `deterministic`, `timeout_seconds` | javajive |
+| `reify_symbols` | `path`, `max_symbols`, `symbols_offset`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_functions` | `path`, `filter`, `limit`, `offset`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_sections` | `path`, `name`, `exec`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_relocs` | `path`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_dynamic` | `path`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_strings` | `path`, `min_len`, `sections`, `encoding`, `limit`, `offset`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_dump` | `path`, `section`, `address`, `size`, `max_bytes`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_addr2line` | `path`, `address`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_constants` | `path`, `kind`, `value`, `min_len`, `max_len`, `sections`, `encoding`, `case_insensitive`, `substring`, `limit`, `offset`, `max_raw_bytes`, `max_preview`, `endian`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_xref` | `path`, `addresses`, `sources`, `max_refs`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
+| `reify_explain` | `path`, `address`, `timeout_seconds`, `detail` | yaklang reify |
+| `reify_extract` | `path`, `address`, `kind`, `size`, `max_bytes`, `endian`, `file_offset`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
 | `reify_disasm` | `path`, `function`, `address`, `size`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
 
 `detail` 在 MCP 默认 `summary`；在 CLI 默认 `full`。`deterministic` 清除
-`stats` 里的耗时字段。
-
-`detail` 默认 `summary`，与 CLI 的默认 `full` 不同：agent 默认拿小结果。
+`stats` 里的耗时字段。CLI 的 `disasm`、`source`、`explain` 默认 text；
+MCP 始终返回 JSON envelope。
 
 ### tools/call
 

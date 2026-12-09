@@ -86,53 +86,114 @@ building.
 
 ### Available in this checkout
 
+Set the sample paths first. `main` is only an example; when it is stripped, take
+a real name from `symbols` or `functions`.
+
 ```sh
-reify detect /bin/ls --json
-reify structs /bin/ls --json
-reify lift /bin/ls --func error_at_line --mode lowir --json
-reify java app.jar --class com.example.App --source --json
-reify disasm /bin/ls --func error_at_line --json
-reify functions /bin/ls --filter main --json
-reify sections /bin/ls --exec --json
-reify xref /bin/ls --address 0x2590 --json
-reify explain /bin/ls --addr 0x3040 --json
-reify extract /bin/ls --addr 0x2590 --kind string_c --json
-reify symbols /bin/ls --max-symbols -1 --json
-reify source /bin/ls --func main --json
-reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring --json
-reify xref /bin/ls --address 0x1f0000 --progress=false --json
-reify relocs /bin/ls --limit 5 --json
-reify dynamic /bin/ls --json
-reify strings /bin/ls --min-len 8 --limit 5 --json
-reify dump /bin/ls --section .rodata --json
-reify sections /bin/ls --fields name,vaddr,executable --format table
-reify functions /bin/ls --filter main --format text --jq '.[] | {name, address}'
+FILE=/bin/ls
+JAR=/path/to/app.jar
+
+# Metadata and address space
+reify detect "$FILE" --detail summary --json
+reify sections "$FILE" --exec --format table
+reify symbols "$FILE" --max-symbols -1 --json
+reify functions "$FILE" --limit 20 --json
+reify dynamic "$FILE" --json
+reify relocs "$FILE" --limit 20 --json
+reify dump "$FILE" --section .rodata --max-bytes 64 --format text
+reify addr2line "$FILE" --addr 0x3040 --json
+
+# Strings, constants and references
+reify strings "$FILE" --min-len 8 --limit 20 --json
+reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --json
+reify extract "$FILE" --addr 0x3040 --kind u32 --json
+reify xref "$FILE" --addr 0x3040 --json --progress=false
+reify explain "$FILE" --addr 0x3040 --json
+
+# Code and layouts
+reify disasm "$FILE" --func main --format text
+reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
+reify source "$FILE" --func main --detail body
+reify source "$FILE" --func main --data external --save /tmp/source.json
+reify lift "$FILE" --func main --mode ssair --json
+reify structs "$FILE" --min-fields 2 --max-structs 20 --json
+
+# Java
+reify java "$JAR" --max-classes 20 --json
+reify java "$JAR" --class com.example.App --source --json
+
+# Server and identity
 reify mcp
 reify version
+reify --help
 ```
+
+### Basic reverse-engineering flow
+
+Use this order; jump directly when the question is already narrow.
+
+1. `detect` establishes format, architecture, language, runtime and counts.
+2. `sections` establishes `vaddr`/`offset`, executable ranges and file-backed ranges.
+3. `symbols` and `functions` establish names and boundaries; trust `trusted` first.
+4. `strings`, `constants` and `extract` locate strings, constants and one value.
+5. `xref` finds instruction, relocation, GOT/PLT and data-pointer references;
+   `explain` merges the facts for one address.
+6. `disasm`, `source` and `lift` read calls, branches and data flow.
+7. Cross-check with independent evidence, then write the conclusion.
+
+The full sequence, evidence levels and false-positive checks are in
+[REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md).
 
 ### Output control
 
 Every command accepts the same flags:
 
 ```sh
+--json                          # force the complete JSON envelope
+--format json|table|text        # text is the default for disasm/source/explain
 --fields name,vaddr,size
---filter 'size>=16'            # =, !=, >=, <=, contains; repeatable
+--filter 'size>=16'             # =, !=, >=, <=, >, <, contains; repeatable
+--filter 'value contains realm' # bare term matches top-level string fields
 --sort name[:asc|desc]
---limit N --offset N
+--limit N --offset N            # page the primary list; -1 means all when supported
 --jq '.sections[] | .name'
---format json|table|text        # text is the default for disasm/source
+--detail summary|body|full
+--save PATH                     # write the full report before --detail
+--deterministic                 # clear timing fields for repeatable output
 --loader elf|pe|macho|coff|archive|mz
+--timeout 90s
 ```
 
 Order: `filter -> fields -> sort -> offset/limit -> jq -> format`.
 
+`disasm`, `source` and `explain` default to readable text; the other commands
+default to JSON. `--json` always forces the complete envelope. In text mode the
+address column is preserved and known call targets are symbolized, for example
+`call sub_0x3974c60`.
+
+Do not read the returned page as the total:
+
+| Command | Primary list | Total field | Truncation signal |
+| --- | --- | --- | --- |
+| `functions` | `functions[]` | `stats.functions_total` | `stats.truncated_functions` / `truncated` |
+| `symbols` | `symbols[]` | `stats.symbols_total` | `--max-symbols` / `truncated` |
+| `strings` | `strings[]` | `stats.strings_total` | `truncated:["strings"]` |
+| `xref` | `xrefs[]` | `stats.xrefs_total` | `--max-refs` |
+| `constants` | `constants[]` | `stats.constants_total` | `--limit` |
+| `relocs` | `relocations[]` | `stats.relocations_total` | current page |
+| `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | current page |
+| `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
+
 ```sh
-reify sections /bin/ls --filter 'executable=true' --fields name,vaddr --format table
-reify functions /bin/ls --filter main --jq '.[] | {name, address}'
-reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring \
-  --jq 'map(select(.size > 10)) | length'
+reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
+reify functions "$FILE" --filter main --jq '.[] | {name, address}'
+reify strings "$FILE" --filter 'value contains password' --limit 20 --json
+reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 ```
+
+`--jq` sees the complete envelope (`.extract.string_value`, `.sections[]`). If a
+list expression fails on the envelope, the command retries it on the primary
+list. `--fields` projects top-level record fields.
 
 ### v0.2 contract examples
 
@@ -168,7 +229,9 @@ first-screen targets is in [AI-RE-DESIGN.md](docs/AI-RE-DESIGN.md#4-懒加载与
 
 ## JSON envelope
 
-Every CLI result and every MCP tool result uses the same envelope:
+The data commands return this envelope as JSON by default. `disasm`, `source`
+and `explain` print text unless `--json` is set; MCP always returns the
+envelope. The shared shape is:
 
 ```json
 {
@@ -197,7 +260,8 @@ handle `job:<ULID>`.
 reify mcp
 ```
 
-Current tools: `reify_detect`, `reify_structs`, `reify_lift`, `reify_source`,
+Current tools: 18 data tools. `reify_detect`, `reify_structs`, `reify_lift`,
+`reify_source`,
 `reify_java`, `reify_symbols`, `reify_functions`, `reify_sections`,
 `reify_relocs`, `reify_dynamic`, `reify_strings`, `reify_dump`,
 `reify_addr2line`, `reify_constants`, `reify_xref`, `reify_explain`,
@@ -216,8 +280,9 @@ python3 scripts/mcp-smoke.py ./bin/reify
 ## Skill
 
 The agent-facing skill is [skills/reify/SKILL.md](skills/reify/SKILL.md). It
-only routes to MCP tools and states evidence discipline; it is not a second CLI
-manual. Target length is 120–160 lines.
+covers the complete command surface, one copyable example per command, output
+control and pagination, the basic reverse-engineering sequence, and evidence
+discipline. It is the operating guide for this checkout, not a pointer list.
 
 Install the binary first, then the skill. Until the first release, build from
 source as above and put `bin/reify` on `PATH`. The repository copy is also
@@ -261,14 +326,21 @@ A timeout is recorded as `status=timeout`; it is never reported as success.
 ## Limits
 
 - No PDB, CIL, APK, or DEX backend.
-- No cross-reference API, call graph, binary diff, or persistent index in the
-  backend today; unavailable fields carry a reason.
+- `xref` covers direct instruction, relocation, GOT/PLT and data-pointer
+  references. There is no full call graph, binary diff or persistent index;
+  unavailable fields carry a reason.
 - `structs` is whole-program and can be slow; use `detail=summary` and `--save`.
+- `branch-target-outside-region` owner labels are partial when the target is
+  outside the selected boundary subset.
+- Bun/Node SEA/Deno detection is section-name based; the embedded script entry
+  is not resolved.
 - Large targets may time out; the job/handle work is tracked in the design.
 - darwin and windows-arm64 builds are marked `unverified` until produced.
 
 ## Documentation
 
+- [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md) — basic flow, evidence levels, false-positive checks
+- [CLI-MCP-PARITY.md](docs/CLI-MCP-PARITY.md) — command/tool sets, equivalence tests, stdio record
 - [AI-RE-DESIGN.md](docs/AI-RE-DESIGN.md) — AI workflow, tool surface, lazy
   loading and jobs, branding, migration
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) — package boundaries

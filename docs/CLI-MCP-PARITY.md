@@ -80,6 +80,12 @@ reify_disasm
 {"ok":true,"constants":[{"address":20665944,"section":".rodata","preview":"Basic realm=\"Sunshine Gamestream Host\", charset=\"UTF-8\""}]}
 ```
 
+`reify_explain` 响应片段（`detail` 省略时保留函数、节、符号、xrefs 和反汇编）：
+
+```json
+{"ok":true,"command":"explain","functions":[{"name":"sub_0x3040","address":12352,"size":32,"source":"eh_frame","trusted":true}],"sections":[{"name":".text"}],"xrefs":[{"from_address":34043,"ref_type":"absolute","function_name":"sub_0x8430"}],"disassembly":"0x3040 ..."}
+```
+
 完整请求与响应：
 
 ```text
