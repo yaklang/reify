@@ -99,6 +99,14 @@ commandReady:
 		return ExitOK
 	case "detect":
 		return runDetect(ctx, rest, env)
+	case "entry":
+		return runEntry(ctx, rest, env)
+	case "calls":
+		return runCalls(ctx, rest, env)
+	case "verify":
+		return runVerify(ctx, rest, env)
+	case "table":
+		return runTable(ctx, rest, env)
 	case "structs":
 		return runStructs(ctx, rest, env)
 	case "lift":
@@ -152,6 +160,25 @@ func containsHelp(args []string) bool {
 }
 
 var commandHelp = map[string]string{
+	"entry": `usage: reify entry <file> [--json] [--debug-file PATH|auto]
+
+Recover the process entry stub, the resolved __libc_start_main call, the main
+candidate and the argument registers at the call site.
+`,
+	"calls": `usage: reify calls <file> [--func NAME|--addr 0xADDR] [--direction callers|callees|both] [--depth N] [--json]
+
+List direct call edges around one function. Each edge carries the call site,
+caller and callee names, and whether the target was resolved.
+`,
+	"table": `usage: reify table <file> --addr 0xADDR --stride N --count N --field NAME:TYPE@OFFSET [--field ...] [--resolve-relocations] [--json]
+
+Decode a fixed-stride array. Types: u8/i8/u16/i16/u32/i32/u64/i64, ptr, string.
+`,
+	"verify": `usage: reify verify <file> --addr 0xADDR [--debug-file PATH|auto] [--json]
+
+Read one address through virtual-address and file-offset paths, check the
+owning function boundary and line table, and return each comparison.
+`,
 	"detect": `usage: reify detect <file> [--json] [--loader F] [--max-symbols N] [--symbols-offset N] [--detail full|body|summary]
 
 Identify a native image and report format, architecture, language, entry,
@@ -322,6 +349,7 @@ type flags struct {
 	jq           *string
 	limit        *int
 	offset       *int
+	provided     map[string]bool
 }
 
 func newFlags(name string, stderr ...io.Writer) *flags {
@@ -332,7 +360,7 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 	if len(stderr) > 0 && stderr[0] != nil {
 		warn = stderr[0]
 	}
-	f := &flags{command: name, set: set, warn: warn}
+	f := &flags{command: name, set: set, warn: warn, provided: map[string]bool{}}
 	f.fields = set.String("fields", "", "comma-separated field projection for list records")
 	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
 	f.outputFormat = set.String("format", "json", "output format: json, table or text")
@@ -387,6 +415,12 @@ func (f *flags) SymbolsOffset() *int {
 }
 func (f *flags) Limit() *int { return f.limit }
 
+// IsSet reports whether the caller supplied the named flag. It lets a command
+// distinguish an explicit --limit from the built-in default.
+func (f *flags) IsSet(name string) bool {
+	return f.provided[name]
+}
+
 func (f *flags) Filter() *stringList { return &f.filters }
 func (f *flags) Addr() *string {
 	return f.set.String("addr", "", "virtual address or file offset to decode")
@@ -429,6 +463,9 @@ func (f *flags) StrictBoundary() *bool {
 }
 func (f *flags) Section() *string {
 	return f.set.String("section", "", "decode one named executable section")
+}
+func (f *flags) Symbol() *string {
+	return f.set.String("symbol", "", "symbol name; address and default size come from the symbol table")
 }
 func (f *flags) Callers() *bool {
 	return f.set.Bool("callers", false, "append the direct callers of --func")
@@ -520,6 +557,84 @@ func (f *flags) MaxStructs() *int {
 	return f.set.Int("max-structs", 0, "maximum recovered structures; 0 means all")
 }
 func (f *flags) Func() *string { return f.set.String("func", "", "select one recovered function") }
+func (f *flags) Out() *string {
+	return f.set.String("out", "", "write the rendered result to this path")
+}
+func (f *flags) ProgramHeaders() *bool {
+	return f.set.Bool("program-headers", false, "include the ELF program-header table")
+}
+func (f *flags) View() *string {
+	return f.set.String("view", "functions", "functions view: functions or fde")
+}
+func (f *flags) Count() *bool {
+	return f.set.Bool("count", false, "print only the match count")
+}
+func (f *flags) TableCount() *int {
+	return f.set.Int("count", 0, "number of table rows")
+}
+func (f *flags) Stride() *uint64 {
+	return f.set.Uint64("stride", 0, "table row stride in bytes")
+}
+func (f *flags) TableFields() *stringList {
+	values := &stringList{}
+	f.set.Var(values, "field", "field NAME:TYPE@OFFSET; repeatable")
+	return values
+}
+func (f *flags) ResolveRelocations() *bool {
+	return f.set.Bool("resolve-relocations", false, "apply loader relocations to pointer fields")
+}
+func (f *flags) StringsMatch() *string {
+	return f.set.String("match-regex", "", "keep strings matching this regular expression")
+}
+func (f *flags) StringsExact() *string {
+	return f.set.String("exact", "", "keep strings whose value is exactly this text")
+}
+func (f *flags) StringsUsedBy() *string {
+	return f.set.String("used-by", "", "keep strings referenced by a function whose name contains this text")
+}
+func (f *flags) ConstantWithRefs() *bool {
+	return f.set.Bool("with-refs", false, "attach direct references to each constant match")
+}
+func (f *flags) ConstantWithXrefs() *bool {
+	return f.set.Bool("with-xrefs", false, "alias for --with-refs")
+}
+func (f *flags) StringsWithRefs() *bool {
+	return f.set.Bool("with-refs", false, "attach direct references to each string")
+}
+func (f *flags) StringsWithXrefs() *bool {
+	return f.set.Bool("with-xrefs", false, "alias for --with-refs")
+}
+func (f *flags) SymbolInclude() *string {
+	return f.set.String("include", "all", "symbol origin filter: all, dynamic, local or imported")
+}
+func (f *flags) Debuglink() *string {
+	return f.set.String("debuglink", "", "merge symbols from .gnu_debuglink: auto or none")
+}
+func (f *flags) DebugFile() *string {
+	return f.set.String("debug-file", "", "external debuginfo file, or auto to discover it by Build ID or .gnu_debuglink")
+}
+func (f *flags) Inline() *bool {
+	return f.set.Bool("inline", false, "include the inline frame stack in addr2line output")
+}
+func (f *flags) CallDirection() *string {
+	return f.set.String("direction", "both", "calls direction: callers, callees or both")
+}
+func (f *flags) Sites() *bool {
+	return f.set.Bool("sites", true, "include the call-site address on every edge")
+}
+func (f *flags) CallDepth() *int {
+	return f.set.Int("depth", 1, "call graph depth; 1 is one hop")
+}
+func (f *flags) WithFunction() *bool {
+	return f.set.Bool("with-function", true, "fill the owning function on each disassembled instruction")
+}
+func (f *flags) JumpTables() *bool {
+	return f.set.Bool("jump-tables", false, "recover switch dispatch tables")
+}
+func (f *flags) ResolveTargets() *bool {
+	return f.set.Bool("resolve-targets", false, "append target=0x... to each text instruction with a resolved target")
+}
+func (f *flags) All() *bool { return f.set.Bool("all", false, "disassemble every executable section") }
 func (f *flags) Address() *string {
 	return f.set.String("address", "", "start virtual address or symbol name")
 }
@@ -601,6 +716,7 @@ func (f *flags) parse(args []string) ([]string, error) {
 				}
 				continue
 			}
+			f.provided[name] = true
 			flagArgs = append(flagArgs, arg)
 			if !isBoolFlag(definition) && !strings.Contains(arg, "=") {
 				if index+1 >= len(args) {

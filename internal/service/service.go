@@ -31,10 +31,16 @@ type Options struct {
 	MaxSymbols int
 	// SymbolsOffset skips that many symbols before the cap applies.
 	SymbolsOffset int
+	SymbolInclude string
+	SymbolKind    string
+	Debuglink     string
+	DebugFile     string
+	Inline        bool
 	// FunctionLimit caps the recovered function list. 0 keeps 500; -1 means no
 	// cap. FunctionOffset skips that many entries.
 	FunctionLimit  int
 	FunctionOffset int
+	SkipFunctions  bool
 	// Filter keeps functions whose name or address contains the text.
 	Filter string
 	// Targets are the image addresses an xref command searches for.
@@ -51,6 +57,7 @@ type Options struct {
 	ExtractAddresses []uint64
 	ExtractContext   int
 	ExtractSection   string
+	ExtractSymbol    string
 	ExtractKind      string
 	ExtractSize      uint64
 	MaxBytes         uint64
@@ -62,12 +69,24 @@ type Options struct {
 	// MaxStructs caps the struct list. 0 means all.
 	MaxStructs int
 	// Func, Address and Size select one lift region.
-	Func      string
-	Address   string
-	Size      string
-	Mode      string
-	AsmSyntax string
-	Annotate  string
+	Func                    string
+	Address                 string
+	Size                    string
+	All                     bool
+	Range                   string
+	ResolveTargets          bool
+	WithFunction            bool
+	CallDirection           string
+	CallDepth               int
+	JumpTables              bool
+	TableAddress            uint64
+	TableStride             uint64
+	TableCount              int
+	TableFields             []string
+	TableResolveRelocations bool
+	Mode                    string
+	AsmSyntax               string
+	Annotate                string
 	// Section and the call-graph switches select a larger lift scope.
 	Section         string
 	Callers         bool
@@ -102,10 +121,16 @@ type Options struct {
 	ConstantMaxPreview      uint64
 	ConstantEndian          string
 	ConstantAround          int
+	ConstantWithRefs        bool
 	// String pool controls.
 	StringsMinLen   uint64
 	StringsEncoding string
 	StringsSections []string
+	StringsMatch    string
+	StringsExact    string
+	StringsCount    bool
+	StringsUsedBy   string
+	StringsWithRefs bool
 	// Dump controls.
 	DumpSection  string
 	DumpAddress  uint64
@@ -119,11 +144,14 @@ type Options struct {
 	// SkipInstructions, IncludeRelocations, IncludeDataPointers and IncludeGOT
 	// select xref sources. All are off only when the caller explicitly asks
 	// for a narrower source set.
-	SkipInstructions    bool
-	IncludeRelocations  bool
-	IncludeDataPointers bool
-	IncludeGOT          bool
-	IncludeCallTargets  bool
+	SkipInstructions       bool
+	IncludeRelocations     bool
+	IncludeDataPointers    bool
+	IncludeGOT             bool
+	IncludeCallTargets     bool
+	FunctionsView          string
+	FunctionsCount         bool
+	SectionsProgramHeaders bool
 	// Progress receives throttled scan ticks.
 	Progress func(Progress)
 }
@@ -166,6 +194,10 @@ func Detect(ctx context.Context, path string, o Options) *schema.Report {
 		report.Backend = schema.BackendYaklangReify
 		output, backendErr := native.Detect(runCtx, path, native.Options{
 			Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
+			SymbolInclude: o.SymbolInclude, SymbolKind: o.SymbolKind,
+			Debuglink: o.Debuglink, DebugFile: o.DebugFile,
+			FunctionLimit: o.FunctionLimit, FunctionOffset: o.FunctionOffset,
+			SkipFunctions: o.SkipFunctions,
 		})
 		if output != nil {
 			output.Input = input
@@ -305,6 +337,10 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 		Function:           o.Func,
 		Address:            o.Address,
 		Size:               o.Size,
+		All:                o.All,
+		ResolveTargets:     o.ResolveTargets,
+		WithFunction:       o.WithFunction,
+		JumpTables:         o.JumpTables,
 		AsmSyntax:          o.AsmSyntax,
 		Annotate:           o.Annotate,
 		Section:            o.Section,
@@ -317,7 +353,9 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 		ExternalData:       o.ExternalData,
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
+		DebugFile:          o.DebugFile,
 	})
+	report.ResolveTargets = o.ResolveTargets
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -368,6 +406,10 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 		Function:           o.Func,
 		Address:            o.Address,
 		Size:               o.Size,
+		All:                o.All,
+		ResolveTargets:     o.ResolveTargets,
+		WithFunction:       o.WithFunction,
+		JumpTables:         o.JumpTables,
 		AsmSyntax:          o.AsmSyntax,
 		Annotate:           o.Annotate,
 		Section:            o.Section,
@@ -379,6 +421,7 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 		Workers:            o.Workers,
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
+		DebugFile:          o.DebugFile,
 	})
 	if output != nil {
 		output.Input = input
@@ -415,7 +458,7 @@ func Explain(ctx context.Context, path string, o Options) *schema.Report {
 	defer cancel()
 	output, backendErr := native.Explain(runCtx, path, native.Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
-		Address: o.Address,
+		Address: o.Address, DebugFile: o.DebugFile,
 	})
 	if output != nil {
 		output.Input = input
@@ -455,8 +498,8 @@ func Extract(ctx context.Context, path string, o Options) *schema.Report {
 				return fail(report, schema.CodeUsage, err)
 			}
 			addresses = []uint64{address}
-		} else if o.ExtractSection == "" {
-			return fail(report, schema.CodeUsage, fmt.Errorf("--addr, --addresses or --section is required"))
+		} else if o.ExtractSection == "" && o.ExtractSymbol == "" {
+			return fail(report, schema.CodeUsage, fmt.Errorf("--addr, --addresses, --section or --symbol is required"))
 		}
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
@@ -467,11 +510,12 @@ func Extract(ctx context.Context, path string, o Options) *schema.Report {
 		ExtractAddresses:  addresses,
 		ExtractContext:    o.ExtractContext,
 		ExtractSection:    o.ExtractSection,
+		ExtractSymbol:     o.ExtractSymbol,
 		ExtractFileOffset: o.FileOffset,
 		ExtractKind:       o.ExtractKind,
 		ExtractSize:       o.ExtractSize,
 		ExtractMaxBytes:   o.MaxBytes,
-		ExtractEndian:     o.Endian,
+		ExtractEndian:     o.Endian, DebugFile: o.DebugFile, Debuglink: o.Debuglink,
 	})
 	if output != nil {
 		output.Input = input
@@ -532,6 +576,9 @@ func Functions(ctx context.Context, path string, o Options) *schema.Report {
 		FunctionLimit:  o.FunctionLimit,
 		FunctionOffset: o.FunctionOffset,
 		FuncFilter:     o.Filter,
+		FunctionsView:  o.FunctionsView,
+		FunctionsCount: o.FunctionsCount,
+		DebugFile:      o.DebugFile,
 	})
 	if output != nil {
 		output.Input = input
@@ -565,7 +612,10 @@ func Sections(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
 	defer cancel()
-	output, backendErr := native.Sections(runCtx, path, native.Options{Format: o.Format})
+	output, backendErr := native.Sections(runCtx, path, native.Options{
+		Format: o.Format, SectionsProgramHeaders: o.SectionsProgramHeaders,
+		ListLimit: o.ListLimit, ListOffset: o.ListOffset, DebugFile: o.DebugFile,
+	})
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -660,7 +710,8 @@ func Constants(ctx context.Context, path string, o Options) *schema.Report {
 		ConstantSubstring: o.ConstantSubstring, ConstantLimit: o.ConstantLimit, ConstantOffset: o.ConstantOffset,
 		ConstantMaxRawBytes: o.ConstantMaxRawBytes, ConstantMaxPreview: o.ConstantMaxPreview,
 		ConstantEndian: o.ConstantEndian,
-		ConstantAround: o.ConstantAround,
+		ConstantAround: o.ConstantAround, ConstantWithRefs: o.ConstantWithRefs,
+		DebugFile: o.DebugFile,
 	})
 	if output != nil {
 		output.Input = input
@@ -724,7 +775,9 @@ func Dynamic(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Dynamic(runCtx, path, native.Options{Format: o.Format})
+	output, backendErr := native.Dynamic(runCtx, path, native.Options{
+		Format: o.Format, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
+	})
 	if output != nil {
 		output.Input = input
 		report = output
@@ -757,6 +810,9 @@ func Strings(ctx context.Context, path string, o Options) *schema.Report {
 	output, backendErr := native.Strings(runCtx, path, native.Options{
 		Format: o.Format, StringsMinLen: o.StringsMinLen, StringsEncoding: o.StringsEncoding,
 		StringsSections: o.StringsSections, StringsLimit: o.ListLimit, StringsOffset: o.ListOffset,
+		StringsMatch: o.StringsMatch, StringsExact: o.StringsExact, StringsCount: o.StringsCount,
+		StringsUsedBy: o.StringsUsedBy, DebugFile: o.DebugFile,
+		StringsWithRefs: o.StringsWithRefs,
 	})
 	if output != nil {
 		output.Input = input
@@ -820,7 +876,10 @@ func Addr2Line(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Addr2Line(runCtx, path, native.Options{Format: o.Format, LineAddress: o.LineAddress})
+	output, backendErr := native.Addr2Line(runCtx, path, native.Options{
+		Format: o.Format, LineAddress: o.LineAddress, DebugFile: o.DebugFile,
+		Debuglink: o.Debuglink, Inline: o.Inline,
+	})
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1042,4 +1101,95 @@ var errUsage = errors.New("usage")
 func fail(report *schema.Report, code string, err error) *schema.Report {
 	report.Fail(code, err.Error())
 	return report
+}
+
+// Entry recovers the entry-to-main chain and its call-site arguments.
+func Entry(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("entry")
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	output, backendErr := native.Entry(ctx, path, native.Options{
+		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
+		DebugFile: o.DebugFile, Debuglink: o.Debuglink,
+	})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Calls lists direct callers and callees around one function.
+func Calls(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("calls")
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	output, backendErr := native.Calls(ctx, path, native.Options{
+		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
+		Function: o.Func, Address: o.Address, DebugFile: o.DebugFile, Debuglink: o.Debuglink,
+		CallDirection: o.CallDirection, CallDepth: o.CallDepth,
+	})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Verify samples one address through independent artifact and line paths.
+func Verify(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("verify")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	output, backendErr := native.Verify(ctx, path, native.Options{
+		Format: o.Format, LineAddress: o.LineAddress, DebugFile: o.DebugFile,
+	})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Table decodes a fixed-stride array into named fields.
+func Table(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("table")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	output, backendErr := native.Table(ctx, path, native.Options{
+		Format: o.Format, TableAddress: o.TableAddress, TableStride: o.TableStride,
+		TableCount: o.TableCount, TableFields: o.TableFields,
+		TableResolveRelocations: o.TableResolveRelocations, DebugFile: o.DebugFile,
+	})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
 }

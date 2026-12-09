@@ -87,21 +87,36 @@ func TestCLIAndMCPAreEquivalent(t *testing.T) {
 		name string
 		cli  []string
 		mcp  map[string]any
+		tool string
 	}{
-		{"sections", []string{"sections", path, "--json", "--deterministic"}, map[string]any{"path": path, "deterministic": true}},
-		{"functions", []string{"functions", path, "--json", "--deterministic"}, map[string]any{"path": path, "deterministic": true}},
-		{"dump", []string{"dump", path, "--section", ".rodata", "--max-bytes", "64", "--json", "--deterministic"}, map[string]any{"path": path, "section": ".rodata", "max_bytes": 64, "deterministic": true}},
-		{"strings", []string{"strings", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}},
-		{"constants", []string{"constants", path, "--value", "GNU", "--substring", "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "value": "GNU", "substring": true, "limit": 5, "deterministic": true}},
-		{"relocs", []string{"relocs", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}},
-		{"xref", []string{"xref", path, "--address", "0x" + strconv.FormatUint(textAddress, 16), "--max-refs", "10", "--progress=false", "--json", "--deterministic"}, map[string]any{"path": path, "addresses": []string{"0x" + strconv.FormatUint(textAddress, 16)}, "max_refs": 10, "deterministic": true}},
-		{"extract", []string{"extract", path, "--addr", "0x" + strconv.FormatUint(textAddress, 16), "--kind", "bytes", "--size", "8", "--context", "4", "--json", "--deterministic"}, map[string]any{"path": path, "address": "0x" + strconv.FormatUint(textAddress, 16), "kind": "bytes", "size": 8, "context": 4, "deterministic": true}},
-		{"disasm", []string{"disasm", path, "--func", "sub_0x" + strconv.FormatUint(textAddress, 16), "--annotate", "calls,imports,strings", "--detail", "full", "--json", "--deterministic"}, map[string]any{"path": path, "function": "sub_0x" + strconv.FormatUint(textAddress, 16), "annotate": "calls,imports,strings", "detail": "full", "deterministic": true}},
+		{"sections", []string{"sections", path, "--json", "--deterministic"}, map[string]any{"path": path, "deterministic": true}, ""},
+		{"functions", []string{"functions", path, "--json", "--deterministic"}, map[string]any{"path": path, "deterministic": true}, ""},
+		{"dump", []string{"dump", path, "--section", ".rodata", "--max-bytes", "64", "--json", "--deterministic"}, map[string]any{"path": path, "section": ".rodata", "max_bytes": 64, "deterministic": true}, ""},
+		{"strings", []string{"strings", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}, ""},
+		{"constants", []string{"constants", path, "--value", "GNU", "--substring", "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "value": "GNU", "substring": true, "limit": 5, "deterministic": true}, ""},
+		{"relocs", []string{"relocs", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}, ""},
+		{"xref", []string{"xref", path, "--address", "0x" + strconv.FormatUint(textAddress, 16), "--max-refs", "10", "--progress=false", "--json", "--deterministic"}, map[string]any{"path": path, "addresses": []string{"0x" + strconv.FormatUint(textAddress, 16)}, "max_refs": 10, "deterministic": true}, ""},
+		{"extract", []string{"extract", path, "--addr", "0x" + strconv.FormatUint(textAddress, 16), "--kind", "bytes", "--size", "8", "--context", "4", "--json", "--deterministic"}, map[string]any{"path": path, "address": "0x" + strconv.FormatUint(textAddress, 16), "kind": "bytes", "size": 8, "context": 4, "deterministic": true}, ""},
+		{"disasm", []string{"disasm", path, "--func", "sub_0x" + strconv.FormatUint(textAddress, 16), "--annotate", "calls,imports,strings", "--detail", "full", "--json", "--deterministic"}, map[string]any{"path": path, "function": "sub_0x" + strconv.FormatUint(textAddress, 16), "annotate": "calls,imports,strings", "detail": "full", "deterministic": true}, ""},
+		{"sections-program-headers", []string{"sections", path, "--program-headers", "--json", "--deterministic"}, map[string]any{"path": path, "program_headers": true, "deterministic": true}, "reify_sections"},
+		{"functions-fde", []string{"functions", path, "--view", "fde", "--limit", "3", "--json", "--deterministic"}, map[string]any{"path": path, "view": "fde", "limit": 3, "deterministic": true}, "reify_functions"},
+		{"strings-refs", []string{"strings", path, "--match-regex", "Usage", "--with-refs", "--limit", "2", "--json", "--deterministic"}, map[string]any{"path": path, "match_regex": "Usage", "with_refs": true, "limit": 2, "deterministic": true}, "reify_strings"},
+		{"constants-refs", []string{"constants", path, "--value", "GNU", "--substring", "--with-refs", "--limit", "2", "--json", "--deterministic"}, map[string]any{"path": path, "value": "GNU", "substring": true, "with_refs": true, "limit": 2, "deterministic": true}, "reify_constants"},
+		{"disasm-range", []string{"disasm", path, "--range", "0x" + strconv.FormatUint(textAddress, 16) + ":0x" + strconv.FormatUint(textAddress+0x20, 16), "--resolve-targets", "--detail", "full", "--json", "--deterministic"}, map[string]any{"path": path, "range": "0x" + strconv.FormatUint(textAddress, 16) + ":0x" + strconv.FormatUint(textAddress+0x20, 16), "resolve_targets": true, "detail": "full", "deterministic": true}, "reify_disasm"},
+		{"symbols-limit", []string{"symbols", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}, "reify_symbols"},
+		{"detect-limit", []string{"detect", path, "--limit", "5", "--detail", "full", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "detail": "full", "deterministic": true}, "reify_detect"},
+		{"sections-limit", []string{"sections", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}, "reify_sections"},
+		{"dynamic-limit", []string{"dynamic", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}, "reify_dynamic"},
+		{"constants-limit", []string{"constants", path, "--value", "GNU", "--substring", "--limit", "1", "--json", "--deterministic"}, map[string]any{"path": path, "value": "GNU", "substring": true, "limit": 1, "deterministic": true}, "reify_constants"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fromCLI := runCLI(t, tc.cli...)
-			fromMCP := callMCP(t, "reify_"+tc.name, tc.mcp)
+			tool := tc.tool
+			if tool == "" {
+				tool = "reify_" + tc.name
+			}
+			fromMCP := callMCP(t, tool, tc.mcp)
 			if got, want := normalized(t, fromMCP), normalized(t, fromCLI); got != want {
 				t.Fatalf("CLI/MCP differ\nCLI: %s\nMCP: %s", want, got)
 			}

@@ -25,6 +25,9 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 	format := f.Loader()
 	maxSymbols := f.MaxSymbols()
 	symbolsOffset := f.SymbolsOffset()
+	limit := f.Limit()
+	offset := f.Offset()
+	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -39,12 +42,27 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("detect", env, *jsonOut, err)
 	}
+	effectiveMax := *maxSymbols
+	functionLimit := 500
+	if f.IsSet("limit") {
+		effectiveMax = *limit
+		functionLimit = *limit
+	}
+	if effectiveMax == 0 {
+		effectiveMax = 200
+	}
+	if functionLimit == 0 {
+		functionLimit = 200
+	}
 	report := service.Detect(ctx, positionals[0], service.Options{
-		Timeout:       duration,
-		Format:        *format,
-		MaxSymbols:    *maxSymbols,
-		SymbolsOffset: *symbolsOffset,
-		Deterministic: *deterministic,
+		Timeout:        duration,
+		Format:         *format,
+		MaxSymbols:     effectiveMax,
+		SymbolsOffset:  *symbolsOffset,
+		FunctionLimit:  functionLimit,
+		FunctionOffset: *offset,
+		DebugFile:      *debugFile,
+		Deterministic:  *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDetect(report, env.Stdout) })
@@ -116,6 +134,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	dataMode := f.Data()
 	fast := f.Fast()
 	workers := f.Workers()
+	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -153,6 +172,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		StrictBoundary:     *strictBoundary,
 		Fast:               *fast,
 		Workers:            *workers,
+		DebugFile:          *debugFile,
 		ExternalData:       *dataMode == "external",
 		Deterministic:      *deterministic,
 		IncludeCallTargets: !*jsonOut && f.OutputFormat() == "text" && *mode == "asm",
@@ -181,6 +201,13 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	function := f.Func()
 	address := f.Address()
 	size := f.Size()
+	all := f.All()
+	debugFile := f.DebugFile()
+	addressRange := f.Range()
+	resolveTargets := f.ResolveTargets()
+	jumpTables := f.JumpTables()
+	withFunction := f.WithFunction()
+	outPath := f.Out()
 	asmSyntax := f.AsmSyntax()
 	annotate := f.Annotate()
 	strictBoundary := f.StrictBoundary()
@@ -198,6 +225,20 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("disasm", env, *jsonOut, err)
 	}
+	if strings.TrimSpace(*addressRange) != "" {
+		if strings.TrimSpace(*address) != "" || strings.TrimSpace(*size) != "" || *all || strings.TrimSpace(*function) != "" {
+			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--range is mutually exclusive with --func, --address/--size and --all"))
+		}
+		start, end, parseErr := parseAddressRange(*addressRange)
+		if parseErr != nil {
+			return usageFail("disasm", env, *jsonOut, parseErr)
+		}
+		*address = fmt.Sprintf("0x%x", start)
+		*size = fmt.Sprintf("0x%x", end-start)
+	}
+	if *all && (strings.TrimSpace(*function) != "" || strings.TrimSpace(*address) != "") {
+		return usageFail("disasm", env, *jsonOut, fmt.Errorf("--all is mutually exclusive with --func and --address/--size"))
+	}
 	report := service.Disasm(ctx, positionals[0], service.Options{
 		Timeout:            duration,
 		Format:             *format,
@@ -205,14 +246,53 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 		Func:               *function,
 		Address:            *address,
 		Size:               *size,
+		All:                *all,
+		ResolveTargets:     *resolveTargets,
+		WithFunction:       *withFunction,
+		JumpTables:         *jumpTables,
 		AsmSyntax:          *asmSyntax,
 		Annotate:           *annotate,
 		StrictBoundary:     *strictBoundary,
 		Deterministic:      *deterministic,
+		DebugFile:          *debugFile,
 		IncludeCallTargets: true,
 	})
 	report = finish(report, *detail, *save)
+	if strings.TrimSpace(*outPath) != "" {
+		return writeCommandOutput(report, *jsonOut, f, env, *outPath, func(w io.Writer) { renderDisasm(report, w) })
+	}
 	return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout) })
+}
+
+func parseAddressRange(value string) (uint64, uint64, error) {
+	parts := strings.SplitN(strings.TrimSpace(value), ":", 2)
+	if len(parts) != 2 {
+		return 0, 0, fmt.Errorf("--range must be START:END")
+	}
+	start, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("invalid range start %q: %w", parts[0], err)
+	}
+	end, err := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("invalid range end %q: %w", parts[1], err)
+	}
+	if end <= start {
+		return 0, 0, fmt.Errorf("range end 0x%x must be greater than start 0x%x", end, start)
+	}
+	return start, end, nil
+}
+
+func writeCommandOutput(report *schema.Report, jsonOut bool, f *flags, env Env, path string, render func(io.Writer)) int {
+	file, err := os.Create(path)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "reify: write %s: %v\n", path, err)
+		return ExitInternal
+	}
+	defer file.Close()
+	fileEnv := env
+	fileEnv.Stdout = file
+	return emit(report, jsonOut, f, fileEnv, func() { render(file) })
 }
 
 func runExtract(ctx context.Context, args []string, env Env) int {
@@ -226,12 +306,14 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 	addressList := f.AddressesList()
 	addrsFile := f.AddrsFile()
 	sectionName := f.Section()
+	symbolName := f.Symbol()
 	contextBytes := f.ContextBytes()
 	kind := f.Kind()
 	size := f.Size()
 	maxBytes := f.MaxBytes()
 	endian := f.Endian()
 	fileOffset := f.FileOffset()
+	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -263,8 +345,8 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("extract", env, *jsonOut, err)
 	}
-	if len(addresses) == 0 && *sectionName == "" {
-		return usageFail("extract", env, *jsonOut, fmt.Errorf("--addr, --addresses or --section is required"))
+	if len(addresses) == 0 && *sectionName == "" && strings.TrimSpace(*symbolName) == "" {
+		return usageFail("extract", env, *jsonOut, fmt.Errorf("--addr, --addresses, --section or --symbol is required"))
 	}
 	var sizeValue uint64
 	if *size != "" {
@@ -281,11 +363,13 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 		ExtractAddresses: addresses,
 		ExtractContext:   *contextBytes,
 		ExtractSection:   *sectionName,
+		ExtractSymbol:    *symbolName,
 		ExtractKind:      *kind,
 		ExtractSize:      sizeValue,
 		MaxBytes:         *maxBytes,
 		Endian:           *endian,
 		FileOffset:       *fileOffset,
+		DebugFile:        *debugFile,
 		Deterministic:    *deterministic,
 	})
 	report = finish(report, *detail, *save)
@@ -300,6 +384,9 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	format := f.Loader()
 	limit := f.Limit()
 	offset := f.Offset()
+	view := f.View()
+	count := f.Count()
+	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -331,6 +418,9 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 		Filter:         filterText,
 		FunctionLimit:  functionLimit,
 		FunctionOffset: *offset,
+		FunctionsView:  *view,
+		FunctionsCount: *count,
+		DebugFile:      *debugFile,
 		Deterministic:  *deterministic,
 	})
 	report = finish(report, *detail, *save)
@@ -345,6 +435,10 @@ func runSections(ctx context.Context, args []string, env Env) int {
 	format := f.Loader()
 	name := f.SectionName()
 	execOnly := f.ExecOnly()
+	programHeaders := f.ProgramHeaders()
+	limit := f.Limit()
+	offset := f.Offset()
+	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -359,7 +453,15 @@ func runSections(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("sections", env, *jsonOut, err)
 	}
-	report := service.Sections(ctx, positionals[0], service.Options{Timeout: duration, Format: *format, Deterministic: *deterministic})
+	limitValue := *limit
+	if limitValue == 0 {
+		limitValue = 200
+	}
+	report := service.Sections(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, SectionsProgramHeaders: *programHeaders,
+		ListLimit: limitValue, ListOffset: *offset,
+		DebugFile: *debugFile, Deterministic: *deterministic,
+	})
 	if report.OK {
 		if *name != "" || *execOnly {
 			filtered := report.Sections[:0]
@@ -393,6 +495,7 @@ func runExplain(ctx context.Context, args []string, env Env) int {
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
+	debugFile := f.DebugFile()
 	positionals, err := f.parse(args)
 	if err != nil {
 		return usageFail("explain", env, *jsonOut, err)
@@ -413,6 +516,7 @@ func runExplain(ctx context.Context, args []string, env Env) int {
 	}
 	report := service.Explain(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, Address: raw, Deterministic: *deterministic,
+		DebugFile: *debugFile,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderExplain(report, env.Stdout) })
@@ -458,6 +562,7 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	if len(addresses) == 0 {
 		return usageFail("xref", env, *jsonOut, fmt.Errorf("--address or --addresses is required"))
 	}
+	debugFile := f.DebugFile()
 	selected, err := command.ParseXrefSources(*sources)
 	if err != nil {
 		return usageFail("xref", env, *jsonOut, err)
@@ -472,6 +577,7 @@ func runXref(ctx context.Context, args []string, env Env) int {
 		IncludeDataPointers: selected.DataPointers,
 		IncludeGOT:          selected.GOT,
 		Progress:            progressReporter("xref", env, *progress),
+		DebugFile:           *debugFile,
 		Deterministic:       *deterministic,
 	})
 	report = finish(report, *detail, *save)
@@ -498,6 +604,9 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 	maxPreview := f.MaxPreview()
 	endian := f.Endian()
 	around := f.Around()
+	withRefs := f.ConstantWithRefs()
+	withXrefs := f.ConstantWithXrefs()
+	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -539,6 +648,8 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 		ConstantMaxPreview:      *maxPreview,
 		ConstantEndian:          *endian,
 		ConstantAround:          *around,
+		ConstantWithRefs:        *withRefs || *withXrefs,
+		DebugFile:               *debugFile,
 		Deterministic:           *deterministic,
 	})
 	report = finish(report, *detail, *save)
@@ -569,7 +680,12 @@ func runSymbols(ctx context.Context, args []string, env Env) int {
 	format := f.Loader()
 	maxSymbols := f.MaxSymbols()
 	f.defaultInt("max-symbols", -1)
+	limit := f.Limit()
 	symbolsOffset := f.SymbolsOffset()
+	include := f.SymbolInclude()
+	symbolKind := f.Kind()
+	debugFile := f.DebugFile()
+	debuglink := f.Debuglink()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -584,9 +700,17 @@ func runSymbols(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("symbols", env, *jsonOut, err)
 	}
+	effectiveMax := *maxSymbols
+	if *limit >= 0 && (effectiveMax < 0 || *limit < effectiveMax) {
+		effectiveMax = *limit
+	}
+	if effectiveMax == 0 {
+		effectiveMax = 200
+	}
 	report := service.Detect(ctx, positionals[0], service.Options{
-		Timeout: duration, Format: *format, MaxSymbols: *maxSymbols, SymbolsOffset: *symbolsOffset,
-		Deterministic: *deterministic,
+		Timeout: duration, Format: *format, MaxSymbols: effectiveMax, SymbolsOffset: *symbolsOffset,
+		SymbolInclude: *include, SymbolKind: *symbolKind, DebugFile: *debugFile, Debuglink: *debuglink,
+		SkipFunctions: true, Deterministic: *deterministic,
 	})
 	report.Command = "symbols"
 	report = finish(report, *detail, *save)
@@ -637,6 +761,8 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
 	format := f.Loader()
+	limit := f.Limit()
+	offset := f.Offset()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -651,7 +777,14 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("dynamic", env, *jsonOut, err)
 	}
-	report := service.Dynamic(ctx, positionals[0], service.Options{Timeout: duration, Format: *format, Deterministic: *deterministic})
+	limitValue := *limit
+	if limitValue == 0 {
+		limitValue = 200
+	}
+	report := service.Dynamic(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, ListLimit: limitValue, ListOffset: *offset,
+		Deterministic: *deterministic,
+	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDynamic(report, env.Stdout) })
 }
@@ -665,6 +798,13 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	minLen := f.MinLen()
 	sections := f.Sections()
 	encoding := f.Encoding()
+	match := f.StringsMatch()
+	exact := f.StringsExact()
+	count := f.Count()
+	usedBy := f.StringsUsedBy()
+	withRefs := f.StringsWithRefs()
+	withXrefs := f.StringsWithXrefs()
+	debugFile := f.DebugFile()
 	limit := f.Limit()
 	offset := f.Offset()
 	detail := f.Detail()
@@ -690,9 +830,19 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	}
 	report := service.Strings(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, StringsMinLen: *minLen, StringsSections: *sections,
-		StringsEncoding: *encoding, ListLimit: limitValue, ListOffset: *offset, Deterministic: *deterministic,
+		StringsEncoding: *encoding, StringsMatch: *match, StringsExact: *exact,
+		StringsCount: *count, StringsUsedBy: *usedBy, StringsWithRefs: *withRefs || *withXrefs,
+		DebugFile: *debugFile,
+		ListLimit: limitValue, ListOffset: *offset, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
+	if *count && report.Count == 0 {
+		code := emit(report, *jsonOut, f, env, func() { renderStrings(report, env.Stdout) })
+		if code != ExitOK {
+			return code
+		}
+		return 1
+	}
 	return emit(report, *jsonOut, f, env, func() { renderStrings(report, env.Stdout) })
 }
 
@@ -743,6 +893,8 @@ func runDump(ctx context.Context, args []string, env Env) int {
 
 func runAddr2Line(ctx context.Context, args []string, env Env) int {
 	f := newFlags("addr2line", env.Stderr)
+	debugFile := f.DebugFile()
+	inline := f.Inline()
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -770,7 +922,8 @@ func runAddr2Line(ctx context.Context, args []string, env Env) int {
 		return usageFail("addr2line", env, *jsonOut, err)
 	}
 	report := service.Addr2Line(ctx, positionals[0], service.Options{
-		Timeout: duration, Format: *format, LineAddress: addressValue, Deterministic: *deterministic,
+		Timeout: duration, Format: *format, LineAddress: addressValue,
+		DebugFile: *debugFile, Inline: *inline, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderLine(report, env.Stdout) })
@@ -1057,4 +1210,152 @@ func writeJSON(w io.Writer, report *schema.Report) error {
 	encoder.SetIndent("", "  ")
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(report)
+}
+
+func runEntry(ctx context.Context, args []string, env Env) int {
+	f := newFlags("entry", env.Stderr)
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("60s")
+	format := f.Loader()
+	maxSymbols := f.MaxSymbols()
+	debugFile := f.DebugFile()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("entry", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("entry", env, *jsonOut, fmt.Errorf("entry requires exactly one input"))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("entry", env, *jsonOut, err)
+	}
+	report := service.Entry(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, MaxSymbols: *maxSymbols,
+		DebugFile: *debugFile, Deterministic: *deterministic,
+	})
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderEntry(report, env.Stdout) })
+}
+
+func runCalls(ctx context.Context, args []string, env Env) int {
+	f := newFlags("calls", env.Stderr)
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("120s")
+	format := f.Loader()
+	f.defaultInt("limit", -1)
+	f.Sites()
+	function := f.Func()
+	address := f.Addr()
+	direction := f.CallDirection()
+	depth := f.CallDepth()
+	debugFile := f.DebugFile()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("calls", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("calls", env, *jsonOut, fmt.Errorf("calls requires exactly one input"))
+	}
+	if *depth != 1 {
+		return usageFail("calls", env, *jsonOut, fmt.Errorf("--depth currently supports 1; multi-hop traversal is not implemented"))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("calls", env, *jsonOut, err)
+	}
+	report := service.Calls(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, Func: *function, Address: *address,
+		CallDirection: *direction, CallDepth: *depth, DebugFile: *debugFile,
+		Deterministic: *deterministic,
+	})
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderCalls(report, env.Stdout) })
+}
+
+func runVerify(ctx context.Context, args []string, env Env) int {
+	f := newFlags("verify", env.Stderr)
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("60s")
+	format := f.Loader()
+	address := f.Addr()
+	debugFile := f.DebugFile()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("verify", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("verify", env, *jsonOut, fmt.Errorf("verify requires exactly one input"))
+	}
+	if *address == "" {
+		return usageFail("verify", env, *jsonOut, fmt.Errorf("verify requires --addr"))
+	}
+	value, err := strconv.ParseUint(*address, 0, 64)
+	if err != nil {
+		return usageFail("verify", env, *jsonOut, fmt.Errorf("invalid --addr %q", *address))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("verify", env, *jsonOut, err)
+	}
+	report := service.Verify(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, LineAddress: value, DebugFile: *debugFile,
+		Deterministic: *deterministic,
+	})
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderVerify(report, env.Stdout) })
+}
+
+func runTable(ctx context.Context, args []string, env Env) int {
+	f := newFlags("table", env.Stderr)
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("60s")
+	format := f.Loader()
+	address := f.Addr()
+	stride := f.Stride()
+	count := f.TableCount()
+	fields := f.TableFields()
+	resolve := f.ResolveRelocations()
+	debugFile := f.DebugFile()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("table", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("table", env, *jsonOut, fmt.Errorf("table requires exactly one input"))
+	}
+	if *address == "" {
+		return usageFail("table", env, *jsonOut, fmt.Errorf("table requires --addr"))
+	}
+	value, err := strconv.ParseUint(*address, 0, 64)
+	if err != nil {
+		return usageFail("table", env, *jsonOut, fmt.Errorf("invalid --addr %q", *address))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("table", env, *jsonOut, err)
+	}
+	report := service.Table(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, TableAddress: value, TableStride: *stride,
+		TableCount: *count, TableFields: *fields, TableResolveRelocations: *resolve,
+		DebugFile: *debugFile, Deterministic: *deterministic,
+	})
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderTable(report, env.Stdout) })
 }

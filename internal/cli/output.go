@@ -350,17 +350,105 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 			return less
 		})
 	}
-	if options.Offset > 0 {
-		if options.Offset >= len(array) {
-			array = nil
-		} else {
-			array = array[options.Offset:]
-		}
+	limit := options.Limit
+	if limit == 0 {
+		limit = 200
 	}
-	if options.Limit > 0 && len(array) > options.Limit {
-		array = array[:options.Limit]
+	returned := len(array)
+	// A service that already applied offset and limit reports the page it
+	// returned. The output layer must not apply them a second time.
+	if !servicePaged(object, limit, returned) {
+		if options.Offset > 0 {
+			if options.Offset >= len(array) {
+				array = nil
+			} else {
+				array = array[options.Offset:]
+			}
+		}
+		if limit > 0 && len(array) > limit {
+			array = array[:limit]
+		}
+		returned = len(array)
 	}
 	setPath(object, key, array)
+}
+
+func servicePaged(object map[string]any, limit, returned int) bool {
+	stats, ok := object["stats"].(map[string]any)
+	if !ok {
+		return false
+	}
+	reported, ok := numberValue(stats["returned"])
+	if !ok || int(reported) != returned {
+		return false
+	}
+	reportedLimit, ok := numberValue(stats["limit"])
+	return ok && int(reportedLimit) == limit
+}
+
+func updateListStats(object map[string]any, key string, limit, returned int) {
+	stats, ok := object["stats"].(map[string]any)
+	if !ok {
+		stats = map[string]any{}
+		object["stats"] = stats
+	}
+	totals, exists := listTotals[key]
+	totalKey, truncatedName := "", ""
+	if exists {
+		totalKey, truncatedName = totals.totalKey, totals.truncatedName
+	}
+	total := returned
+	if totalKey != "" {
+		if value, ok := numberValue(stats[totalKey]); ok && int(value) > total {
+			total = int(value)
+		}
+	}
+	stats["limit"] = limit
+	stats["returned"] = returned
+	stats["total"] = total
+	if totalKey != "" {
+		stats[totalKey] = total
+	}
+	if total > returned {
+		appendTruncated(object, truncatedName)
+		if key == "symbols" {
+			stats["truncated_symbols"] = total - returned
+		}
+		if key == "functions" {
+			stats["truncated_functions"] = total - returned
+		}
+	}
+}
+
+var listTotals = map[string]struct {
+	totalKey      string
+	truncatedName string
+}{
+	"symbols":         {"symbols_total", "symbols"},
+	"functions":       {"functions_total", "functions"},
+	"xrefs":           {"xrefs_total", "xrefs"},
+	"constants":       {"constants_total", "constants"},
+	"relocations":     {"relocations_total", "relocations"},
+	"strings":         {"strings_total", "strings"},
+	"sections":        {"sections", "sections"},
+	"dynamic.symbols": {"dynamic_symbols_total", "dynamic_symbols"},
+	"instructions":    {"instructions", "instructions"},
+	"fdes":            {"fde_total", "fdes"},
+	"calls":           {"calls_total", "calls"},
+	"jump_tables":     {"", "jump_tables"},
+}
+
+func appendTruncated(object map[string]any, name string) {
+	if name == "" {
+		return
+	}
+	current, _ := object["truncated"].([]any)
+	for _, item := range current {
+		if item == name {
+			return
+		}
+	}
+	object["truncated"] = append(current, name)
 }
 
 func setPath(object map[string]any, path string, value any) {

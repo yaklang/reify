@@ -170,11 +170,46 @@ func annotateInstructionAnnotations(text string, report *schema.Report) string {
 	return strings.Join(lines, "\n")
 }
 
+func annotateResolvedTargets(text string, report *schema.Report) string {
+	targets := make(map[uint64]uint64, len(report.Instructions))
+	for _, instruction := range report.Instructions {
+		if instruction.TargetAddress != 0 {
+			targets[instruction.Address] = instruction.TargetAddress
+		}
+	}
+	if len(targets) == 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for index, line := range lines {
+		trimmed := strings.TrimLeft(line, " \t")
+		if !strings.HasPrefix(trimmed, "0x") {
+			continue
+		}
+		end := strings.IndexAny(trimmed, " \t")
+		if end < 0 {
+			continue
+		}
+		address, err := strconv.ParseUint(trimmed[2:end], 16, 64)
+		if err != nil {
+			continue
+		}
+		if target := targets[address]; target != 0 {
+			lines[index] = line + fmt.Sprintf("  ; target=0x%x", target)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func renderDisasm(report *schema.Report, w io.Writer) {
 	if report == nil {
 		return
 	}
-	fmt.Fprint(w, annotateInstructionAnnotations(annotateDisassembly(report.Disassembly, report), report))
+	text := annotateInstructionAnnotations(annotateDisassembly(report.Disassembly, report), report)
+	if report.ResolveTargets {
+		text = annotateResolvedTargets(text, report)
+	}
+	fmt.Fprint(w, text)
 	if report.Disassembly != "" && !strings.HasSuffix(report.Disassembly, "\n") {
 		fmt.Fprintln(w)
 	}
@@ -299,6 +334,18 @@ func renderFunctions(report *schema.Report, w io.Writer) {
 	if report == nil {
 		return
 	}
+	if report.CountOnly {
+		fmt.Fprintf(w, "FDEs: %d\n", report.Count)
+		return
+	}
+	if len(report.FDEs) > 0 {
+		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "PC_BEGIN\tPC_RANGE")
+		for _, fde := range report.FDEs {
+			fmt.Fprintf(tw, "0x%x\t0x%x\n", fde.PCBegin, fde.PCRange)
+		}
+		_ = tw.Flush()
+	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ADDRESS\tSIZE\tSOURCE\tTRUSTED\tNAME")
 	for _, function := range report.Functions {
@@ -330,9 +377,9 @@ func renderSections(report *schema.Report, w io.Writer) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tVADDR\tOFFSET\tFILE_SIZE\tMEM_SIZE\tFLAGS\tEXEC\tWRITE")
 	for _, section := range report.Sections {
-		fmt.Fprintf(tw, "%s\t0x%x\t0x%x\t0x%x\t0x%x\t0x%x\t%v\t%v\n",
+		fmt.Fprintf(tw, "%s\t0x%x\t0x%x\t0x%x\t0x%x\t%s\t%v\t%v\n",
 			section.Name, section.VirtualAddress, section.FileOffset, section.FileSize,
-			section.MemorySize, section.Flags, section.Executable, section.Writable)
+			section.MemorySize, strings.Join(section.Flags, ","), section.Executable, section.Writable)
 	}
 	_ = tw.Flush()
 	fmt.Fprintf(w, "Sections: %d\n", len(report.Sections))
@@ -478,6 +525,9 @@ func renderLine(report *schema.Report, w io.Writer) {
 		return
 	}
 	fmt.Fprintf(w, "0x%x: %s:%d\n", line.Address, line.File, line.Line)
+	for _, frame := range line.InlineStack {
+		fmt.Fprintf(w, "  inline[%d] %s %s:%d\n", frame.Depth, frame.Function, frame.File, frame.Line)
+	}
 }
 
 func renderSymbols(report *schema.Report, w io.Writer) {
@@ -521,5 +571,74 @@ func renderExplain(report *schema.Report, w io.Writer) {
 	}
 	if report.Disassembly != "" {
 		writeSection(w, "asm", annotateDisassembly(report.Disassembly, report))
+	}
+}
+
+func renderEntry(report *schema.Report, w io.Writer) {
+	if report == nil || report.EntryReport == nil {
+		return
+	}
+	entry := report.EntryReport
+	fmt.Fprintf(w, "Entry: 0x%x", entry.Entry.Address)
+	if entry.Entry.Section != "" {
+		fmt.Fprintf(w, " (%s)", entry.Entry.Section)
+	}
+	fmt.Fprintln(w)
+	if entry.StartMainCall != nil {
+		fmt.Fprintf(w, "StartMainCall: 0x%x %s at 0x%x\n",
+			entry.StartMainCall.CallTarget, entry.StartMainCall.CallTargetName, entry.StartMainCall.Address)
+	}
+	if entry.Main != nil {
+		fmt.Fprintf(w, "Main: 0x%x %s (%s, %s)\n", entry.Main.Address, entry.Main.Name, entry.Main.Source, entry.Main.Confidence)
+	}
+	for _, key := range []string{"rdi", "rsi", "rdx", "rcx", "r8", "r9"} {
+		if value := entry.Args[key]; value != "" {
+			fmt.Fprintf(w, "Arg %s: %s\n", key, value)
+		}
+	}
+	if entry.Note != "" {
+		fmt.Fprintf(w, "Note: %s\n", entry.Note)
+	}
+}
+
+func renderCalls(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "SITE\tCALLER\tCALLEE\tKIND\tRESOLVED\tINSTRUCTION")
+	for _, edge := range report.Calls {
+		caller := edge.CallerName
+		if caller == "" {
+			caller = fmt.Sprintf("sub_0x%x", edge.Caller)
+		}
+		callee := edge.CalleeName
+		if callee == "" {
+			callee = fmt.Sprintf("sub_0x%x", edge.Callee)
+		}
+		fmt.Fprintf(tw, "0x%x\t%s\t%s\t%s\t%v\t%s\n", edge.Site, caller, callee, edge.Kind, edge.Resolved, edge.Instruction)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Calls: %d\n", len(report.Calls))
+}
+
+func renderVerify(report *schema.Report, w io.Writer) {
+	if report == nil || report.Verification == nil {
+		return
+	}
+	fmt.Fprintf(w, "Address: 0x%x\n", report.Verification.Address)
+	for _, check := range report.Verification.Checks {
+		fmt.Fprintf(w, "%s\t%v\t%s\n", check.Name, check.OK, check.Detail)
+	}
+	fmt.Fprintf(w, "OK: %v\n", report.Verification.OK)
+}
+
+func renderTable(report *schema.Report, w io.Writer) {
+	if report == nil || report.Table == nil {
+		return
+	}
+	fmt.Fprintf(w, "Address: 0x%x Stride: %d Count: %d\n", report.Table.Address, report.Table.Stride, report.Table.Count)
+	for index, row := range report.Table.Rows {
+		fmt.Fprintf(w, "%d\t%v\n", index, row)
 	}
 }

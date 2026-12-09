@@ -224,8 +224,69 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		report = service.Detect(ctx, args.Path, service.Options{Timeout: args.timeout(), Deterministic: args.Deterministic})
+		maxSymbols := args.MaxSymbols
+		functionLimit := 500
+		if args.Limit != 0 {
+			maxSymbols = args.Limit
+			functionLimit = args.Limit
+		} else if maxSymbols == 0 {
+			maxSymbols = 500
+		}
+		report = service.Detect(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), MaxSymbols: maxSymbols, SymbolsOffset: args.SymbolsOffset,
+			FunctionLimit: functionLimit, FunctionOffset: args.SymbolsOffset,
+			Deterministic: args.Deterministic,
+		})
 		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
+	case "reify_entry":
+		var args entryArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Entry(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), DebugFile: args.DebugFile, Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_calls":
+		var args callsArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Calls(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), Func: args.Function, Address: args.Address,
+			CallDirection: args.Direction, CallDepth: args.Depth, DebugFile: args.DebugFile,
+			Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_verify":
+		var args verifyArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		address, parseErr := strconv.ParseUint(args.Address, 0, 64)
+		if parseErr != nil {
+			return nil, &rpcError{Code: -32602, Message: "invalid address"}
+		}
+		report = service.Verify(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), LineAddress: address, DebugFile: args.DebugFile,
+			Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_table":
+		var args tableArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		address, parseErr := strconv.ParseUint(args.Address, 0, 64)
+		if parseErr != nil {
+			return nil, &rpcError{Code: -32602, Message: "invalid address"}
+		}
+		report = service.Table(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), TableAddress: address, TableStride: args.Stride,
+			TableCount: args.Count, TableFields: args.Fields, TableResolveRelocations: args.Resolve,
+			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_structs":
 		var args structsArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -274,9 +335,25 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		address, size := args.Address, args.Size
+		if args.Range != "" {
+			parts := strings.SplitN(args.Range, ":", 2)
+			if len(parts) != 2 {
+				return nil, &rpcError{Code: -32602, Message: "range must be START:END"}
+			}
+			start, startErr := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
+			end, endErr := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 64)
+			if startErr != nil || endErr != nil || end <= start {
+				return nil, &rpcError{Code: -32602, Message: "range must be START:END with END > START"}
+			}
+			address = fmt.Sprintf("0x%x", start)
+			size = fmt.Sprintf("0x%x", end-start)
+		}
 		report = service.Disasm(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), MaxSymbols: -1,
-			Func: args.Function, Address: args.Address, Size: args.Size,
+			Func: args.Function, Address: address, Size: size,
+			All: args.All, ResolveTargets: args.ResolveTargets, WithFunction: args.WithFunction,
+			JumpTables: args.JumpTables, DebugFile: args.DebugFile,
 			Annotate: args.Annotate, StrictBoundary: args.StrictBoundary,
 			IncludeCallTargets: true, Deterministic: args.Deterministic,
 		})
@@ -290,9 +367,13 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if maxSymbols == 0 {
 			maxSymbols = -1
 		}
+		if args.Limit != 0 && (maxSymbols < 0 || args.Limit < maxSymbols) {
+			maxSymbols = args.Limit
+		}
 		report = service.Detect(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), MaxSymbols: maxSymbols, SymbolsOffset: args.SymbolsOffset,
-			Deterministic: args.Deterministic,
+			SymbolInclude: args.Include, SymbolKind: args.Kind, DebugFile: args.DebugFile,
+			Debuglink: args.Debuglink, SkipFunctions: true, Deterministic: args.Deterministic,
 		})
 		report.Command = "symbols"
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
@@ -307,7 +388,8 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		}
 		report = service.Functions(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Filter: args.Filter, FunctionLimit: limit,
-			FunctionOffset: args.Offset, Deterministic: args.Deterministic,
+			FunctionOffset: args.Offset, FunctionsView: args.View, FunctionsCount: args.Count,
+			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_sections":
@@ -315,7 +397,15 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		report = service.Sections(ctx, args.Path, service.Options{Timeout: args.timeout(), Deterministic: args.Deterministic})
+		limit := args.Limit
+		if limit == 0 {
+			limit = 200
+		}
+		report = service.Sections(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), SectionsProgramHeaders: args.ProgramHeaders,
+			ListLimit: limit, ListOffset: args.Offset,
+			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
+		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 		if report.OK && (args.Name != "" || args.Exec) {
 			filtered := report.Sections[:0]
@@ -347,6 +437,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			ConstantSubstring: args.Substring, ConstantLimit: limit, ConstantOffset: args.Offset,
 			ConstantMaxRawBytes: args.MaxRawBytes, ConstantMaxPreview: args.MaxPreview,
 			ConstantEndian: args.Endian, ConstantAround: args.Around,
+			ConstantWithRefs: args.WithRefs || args.WithXrefs, DebugFile: args.DebugFile,
 			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
@@ -365,11 +456,18 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_dynamic":
-		var args simpleArgs
+		var args dynamicArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		report = service.Dynamic(ctx, args.Path, service.Options{Timeout: args.timeout(), Deterministic: args.Deterministic})
+		limit := args.Limit
+		if limit == 0 {
+			limit = 200
+		}
+		report = service.Dynamic(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), ListLimit: limit, ListOffset: args.Offset,
+			Deterministic: args.Deterministic,
+		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_strings":
 		var args stringsArgs
@@ -385,6 +483,9 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		report = service.Strings(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), StringsMinLen: args.MinLen, StringsSections: args.Sections,
 			StringsEncoding: args.Encoding, ListLimit: args.Limit, ListOffset: args.Offset,
+			StringsMatch: args.MatchRegex, StringsExact: args.Exact, StringsCount: args.Count,
+			StringsUsedBy: args.UsedBy, StringsWithRefs: args.WithRefs || args.WithXrefs,
+			DebugFile:     args.DebugFile,
 			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
@@ -548,10 +649,63 @@ func decodeArgs(raw json.RawMessage, target any) error {
 
 type detectArgs struct {
 	Path           string  `json:"path"`
+	Limit          int     `json:"limit"`
+	MaxSymbols     int     `json:"max_symbols"`
+	SymbolsOffset  int     `json:"symbols_offset"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
 }
+
+type entryArgs struct {
+	Path           string  `json:"path"`
+	DebugFile      string  `json:"debug_file"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a entryArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
+type callsArgs struct {
+	Path           string  `json:"path"`
+	Function       string  `json:"function"`
+	Address        string  `json:"address"`
+	Direction      string  `json:"direction"`
+	Depth          int     `json:"depth"`
+	DebugFile      string  `json:"debug_file"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a callsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
+type verifyArgs struct {
+	Path           string  `json:"path"`
+	Address        string  `json:"address"`
+	DebugFile      string  `json:"debug_file"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a verifyArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
+type tableArgs struct {
+	Path           string   `json:"path"`
+	Address        string   `json:"address"`
+	Stride         uint64   `json:"stride"`
+	Count          int      `json:"count"`
+	Fields         []string `json:"fields"`
+	Resolve        bool     `json:"resolve_relocations"`
+	DebugFile      string   `json:"debug_file"`
+	TimeoutSeconds float64  `json:"timeout_seconds"`
+	Detail         string   `json:"detail"`
+	Deterministic  bool     `json:"deterministic"`
+}
+
+func (a tableArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 
 type structsArgs struct {
 	Path           string  `json:"path"`
@@ -595,7 +749,13 @@ type disasmArgs struct {
 	Function       string  `json:"function"`
 	Address        string  `json:"address"`
 	Size           string  `json:"size"`
+	Range          string  `json:"range"`
+	All            bool    `json:"all"`
+	ResolveTargets bool    `json:"resolve_targets"`
+	WithFunction   bool    `json:"with_function"`
+	JumpTables     bool    `json:"jump_tables"`
 	Annotate       string  `json:"annotate"`
+	DebugFile      string  `json:"debug_file"`
 	StrictBoundary bool    `json:"strict_boundary"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -605,7 +765,12 @@ type disasmArgs struct {
 type symbolsArgs struct {
 	Path           string  `json:"path"`
 	MaxSymbols     int     `json:"max_symbols"`
+	Limit          int     `json:"limit"`
 	SymbolsOffset  int     `json:"symbols_offset"`
+	Include        string  `json:"include"`
+	Kind           string  `json:"kind"`
+	DebugFile      string  `json:"debug_file"`
+	Debuglink      string  `json:"debuglink"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -618,6 +783,9 @@ type functionsArgs struct {
 	Filter         string  `json:"filter"`
 	Limit          int     `json:"limit"`
 	Offset         int     `json:"offset"`
+	View           string  `json:"view"`
+	Count          bool    `json:"count"`
+	DebugFile      string  `json:"debug_file"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -627,6 +795,10 @@ type sectionsArgs struct {
 	Path           string  `json:"path"`
 	Name           string  `json:"name"`
 	Exec           bool    `json:"exec"`
+	ProgramHeaders bool    `json:"program_headers"`
+	Limit          int     `json:"limit"`
+	Offset         int     `json:"offset"`
+	DebugFile      string  `json:"debug_file"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -638,6 +810,7 @@ type extractArgs struct {
 	Addresses      []string `json:"addresses"`
 	AddrsFile      string   `json:"addrs_file"`
 	Section        string   `json:"section"`
+	Symbol         string   `json:"symbol"`
 	Context        int      `json:"context"`
 	Range          string   `json:"range"`
 	Kind           string   `json:"kind"`
@@ -738,6 +911,9 @@ type constantsArgs struct {
 	MaxPreview      uint64   `json:"max_preview"`
 	Endian          string   `json:"endian"`
 	Around          int      `json:"around"`
+	WithRefs        bool     `json:"with_refs"`
+	WithXrefs       bool     `json:"with_xrefs"`
+	DebugFile       string   `json:"debug_file"`
 	TimeoutSeconds  float64  `json:"timeout_seconds"`
 	Detail          string   `json:"detail"`
 	Deterministic   bool     `json:"deterministic"`
@@ -754,11 +930,29 @@ type simpleArgs struct {
 
 func (a simpleArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 
+type dynamicArgs struct {
+	Path           string  `json:"path"`
+	Limit          int     `json:"limit"`
+	Offset         int     `json:"offset"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a dynamicArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
 type stringsArgs struct {
 	Path           string   `json:"path"`
 	MinLen         uint64   `json:"min_len"`
 	Sections       []string `json:"sections"`
 	Encoding       string   `json:"encoding"`
+	MatchRegex     string   `json:"match_regex"`
+	Exact          string   `json:"exact"`
+	Count          bool     `json:"count"`
+	UsedBy         string   `json:"used_by"`
+	WithRefs       bool     `json:"with_refs"`
+	WithXrefs      bool     `json:"with_xrefs"`
+	DebugFile      string   `json:"debug_file"`
 	Limit          int      `json:"limit"`
 	Offset         int      `json:"offset"`
 	TimeoutSeconds float64  `json:"timeout_seconds"`
@@ -784,6 +978,8 @@ func (a dumpArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 type addr2lineArgs struct {
 	Path           string  `json:"path"`
 	Address        string  `json:"address"`
+	DebugFile      string  `json:"debug_file"`
+	Inline         bool    `json:"inline"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -803,10 +999,79 @@ func tools() []map[string]any {
 			"description": "Classify an input as native (ELF/PE/Mach-O/COFF/ar) or Java (.class/.jar), then report format, architecture, language, symbols and functions. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
+				"limit":           map[string]any{"type": "integer", "description": "cap symbols and functions; -1 returns all"},
+				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols when limit is absent"},
+				"symbols_offset":  map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
 			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_entry",
+			"title":       "Recover entry-to-main chain",
+			"description": "Recover the process entry stub, the resolved __libc_start_main call, the main candidate and the argument registers at the call site. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_calls",
+			"title":       "List call edges",
+			"description": "List direct callers and callees around one function, including the call site, caller/callee names and unresolved edges. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"function":        map[string]any{"type": "string", "description": "function name"},
+				"address":         map[string]any{"type": "string", "description": "function address"},
+				"direction":       map[string]any{"type": "string", "enum": []string{"callers", "callees", "both"}, "description": "edge direction; default both"},
+				"depth":           map[string]any{"type": "integer", "minimum": 1, "description": "call graph depth; currently 1"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_verify",
+			"title":       "Verify one address",
+			"description": "Read one address through virtual-address and file-offset paths, check the owning function boundary and line table. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"address":         map[string]any{"type": "string", "description": "image address"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path", "address"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_table",
+			"title":       "Decode table",
+			"description": "Decode a fixed-stride array into named fields, optionally applying loader relocations. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":                path,
+				"address":             map[string]any{"type": "string", "description": "table address"},
+				"stride":              map[string]any{"type": "integer", "minimum": 1, "description": "row stride"},
+				"count":               map[string]any{"type": "integer", "minimum": 1, "description": "row count"},
+				"fields":              map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "NAME:TYPE@OFFSET"},
+				"resolve_relocations": map[string]any{"type": "boolean", "description": "apply loader relocations to pointer fields"},
+				"debug_file":          map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"timeout_seconds":     timeout,
+				"detail":              detail,
+				"deterministic":       deterministic,
+			}, []string{"path", "address", "stride", "count", "fields"}),
 			"outputSchema": outputSchema(),
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},
@@ -884,7 +1149,12 @@ func tools() []map[string]any {
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols; -1 returns all, 0 uses the default"},
+				"limit":           map[string]any{"type": "integer", "description": "cap symbols; -1 returns all"},
 				"symbols_offset":  map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols"},
+				"include":         map[string]any{"type": "string", "description": "origin filter: all, dynamic, local or imported"},
+				"kind":            map[string]any{"type": "string", "description": "symbol kind: function, object or unknown"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"debuglink":       map[string]any{"type": "string", "description": "auto to merge .gnu_debuglink symbols"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -901,6 +1171,9 @@ func tools() []map[string]any {
 				"filter":          map[string]any{"type": "string", "description": "keep functions whose name or address contains the text"},
 				"limit":           map[string]any{"type": "integer", "description": "cap returned functions; default 200, -1 removes the cap"},
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N functions"},
+				"view":            map[string]any{"type": "string", "enum": []string{"functions", "fde"}, "description": "functions list or raw FDE list"},
+				"count":           map[string]any{"type": "boolean", "description": "print only the FDE count"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -916,6 +1189,8 @@ func tools() []map[string]any {
 				"path":            path,
 				"name":            map[string]any{"type": "string", "description": "keep only the named section"},
 				"exec":            map[string]any{"type": "boolean", "description": "keep only executable sections"},
+				"program_headers": map[string]any{"type": "boolean", "description": "include ELF program headers"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -941,7 +1216,10 @@ func tools() []map[string]any {
 			"title":       "List dynamic surface",
 			"description": "List dynamic dependencies (DT_NEEDED) and dynamic symbols. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
-				"path": path, "timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
+				"path":            path,
+				"limit":           map[string]any{"type": "integer", "description": "cap dynamic symbols; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N dynamic symbols"},
+				"timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
 			}, []string{"path"}),
 			"outputSchema": outputSchema(),
 			"annotations":  map[string]any{"readOnlyHint": true},
@@ -955,6 +1233,13 @@ func tools() []map[string]any {
 				"min_len":         map[string]any{"type": "integer", "minimum": 0, "description": "minimum run length; default 4"},
 				"sections":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "restrict to these sections"},
 				"encoding":        map[string]any{"type": "string", "enum": []string{"ascii", "utf8", "utf16le", "utf16be"}, "description": "default ascii"},
+				"match_regex":     map[string]any{"type": "string", "description": "keep strings matching this regular expression"},
+				"exact":           map[string]any{"type": "string", "description": "keep strings whose value is exactly this text"},
+				"count":           map[string]any{"type": "boolean", "description": "print only the string count"},
+				"used_by":         map[string]any{"type": "string", "description": "keep strings referenced by a function containing this text"},
+				"with_refs":       map[string]any{"type": "boolean", "description": "attach direct references to each string"},
+				"with_xrefs":      map[string]any{"type": "boolean", "description": "alias for with_refs"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"limit":           map[string]any{"type": "integer", "description": "cap returned runs; default 200, -1 returns all"},
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N runs"},
 				"timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
@@ -1008,6 +1293,9 @@ func tools() []map[string]any {
 				"max_preview":      map[string]any{"type": "integer", "minimum": 0, "description": "bound preview text; default 80"},
 				"endian":           map[string]any{"type": "string", "enum": []string{"auto", "little", "big"}, "description": "numeric byte order; default auto"},
 				"around":           map[string]any{"type": "integer", "minimum": 0, "description": "include N bytes before and after each match"},
+				"with_refs":        map[string]any{"type": "boolean", "description": "attach direct references to each match"},
+				"with_xrefs":       map[string]any{"type": "boolean", "description": "alias for with_refs"},
+				"debug_file":       map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds":  timeout,
 				"detail":           detail,
 				"deterministic":    deterministic,

@@ -26,6 +26,10 @@ func (s Spec) MCPName() string { return "reify_" + strings.ReplaceAll(s.Name, "-
 // mcp, version and help are deliberately not MCP tools.
 var Specs = []Spec{
 	{Name: "detect", Summary: "identify format, architecture, language, entry, ELF header, symbols and functions", MCP: true, Primary: "symbols"},
+	{Name: "entry", Summary: "recover entry -> __libc_start_main -> main arguments and call site", MCP: true},
+	{Name: "calls", Summary: "list direct callers and callees around one function", MCP: true, Primary: "calls"},
+	{Name: "verify", Summary: "sample one address through independent paths and compare answers", MCP: true},
+	{Name: "table", Summary: "decode a fixed-stride array into named fields", MCP: true},
 	{Name: "structs", Summary: "recover aggregate layouts from SSA memory facts (native images)", MCP: true},
 	{Name: "lift", Summary: "lift code to asm, lowir, ssair or source", MCP: true},
 	{Name: "disasm", Summary: "render assembly and structured instructions (shorthand for lift --mode asm)", MCP: true},
