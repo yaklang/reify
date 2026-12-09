@@ -1,9 +1,8 @@
 name: ci
 
-# Draft CI. It becomes active only after the repository variables
-# YAKLANG_REF and JAVAJIVE_REF point at fetchable backend commits.
-# Until then the preflight step fails with an explicit message instead of
-# pretending the backend was tested.
+# CI. Repository checks always run. The Go test job runs only after the
+# repository variables YAKLANG_REF and JAVAJIVE_REF point at fetchable
+# backend commits; until then it is skipped, not silently reported as passed.
 
 on:
   push:
@@ -26,9 +25,36 @@ env:
   CGO_ENABLED: "1"
 
 jobs:
+  checks:
+    name: repository checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate JSON and SVG
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m json.tool data/index.json >/dev/null
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ET.parse("assets/logo.svg")
+          print("assets/logo.svg: ok")
+          PY
+
+      - name: Validate shell scripts
+        run: |
+          set -euo pipefail
+          sh -n scripts/install.sh
+          sh -n scripts/build-matrix.sh
+
   test:
     name: test linux/amd64
+    # The backend pins are repository variables. Until they are set, the
+    # full test job is skipped instead of failing every push.
+    if: ${{ vars.YAKLANG_REF != '' && vars.JAVAJIVE_REF != '' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -88,3 +114,14 @@ jobs:
 
       - name: Validate data index
         run: python3 -m json.tool data/index.json >/dev/null
+
+  backend-pending:
+    name: backend pin pending
+    if: ${{ vars.YAKLANG_REF == '' || vars.JAVAJIVE_REF == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report pending backend pins
+        run: |
+          echo "::notice::CI test is waiting for YAKLANG_REF and JAVAJIVE_REF."
+          echo "Set both repository variables to fetchable backend commits."
+          echo "The repository checks job still runs."
