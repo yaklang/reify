@@ -14,6 +14,9 @@ type Spec struct {
 	Summary string
 	// MCP controls whether the command is exposed through the MCP tool list.
 	MCP bool
+	// Primary names the report field that paging, filtering and table output
+	// treat as the main list. Empty means the report has no single list.
+	Primary string
 }
 
 // MCPName is the stable MCP tool name for a data command.
@@ -22,20 +25,20 @@ func (s Spec) MCPName() string { return "reify_" + strings.ReplaceAll(s.Name, "-
 // Specs is the authoritative command set. Infrastructure commands such as
 // mcp, version and help are deliberately not MCP tools.
 var Specs = []Spec{
-	{Name: "detect", Summary: "identify format, architecture, language, symbols and functions", MCP: true},
+	{Name: "detect", Summary: "identify format, architecture, language, symbols and functions", MCP: true, Primary: "symbols"},
 	{Name: "structs", Summary: "recover aggregate layouts from SSA memory facts (native images)", MCP: true},
 	{Name: "lift", Summary: "lift code to asm, lowir, ssair or source", MCP: true},
 	{Name: "disasm", Summary: "render assembly (shorthand for lift --mode asm)", MCP: true},
-	{Name: "functions", Summary: "list recovered function boundaries (symbols, .eh_frame, scan)", MCP: true},
-	{Name: "symbols", Summary: "list symbols with address, size, kind and demangled name", MCP: true},
-	{Name: "sections", Summary: "list image sections with vaddr, offset, flags and permissions", MCP: true},
-	{Name: "xref", Summary: "list references from instructions, relocations, GOT/PLT and data pointers", MCP: true},
+	{Name: "functions", Summary: "list recovered function boundaries (symbols, .eh_frame, scan)", MCP: true, Primary: "functions"},
+	{Name: "symbols", Summary: "list symbols with address, size, kind and demangled name", MCP: true, Primary: "symbols"},
+	{Name: "sections", Summary: "list image sections with vaddr, offset, flags and permissions", MCP: true, Primary: "sections"},
+	{Name: "xref", Summary: "list references from instructions, relocations, GOT/PLT and data pointers", MCP: true, Primary: "xrefs"},
 	{Name: "extract", Summary: "decode one typed value (string, integer, float, pointer) at an address", MCP: true},
-	{Name: "constants", Summary: "search a string or numeric constant across sections", MCP: true},
-	{Name: "strings", Summary: "extract printable string runs with addresses", MCP: true},
-	{Name: "relocs", Summary: "list loader relocations", MCP: true},
-	{Name: "dynamic", Summary: "list dynamic dependencies and symbols", MCP: true},
-	{Name: "dump", Summary: "dump a section or range as hex and ASCII", MCP: true},
+	{Name: "constants", Summary: "search a string or numeric constant across sections", MCP: true, Primary: "constants"},
+	{Name: "strings", Summary: "extract printable string runs with addresses", MCP: true, Primary: "strings"},
+	{Name: "relocs", Summary: "list loader relocations", MCP: true, Primary: "relocations"},
+	{Name: "dynamic", Summary: "list dynamic dependencies and symbols", MCP: true, Primary: "dynamic.symbols"},
+	{Name: "dump", Summary: "dump a section or range as hex and ASCII", MCP: true, Primary: "dump.lines"},
 	{Name: "addr2line", Summary: "map an address through DWARF line info", MCP: true},
 	{Name: "source", Summary: "lift one function to pseudo-C (alias: lift --mode source)", MCP: true},
 	{Name: "java", Summary: "list classes and methods in .class/.jar, or decompile one class", MCP: true},

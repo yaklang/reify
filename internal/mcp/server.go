@@ -695,7 +695,7 @@ func tools() []map[string]any {
 	timeout := map[string]any{"type": "number", "description": "deadline in seconds; the per-tool default applies when omitted"}
 	detail := map[string]any{"type": "string", "enum": []string{"summary", "body", "full"}, "description": "summary drops lists and rendered text; body keeps rendered payload but drops indexes; full keeps everything. Default summary, or body for lift/disasm."}
 	deterministic := map[string]any{"type": "boolean", "description": "clear timing fields so repeat runs are byte-identical"}
-	return []map[string]any{
+	result := []map[string]any{
 		{
 			"name":        "reify_detect",
 			"title":       "Detect binary format",
@@ -962,6 +962,13 @@ func tools() []map[string]any {
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},
 	}
+	for _, tool := range result {
+		name, _ := tool["name"].(string)
+		if spec, ok := command.LookupMCP(name); ok {
+			tool["description"] = spec.Summary
+		}
+	}
+	return result
 }
 
 func objectSchema(properties map[string]any, required []string) map[string]any {

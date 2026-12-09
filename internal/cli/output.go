@@ -11,6 +11,7 @@ import (
 
 	jqutil "github.com/yaklang/yaklang/common/utils/jq"
 
+	"github.com/yaklang/reify/internal/command"
 	"github.com/yaklang/reify/schema"
 )
 
@@ -283,8 +284,11 @@ func primaryArrayFor(root any, command string) (any, bool) {
 	return nil, false
 }
 
-func primaryKey(command string) string {
-	switch command {
+func primaryKey(commandName string) string {
+	if spec, ok := command.Lookup(commandName); ok && spec.Primary != "" {
+		return spec.Primary
+	}
+	switch commandName {
 	case "constants":
 		return "constants"
 	case "xref":
