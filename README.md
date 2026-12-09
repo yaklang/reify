@@ -27,6 +27,10 @@ right one, bounds the request, and makes the result reproducible.
 > are shown below as **contract examples**; they are not executable in this
 > checkout yet.
 
+> **CI note:** repository checks run now. The Go test job is skipped until
+> `YAKLANG_REF` and `JAVAJIVE_REF` point at fetchable backend commits; a green
+> badge does not mean the backend build was tested.
+
 ## Why another layer
 
 | Concern | Owner |
