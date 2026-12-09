@@ -91,10 +91,12 @@ JAR=/path/to/app.jar
 
 # 元数据与地址空间（detect 含入口和 ELF header 字段）
 reify detect "$FILE" --detail summary --json
-reify detect "$FILE" --jq '{entry,entry_point,elf_header}' --json
-reify sections "$FILE" --exec --format table
-reify symbols "$FILE" --max-symbols -1 --json
+reify detect "$FILE" --jq '{entry,entry_point,build_id,debuglink,comment}' --json
+reify entry "$FILE" --debug-file auto --json
+reify sections "$FILE" --exec --program-headers --format table
+reify symbols "$FILE" --include dynamic,local --debug-file auto --max-symbols -1 --json
 reify functions "$FILE" --limit 20 --json
+reify functions "$FILE" --view fde --count --json
 reify dynamic "$FILE" --json
 reify relocs "$FILE" --limit 20 --json
 reify dump "$FILE" --section .rodata --max-bytes 64 --format text
@@ -103,6 +105,7 @@ reify addr2line "$FILE" --addr 0x3040 --json
 # 字符串、常量与引用
 reify strings "$FILE" --min-len 8 --limit 20 --json
 reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --around 8 --json
+reify constants "$FILE" --value 'credential' --substring --with-refs --json
 reify extract "$FILE" --addr 0x3040 --kind u32 --json
 reify extract "$FILE" --addr 0x3040 --kind bytes --size 32 --context 8 --json
 reify extract "$FILE" --range 0x3040:0x3060 --kind bytes --json
@@ -112,14 +115,20 @@ reify extract "$FILE" --addresses 0x3040,0x3050 --kind string_c --json
 printf '0x3040\n0x3050\n' > /tmp/addrs.txt
 reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
 reify xref "$FILE" --addr 0x3040 --json --progress=false
+reify strings "$FILE" --match-regex 'credential' --with-refs --json
 reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false
 reify xref "$FILE" --addrs-file /tmp/addrs.txt --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
+reify verify "$FILE" --addr 0x3040 --debug-file auto --json
+reify calls "$FILE" --func main --direction both --depth 1 --sites --json
+reify table "$FILE" --addr 0x4ad0a0 --stride 32 --count 2 --field name:ptr@0 --field value:u32@8 --json
 
 # 代码与布局
 reify disasm "$FILE" --func main --format text
 reify disasm "$FILE" --func main --json --annotate calls,imports,strings
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
+reify disasm "$FILE" --range 0x3040:0x30c0 --resolve-targets --format text
+reify disasm "$FILE" --all --out /tmp/all.dis
 reify source "$FILE" --func main --detail body
 reify source "$FILE" --func main --data external --save /tmp/source.json
 reify lift "$FILE" --func main --mode ssair --json
@@ -145,6 +154,25 @@ reify --help
 | `extract` | `--addresses`、`--addrs-file`、`--section`、`--context`、`--range`、`--file-offset` | 批量、上下文窗口、按节/范围读取、ELF header 读取 |
 | `constants` | `--around N` | 每个匹配前后的上下文窗口 |
 | 分页列表 | `stats.returned`、`stats.limit` | 明确的当前页大小；`0` 保持 200，`-1` 表示全部 |
+
+### 第四轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `entry` | `entry_report`、`--debug-file` | 入口桩、`__libc_start_main` 调用点与 `rdi` main 候选 |
+| `calls` | `--direction`、`--depth`、`--sites` | 一层调用者/被调用者、调用点与解析状态 |
+| `sections` | `--program-headers`、`type_name`、`entsize`、`link`、`info` | 节与 program header 结构 |
+| `symbols` | `--include`、`--debuglink`、`--debug-file`、`source` | 本地/动态符号与外部调试文件 |
+| `functions` | `--view fde`、`--count`、`has_fde` | 原始 `.eh_frame` FDE 列表与计数 |
+| `disasm` | `--all`、`--range`、`--resolve-targets`、`--out`、`function` | 有界或全量反汇编，目标解析 |
+| `strings` | `--match-regex`、`--exact`、`--count`、`--used-by`、`--with-refs` | 过滤字符串并带引用 |
+| `constants` | `--with-refs`、`--with-xrefs` | 每条常量带直接引用 |
+| `addr2line` | `--debug-file`、`--inline` | 外部 DWARF 行号与内联栈 |
+| `verify` | `--debug-file` | 地址多路径核验，含行号表 |
+| `table` | `--field NAME:TYPE@OFFSET`、`--resolve-relocations` | 固定步长对象表解码 |
+
+问题到命令的完整对照与 sunshine/git 实测记录见
+[docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。
 
 Bun/Node SEA 不开子命令。用 `sections` + `constants` + `extract` + `dump`
 处理，详见逆向流程。
@@ -313,11 +341,12 @@ reify program save /bin/ls --name ls-ssa --json
 reify mcp
 ```
 
-当前有 18 个数据工具：`reify_detect`、`reify_structs`、`reify_lift`、`reify_source`、
-`reify_java`、`reify_symbols`、`reify_functions`、`reify_sections`、
-`reify_relocs`、`reify_dynamic`、`reify_strings`、`reify_dump`、
-`reify_addr2line`、`reify_constants`、`reify_xref`、`reify_explain`、
-`reify_extract`、`reify_disasm`。v0.2
+当前有 22 个数据工具：`reify_detect`、`reify_entry`、`reify_calls`、
+`reify_structs`、`reify_lift`、`reify_source`、`reify_java`、`reify_symbols`、
+`reify_functions`、`reify_sections`、`reify_relocs`、`reify_dynamic`、
+`reify_strings`、`reify_dump`、`reify_addr2line`、`reify_constants`、
+`reify_xref`、`reify_explain`、`reify_extract`、`reify_disasm`、`reify_verify`、
+`reify_table`。v0.2
 契约新增 `reify_capabilities`、`reify_index`、`reify_show`、`reify_search`、
 `reify_evidence`、`reify_program`，以及控制面工具 `reify_job`。
 

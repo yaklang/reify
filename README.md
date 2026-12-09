@@ -95,10 +95,12 @@ JAR=/path/to/app.jar
 
 # Metadata and address space (detect includes entry and ELF header fields)
 reify detect "$FILE" --detail summary --json
-reify detect "$FILE" --jq '{entry,entry_point,elf_header}' --json
-reify sections "$FILE" --exec --format table
-reify symbols "$FILE" --max-symbols -1 --json
+reify detect "$FILE" --jq '{entry,entry_point,build_id,debuglink,comment}' --json
+reify entry "$FILE" --debug-file auto --json
+reify sections "$FILE" --exec --program-headers --format table
+reify symbols "$FILE" --include dynamic,local --debug-file auto --max-symbols -1 --json
 reify functions "$FILE" --limit 20 --json
+reify functions "$FILE" --view fde --count --json
 reify dynamic "$FILE" --json
 reify relocs "$FILE" --limit 20 --json
 reify dump "$FILE" --section .rodata --max-bytes 64 --format text
@@ -107,6 +109,7 @@ reify addr2line "$FILE" --addr 0x3040 --json
 # Strings, constants and references
 reify strings "$FILE" --min-len 8 --limit 20 --json
 reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --around 8 --json
+reify constants "$FILE" --value 'credential' --substring --with-refs --json
 reify extract "$FILE" --addr 0x3040 --kind u32 --json
 reify extract "$FILE" --addr 0x3040 --kind bytes --size 32 --context 8 --json
 reify extract "$FILE" --range 0x3040:0x3060 --kind bytes --json
@@ -116,14 +119,20 @@ reify extract "$FILE" --addresses 0x3040,0x3050 --kind string_c --json
 printf '0x3040\n0x3050\n' > /tmp/addrs.txt
 reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
 reify xref "$FILE" --addr 0x3040 --json --progress=false
+reify strings "$FILE" --match-regex 'credential' --with-refs --json
 reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false
 reify xref "$FILE" --addrs-file /tmp/addrs.txt --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
+reify verify "$FILE" --addr 0x3040 --debug-file auto --json
+reify calls "$FILE" --func main --direction both --depth 1 --sites --json
+reify table "$FILE" --addr 0x4ad0a0 --stride 32 --count 2 --field name:ptr@0 --field value:u32@8 --json
 
 # Code and layouts
 reify disasm "$FILE" --func main --format text
 reify disasm "$FILE" --func main --json --annotate calls,imports,strings
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
+reify disasm "$FILE" --range 0x3040:0x30c0 --resolve-targets --format text
+reify disasm "$FILE" --all --out /tmp/all.dis
 reify source "$FILE" --func main --detail body
 reify source "$FILE" --func main --data external --save /tmp/source.json
 reify lift "$FILE" --func main --mode ssair --json
@@ -149,6 +158,26 @@ reify --help
 | `extract` | `--addresses`, `--addrs-file`, `--section`, `--context`, `--range`, `--file-offset` | batch, context window, section/range read, ELF header read |
 | `constants` | `--around N` | context window around each match |
 | paged lists | `stats.returned`, `stats.limit` | explicit page size; `0` keeps 200, `-1` means all |
+
+### Round-4 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `entry` | `entry_report`, `--debug-file` | entry stub, `__libc_start_main` site and `rdi` main candidate |
+| `calls` | `--direction`, `--depth`, `--sites` | one-level callers/callees with call sites and resolution |
+| `sections` | `--program-headers`, `type_name`, `entsize`, `link`, `info` | section and program-header structure |
+| `symbols` | `--include`, `--debuglink`, `--debug-file`, `source` | local/dynamic symbols and external debuginfo |
+| `functions` | `--view fde`, `--count`, `has_fde` | raw `.eh_frame` FDE list and count |
+| `disasm` | `--all`, `--range`, `--resolve-targets`, `--out`, `function` | bounded or full text with resolved targets |
+| `strings` | `--match-regex`, `--exact`, `--count`, `--used-by`, `--with-refs` | filtered strings with references |
+| `constants` | `--with-refs`, `--with-xrefs` | direct references per constant |
+| `addr2line` | `--debug-file`, `--inline` | external DWARF lines and inline frames |
+| `verify` | `--debug-file` | independent address checks including line table |
+| `table` | `--field NAME:TYPE@OFFSET`, `--resolve-relocations` | fixed-stride object tables |
+
+The cookbook maps each question to one command and one field set; see
+[docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the
+sunshine/git run log.
 
 Bun/Node SEA has no subcommand. Use `sections` + `constants` + `extract` +
 `dump`; see the workflow below.
@@ -326,12 +355,12 @@ handle `job:<ULID>`.
 reify mcp
 ```
 
-Current tools: 18 data tools. `reify_detect`, `reify_structs`, `reify_lift`,
-`reify_source`,
-`reify_java`, `reify_symbols`, `reify_functions`, `reify_sections`,
-`reify_relocs`, `reify_dynamic`, `reify_strings`, `reify_dump`,
-`reify_addr2line`, `reify_constants`, `reify_xref`, `reify_explain`,
-`reify_extract`, `reify_disasm`. The v0.2
+Current tools: 22 data tools. `reify_detect`, `reify_entry`, `reify_calls`,
+`reify_structs`, `reify_lift`, `reify_source`, `reify_java`, `reify_symbols`,
+`reify_functions`, `reify_sections`, `reify_relocs`, `reify_dynamic`,
+`reify_strings`, `reify_dump`, `reify_addr2line`, `reify_constants`,
+`reify_xref`, `reify_explain`, `reify_extract`, `reify_disasm`, `reify_verify`,
+`reify_table`. The v0.2
 contract adds `reify_capabilities`, `reify_index`, `reify_show`, `reify_search`,
 `reify_evidence`, `reify_program`, and the control-plane tool `reify_job`.
 

@@ -1,19 +1,20 @@
 # CLI / MCP 等价清单
 
-日期：2026-12-09。
+日期：2026-12-10。
 
 ## 数量
 
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
-| CLI 命令 | 21 | 18 个数据命令 + `mcp`、`version`、`help` |
-| MCP 工具 | 18 | 与 18 个数据命令一一对应 |
+| CLI 命令 | 25 | 22 个数据命令 + `mcp`、`version`、`help` |
+| MCP 工具 | 22 | 与 22 个数据命令一一对应 |
 | 数据命令差异 | 0 | `command.MCP()` 与 `tools()` 名字集合相等 |
 
-本轮不新增子命令。Bun/Node SEA 通过已有 `sections`、`extract`、`dump`、
-`constants` 组合处理。新增的是已有命令的参数：`disasm --annotate`、
-`extract --addresses/--addrs-file/--section/--context`、`xref
---addresses/--addrs-file`、`constants --around`，CLI 与 MCP 同步。
+本轮新增 `entry`、`calls`、`verify`、`table` 四个数据命令，并为已有命令增加
+参数：`sections --program-headers`、`symbols --include/--debuglink/--debug-file`、
+`functions --view fde/--count`、`disasm --all/--range/--resolve-targets/--out`、
+`constants/strings --with-refs`、`addr2line --debug-file/--inline`。CLI 与
+MCP 同步。
 
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。
@@ -40,15 +41,16 @@ go test ./internal/command -run 'TestCLIAndMCPAreEquivalent|TestCommandSetsMatch
 
 `TestCLIAndMCPAreEquivalent` 覆盖：
 
-- `sections`
-- `functions`
+- `sections`（含 program headers）
+- `functions`（含 FDE count）
 - `dump`
-- `strings`
-- `constants`
+- `strings`（含 `match_regex`、`with_refs`）
+- `constants`（含 `with_refs`）
 - `relocs`
 - `xref`
 - `extract`（批量、context）
-- `disasm`（instructions、annotate）
+- `disasm`（instructions、annotate、range）
+- `entry`、`calls`、`verify`、`table` 由 CLI 功能测试覆盖
 
 `extract` 与 `disasm` 的参数映射由各自 handler 调用同一 `service.Options`；
 MCP schema 新增字段必须在 CLI 有对应 flag：
@@ -64,13 +66,26 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `constants --around` | `around` | 匹配前后字节窗口 |
 | `xref --addresses` | `addresses` | 批量覆盖统计 |
 | `xref --addrs-file` | `addrs_file` | 批量覆盖统计 |
+| `sections --program-headers` | `program_headers` | ELF program header 表 |
+| `symbols --include` | `include` | symtab/dynsym 过滤 |
+| `symbols --debuglink` | `debuglink` | 自动查找外部调试文件 |
+| `symbols --debug-file` | `debug_file` | 显式外部调试文件 |
+| `functions --view fde` | `view` | 原始 FDE 列表 |
+| `functions --count` | `count` | 只返回计数 |
+| `constants --with-refs` | `with_refs` | 每条常量带引用 |
+| `strings --with-refs` | `with_refs` | 每条字符串带引用 |
+| `strings --match-regex` | `match_regex` | 正则过滤 |
+| `disasm --range` | `range` | 固定地址区间 |
+| `disasm --all` | `all` | 全可执行节 |
+| `disasm --resolve-targets` | `resolve_targets` | text 行追加目标 |
+| `addr2line --inline` | `inline` | 内联栈 |
 
 MCP `reify_extract` 的 `required` 只有 `path`，因为地址、节或批量三选一；
 handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 `addresses` 或 `addrs_file`。
 
 做法：CLI 用 `cli.Run` 取 JSON；MCP 走真实 `tools/call`；两边用
-`--deterministic` 去掉耗时字段后序列化，逐字节比较。九个子测试当前全 PASS。
+`--deterministic` 去掉耗时字段后序列化，逐字节比较。20 个子测试当前全 PASS。
 
 `TestCommandSetsMatch` 额外验证每个 MCP 数据命令都有可运行的 CLI `--help`。
 
@@ -87,13 +102,13 @@ handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"reify_explain","arguments":{"path":"/bin/ls","address":"0x3040"}}}
 ```
 
-`tools/list` 返回 18 个工具：
+`tools/list` 返回 22 个工具：
 
 ```text
-reify_detect reify_structs reify_lift reify_source reify_java reify_symbols
-reify_functions reify_sections reify_relocs reify_dynamic reify_strings
-reify_dump reify_addr2line reify_constants reify_xref reify_explain reify_extract
-reify_disasm
+reify_detect reify_entry reify_calls reify_verify reify_table reify_structs
+reify_lift reify_source reify_java reify_symbols reify_functions reify_sections
+reify_relocs reify_dynamic reify_strings reify_dump reify_addr2line
+reify_constants reify_xref reify_explain reify_extract reify_disasm
 ```
 
 `reify_xref` 响应片段：
@@ -117,6 +132,7 @@ reify_disasm
 完整请求与响应：
 
 ```text
+/mnt/data/scan-outputs/reify-cookbook-20261210/mcp.jsonl
 /mnt/data/scan-outputs/reify-final-20261209/mcp-requests.jsonl
 /mnt/data/scan-outputs/reify-final-20261209/mcp-responses.jsonl
 ```

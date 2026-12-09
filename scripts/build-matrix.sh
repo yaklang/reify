@@ -17,6 +17,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# DWARF 5 is required to read external debuginfo produced by current
+# distributions. The toolchain default is nodwarf5, so pin it here.
+export GOEXPERIMENT=${GOEXPERIMENT:-dwarf5}
 OUT=${REIFY_BUILD_OUT:-"/mnt/data/scan-outputs/reify-builds-$(date +%Y%m%d)"}
 RECORD=""
 COLD=0

@@ -5,6 +5,24 @@
 [skills/reify/SKILL.md](../skills/reify/SKILL.md)；CLI/MCP 等价清单见
 [CLI-MCP-PARITY.md](CLI-MCP-PARITY.md)。
 
+## 0. 先确认调试信息路径
+
+发布版用 `GOEXPERIMENT=dwarf5` 构建；`scripts/build-matrix.sh` 和 release
+workflow 已设置。先读构建标识，再决定是否加载外部调试文件：
+
+```sh
+FILE=/usr/bin/git
+reify detect "$FILE" --json --jq '{build_id,debuglink,comment,entry}'
+reify sections "$FILE" --program-headers --format table
+reify symbols "$FILE" --include dynamic,local --debug-file auto --max-symbols -1 --json
+```
+
+`build_id`、`debuglink.name`、`debuglink.crc32` 来自 ELF note 和
+`.gnu_debuglink`；`--debug-file auto` 依次查
+`/usr/lib/debug/.build-id/<xx>/<rest>.debug`、debuginfod 缓存和
+`.gnu_debuglink` 同目录/`.debug/`/`/usr/lib/debug/...`。显式文件用
+`--debug-file /path/to/debuginfo`。
+
 ## 1. 先识别目标
 
 ```sh
@@ -62,6 +80,17 @@ reify functions "$FILE" --limit -1 --json
 reify symbols "$FILE" --filter main --fields address,kind,name,demangled --format table
 reify functions "$FILE" --filter main --fields address,size,source,trusted --format table
 ```
+
+## 3.5 入口链与 main 候选
+
+```sh
+reify entry "$FILE" --debug-file auto --json
+```
+
+读 `entry_report.entry`、`start_main_call.address`、`start_main_call.call_target_name`、
+`main.address`、`main.source`、`main.confidence` 和 `args.rdi`。没有
+`__libc_start_main` 调用时，报告 `confidence=partial`，用
+`reify disasm "$FILE" --range 0xENTRY:0xENTRY+0x40 --resolve-targets` 继续。
 
 ## 4. 找入口、字符串和常量
 
@@ -149,6 +178,26 @@ reify lift "$FILE" --func main --mode ssair --json
 calls,imports,strings` 用符号/重定位/字符串填充。伪 C 用来读数据流，不用来
 替代汇编证据。`--strict-boundary` 可避免启发式边界被扩展到下一个可信函数
 起点；`--data external` 可把大数组移出 C 文件。
+
+## 6.5 原始 FDE、固定步长表和地址核验
+
+```sh
+reify functions "$FILE" --view fde --count --json
+reify functions "$FILE" --view fde --limit 10 --json
+reify table "$FILE" --addr 0xADDR --stride 32 --count 8 \
+  --field name:ptr@0 --field value:u32@8 --resolve-relocations --json
+reify verify "$FILE" --addr 0xADDR --debug-file auto --json
+```
+
+FDE 的 `pc_begin`/`pc_range` 是 `.eh_frame` 原始边界；`functions[]` 还包含
+符号、入口、调用目标和扫描边界。`has_fde` 标记两者交集。`table` 按
+`--field NAME:TYPE@OFFSET` 解码，支持 u8/i8/u16/i16/u32/i32/u64/i64/ptr/string。
+`verify` 的 `address_mapped`、`virtual_file_bytes_equal`、
+`function_boundary`、`line_table` 各自独立，`verification.ok` 只有全部通过
+才为 true。
+
+问题到命令的完整手册见 `skills/reify/SKILL.md`；每节实测记录见
+`docs/SKILL-COOKBOOK-TESTS.md`。
 
 ## 7. 从证据收敛出结论
 
