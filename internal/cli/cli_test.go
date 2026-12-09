@@ -327,3 +327,88 @@ func TestExplainMergesOneAddress(t *testing.T) {
 		t.Fatalf("functions=%d sections=%d disasm=%d", len(report.Functions), len(report.Sections), len(report.Disassembly))
 	}
 }
+
+func TestDetectEntryAndELFHeader(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "detect", "/bin/ls", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if report.Entry == nil || report.Entry.Address == 0 || report.EntryPoint != report.Entry.Address {
+		t.Fatalf("entry=%+v entry_point=0x%x", report.Entry, report.EntryPoint)
+	}
+	if report.ELFHeader == nil || report.ELFHeader.Entry != report.EntryPoint || report.ELFHeader.PHOff == 0 {
+		t.Fatalf("elf_header=%+v", report.ELFHeader)
+	}
+}
+
+func TestDisasmStructuredInstructionsAndTargets(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "disasm", "/bin/ls", "--func", "sub_0x3040", "--annotate", "calls,imports,strings", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if len(report.Instructions) == 0 {
+		t.Fatal("missing instructions[]")
+	}
+	if report.Instructions[0].Address == 0 || report.Instructions[0].Bytes == "" || report.Instructions[0].Text == "" {
+		t.Fatalf("first=%+v", report.Instructions[0])
+	}
+	found := false
+	for _, instruction := range report.Instructions {
+		if instruction.TargetKind == "import" && instruction.Target != "" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("no resolved import target")
+	}
+}
+
+func TestXrefCoverageAndBatch(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "xref", "/bin/ls", "--addresses", "0x3040,0x3050", "--sources", "reloc,got,data", "--progress=false", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if report.Coverage == nil || report.Coverage.RequestedTargets != 2 || report.Coverage.InstructionScan {
+		t.Fatalf("coverage=%+v", report.Coverage)
+	}
+}
+
+func TestExtractBatchContextAndHeader(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "extract", "/bin/ls", "--addresses", "0x3040,0x3050", "--kind", "bytes", "--size", "4", "--context", "4", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if len(report.Extracts) != 2 || report.Extract == nil || report.Extract.Context == nil {
+		t.Fatalf("extract=%+v extracts=%d", report.Extract, len(report.Extracts))
+	}
+	code, header, stderr := runCLI(t, "extract", "/bin/ls", "--addr", "0x18", "--kind", "u64", "--file-offset", "--json")
+	if code != ExitOK || !header.OK || header.Extract == nil || header.Extract.Section != "<file>" {
+		t.Fatalf("header code=%d stderr=%s report=%+v", code, stderr, header)
+	}
+}
+
+func TestConstantsAround(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "constants", "/bin/ls", "--value", "GNU", "--substring", "--limit", "1", "--around", "4", "--json")
+	if code != ExitOK || !report.OK || len(report.Constants) == 0 {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if report.Constants[0].Context == nil || report.Constants[0].Source == "" || report.Constants[0].Confidence == "" {
+		t.Fatalf("constant=%+v", report.Constants[0])
+	}
+}

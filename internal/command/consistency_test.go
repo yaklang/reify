@@ -89,10 +89,14 @@ func TestCLIAndMCPAreEquivalent(t *testing.T) {
 		mcp  map[string]any
 	}{
 		{"sections", []string{"sections", path, "--json", "--deterministic"}, map[string]any{"path": path, "deterministic": true}},
+		{"functions", []string{"functions", path, "--json", "--deterministic"}, map[string]any{"path": path, "deterministic": true}},
 		{"dump", []string{"dump", path, "--section", ".rodata", "--max-bytes", "64", "--json", "--deterministic"}, map[string]any{"path": path, "section": ".rodata", "max_bytes": 64, "deterministic": true}},
 		{"strings", []string{"strings", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}},
 		{"constants", []string{"constants", path, "--value", "GNU", "--substring", "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "value": "GNU", "substring": true, "limit": 5, "deterministic": true}},
+		{"relocs", []string{"relocs", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}},
 		{"xref", []string{"xref", path, "--address", "0x" + strconv.FormatUint(textAddress, 16), "--max-refs", "10", "--progress=false", "--json", "--deterministic"}, map[string]any{"path": path, "addresses": []string{"0x" + strconv.FormatUint(textAddress, 16)}, "max_refs": 10, "deterministic": true}},
+		{"extract", []string{"extract", path, "--addr", "0x" + strconv.FormatUint(textAddress, 16), "--kind", "bytes", "--size", "8", "--context", "4", "--json", "--deterministic"}, map[string]any{"path": path, "address": "0x" + strconv.FormatUint(textAddress, 16), "kind": "bytes", "size": 8, "context": 4, "deterministic": true}},
+		{"disasm", []string{"disasm", path, "--func", "sub_0x" + strconv.FormatUint(textAddress, 16), "--annotate", "calls,imports,strings", "--detail", "full", "--json", "--deterministic"}, map[string]any{"path": path, "function": "sub_0x" + strconv.FormatUint(textAddress, 16), "annotate": "calls,imports,strings", "detail": "full", "deterministic": true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

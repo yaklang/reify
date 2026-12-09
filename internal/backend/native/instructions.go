@@ -1,0 +1,184 @@
+package native
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/yaklang/yaklang/common/yak/reify/core"
+
+	"github.com/yaklang/reify/schema"
+)
+
+var branchOperand = regexp.MustCompile(`(?i)^(call|jmp|j[a-z]{1,3})\s+([^,\s;]+)`)
+
+// fillInstructions turns the rendered assembly text into the structured
+// instructions[] array. The text renderer stays the source of truth for
+// formatting; this parser only splits its fixed address/bytes/text columns.
+func fillInstructions(report *schema.Report, artifact *core.Artifact, text, annotate string) {
+	if report == nil || text == "" {
+		return
+	}
+	selected := make(map[string]bool)
+	for _, item := range strings.Split(annotate, ",") {
+		item = strings.ToLower(strings.TrimSpace(item))
+		if item != "" {
+			selected[item] = true
+		}
+	}
+	if len(selected) == 0 {
+		selected["calls"] = true
+	}
+	names := instructionNames(report)
+	symbols := make(map[uint64]coreSymbol, len(artifactSymbols(artifact)))
+	for _, item := range artifactSymbols(artifact) {
+		symbols[item.Address] = item
+	}
+	for _, line := range strings.Split(text, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.HasPrefix(strings.ToLower(fields[0]), "0x") {
+			continue
+		}
+		address, err := strconv.ParseUint(fields[0][2:], 16, 64)
+		if err != nil {
+			continue
+		}
+		index := 1
+		bytes := make([]string, 0, 8)
+		for index < len(fields) && len(fields[index]) == 2 && isHex(fields[index]) {
+			bytes = append(bytes, fields[index])
+			index++
+		}
+		if len(bytes) == 0 {
+			continue
+		}
+		text := strings.TrimSpace(strings.Join(fields[index:], " "))
+		instruction := schema.Instruction{Address: address, Bytes: strings.Join(bytes, " "), Text: text}
+		if artifact != nil && artifact.Image != nil {
+			if section, ok := artifact.Image.SectionAt(address); ok && address >= section.VirtualAddress {
+				instruction.FileOffset = section.FileOffset + (address - section.VirtualAddress)
+			}
+		}
+		if match := branchOperand.FindStringSubmatch(text); match != nil {
+			operand := strings.Trim(match[2], "[]()")
+			instruction.TargetKind = strings.ToLower(match[1])
+			switch {
+			case strings.HasPrefix(operand, "0x") && !strings.Contains(text, "ptr ["):
+				if target, err := strconv.ParseUint(operand[2:], 16, 64); err == nil {
+					instruction.TargetAddress = target
+					instruction.Target = operand
+					if name := names[target]; name != "" {
+						instruction.Target = name
+					}
+					if selected["strings"] && artifact != nil {
+						if value, ok := artifact.StringAt(target, 80); ok && value != "" {
+							instruction.Annotations = append(instruction.Annotations, "string:"+strconv.Quote(value))
+						}
+					}
+				}
+			case strings.Contains(text, "[rip+"):
+				if name, target, ok := indirectImport(artifact, instruction, text); ok {
+					instruction.Target = name
+					instruction.TargetAddress = target
+					instruction.TargetKind = "import"
+					if selected["imports"] {
+						instruction.Annotations = append(instruction.Annotations, "relocation:"+name)
+					}
+				}
+			case operand != "" && !strings.Contains(text, "ptr [") && !strings.ContainsAny(operand, "[]+*"):
+				instruction.Target = operand
+			}
+		}
+		report.Instructions = append(report.Instructions, instruction)
+	}
+}
+
+func indirectImport(artifact *core.Artifact, instruction schema.Instruction, text string) (string, uint64, bool) {
+	if artifact == nil || artifact.Image == nil {
+		return "", 0, false
+	}
+	index := strings.Index(text, "[rip+")
+	if index < 0 {
+		return "", 0, false
+	}
+	rest := text[index+len("[rip+"):]
+	end := strings.IndexAny(rest, "]")
+	if end < 0 {
+		return "", 0, false
+	}
+	disp, err := strconv.ParseInt(strings.TrimSpace(rest[:end]), 0, 64)
+	if err != nil {
+		return "", 0, false
+	}
+	slot := uint64(int64(instruction.Address+uint64(len(strings.Fields(instruction.Bytes)))) + disp)
+	for _, relocation := range artifact.Image.Relocations {
+		if relocation.Address != slot {
+			continue
+		}
+		name := relocation.Symbol
+		if name == "" && relocation.Value != 0 {
+			for _, item := range artifact.Image.Symbols {
+				if item.Address == relocation.Value {
+					name = item.Name
+					break
+				}
+			}
+		}
+		if name != "" {
+			return name, relocation.Value, true
+		}
+	}
+	return "", 0, false
+}
+
+func instructionNames(report *schema.Report) map[uint64]string {
+	names := make(map[uint64]string, len(report.CallTargets)+len(report.Functions)+len(report.Symbols))
+	for raw, name := range report.CallTargets {
+		if value, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(raw), "0x"), 16, 64); err == nil && name != "" {
+			names[value] = name
+		}
+	}
+	for _, function := range report.Functions {
+		if function.Address != 0 {
+			name := function.Name
+			if name == "" {
+				name = "sub_0x" + strconv.FormatUint(function.Address, 16)
+			}
+			names[function.Address] = name
+		}
+	}
+	for _, symbol := range report.Symbols {
+		if symbol.Address != 0 && symbol.Name != "" {
+			if _, ok := names[symbol.Address]; !ok {
+				names[symbol.Address] = symbol.Name
+			}
+		}
+	}
+	return names
+}
+
+type coreSymbol struct {
+	Address  uint64
+	Name     string
+	Imported bool
+}
+
+func artifactSymbols(artifact *core.Artifact) []coreSymbol {
+	if artifact == nil || artifact.Image == nil {
+		return nil
+	}
+	result := make([]coreSymbol, 0, len(artifact.Image.Symbols))
+	for _, item := range artifact.Image.Symbols {
+		result = append(result, coreSymbol{Address: item.Address, Name: item.Name, Imported: item.Imported})
+	}
+	return result
+}
+
+func isHex(value string) bool {
+	for _, char := range value {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
+}

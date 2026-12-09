@@ -182,6 +182,7 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	address := f.Address()
 	size := f.Size()
 	asmSyntax := f.AsmSyntax()
+	annotate := f.Annotate()
 	strictBoundary := f.StrictBoundary()
 	detail := f.Detail()
 	save := f.Save()
@@ -205,9 +206,10 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 		Address:            *address,
 		Size:               *size,
 		AsmSyntax:          *asmSyntax,
+		Annotate:           *annotate,
 		StrictBoundary:     *strictBoundary,
 		Deterministic:      *deterministic,
-		IncludeCallTargets: !*jsonOut && f.OutputFormat() == "text",
+		IncludeCallTargets: true,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout) })
@@ -220,6 +222,11 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 	f.timeoutDefault("60s")
 	format := f.Loader()
 	addr := f.Addr()
+	rangeSpec := f.Range()
+	addressList := f.AddressesList()
+	addrsFile := f.AddrsFile()
+	sectionName := f.Section()
+	contextBytes := f.ContextBytes()
 	kind := f.Kind()
 	size := f.Size()
 	maxBytes := f.MaxBytes()
@@ -239,6 +246,26 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("extract", env, *jsonOut, err)
 	}
+	if strings.TrimSpace(*rangeSpec) != "" {
+		parts := strings.SplitN(*rangeSpec, ":", 2)
+		if len(parts) != 2 {
+			return usageFail("extract", env, *jsonOut, fmt.Errorf("--range must be START:END"))
+		}
+		start, startErr := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
+		end, endErr := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 64)
+		if startErr != nil || endErr != nil || end <= start {
+			return usageFail("extract", env, *jsonOut, fmt.Errorf("--range must be START:END with END > START"))
+		}
+		*addr = fmt.Sprintf("0x%x", start)
+		*size = fmt.Sprintf("%d", end-start)
+	}
+	addresses, err := parseAddressInputs(*addr, *addressList, *addrsFile)
+	if err != nil {
+		return usageFail("extract", env, *jsonOut, err)
+	}
+	if len(addresses) == 0 && *sectionName == "" {
+		return usageFail("extract", env, *jsonOut, fmt.Errorf("--addr, --addresses or --section is required"))
+	}
 	var sizeValue uint64
 	if *size != "" {
 		parsed, err := strconv.ParseUint(*size, 0, 64)
@@ -248,15 +275,18 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 		sizeValue = parsed
 	}
 	report := service.Extract(ctx, positionals[0], service.Options{
-		Timeout:       duration,
-		Format:        *format,
-		Addr:          *addr,
-		ExtractKind:   *kind,
-		ExtractSize:   sizeValue,
-		MaxBytes:      *maxBytes,
-		Endian:        *endian,
-		FileOffset:    *fileOffset,
-		Deterministic: *deterministic,
+		Timeout:          duration,
+		Format:           *format,
+		Addr:             *addr,
+		ExtractAddresses: addresses,
+		ExtractContext:   *contextBytes,
+		ExtractSection:   *sectionName,
+		ExtractKind:      *kind,
+		ExtractSize:      sizeValue,
+		MaxBytes:         *maxBytes,
+		Endian:           *endian,
+		FileOffset:       *fileOffset,
+		Deterministic:    *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderExtract(report, env.Stdout) })
@@ -291,11 +321,15 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 			filterText = ""
 		}
 	}
+	functionLimit := *limit
+	if functionLimit == 0 {
+		functionLimit = 200
+	}
 	report := service.Functions(ctx, positionals[0], service.Options{
 		Timeout:        duration,
 		Format:         *format,
 		Filter:         filterText,
-		FunctionLimit:  *limit,
+		FunctionLimit:  functionLimit,
 		FunctionOffset: *offset,
 		Deterministic:  *deterministic,
 	})
@@ -391,6 +425,8 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	f.timeoutDefault("5m")
 	format := f.Loader()
 	targets := f.Address()
+	addressList := f.AddressesList()
+	addrsFile := f.AddrsFile()
 	addrAlias := f.Addr()
 	maxRefs := f.MaxRefs()
 	sources := f.Sources()
@@ -409,13 +445,18 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("xref", env, *jsonOut, err)
 	}
-	rawTargets := *targets
-	if strings.TrimSpace(rawTargets) == "" {
-		rawTargets = *addrAlias
-	}
-	addresses, err := parseAddresses(rawTargets)
+	addresses, err := parseAddressInputs(*targets, *addressList, *addrsFile)
 	if err != nil {
 		return usageFail("xref", env, *jsonOut, err)
+	}
+	if len(addresses) == 0 {
+		addresses, err = parseAddressInputs(*addrAlias, "", "")
+		if err != nil {
+			return usageFail("xref", env, *jsonOut, err)
+		}
+	}
+	if len(addresses) == 0 {
+		return usageFail("xref", env, *jsonOut, fmt.Errorf("--address or --addresses is required"))
 	}
 	selected, err := command.ParseXrefSources(*sources)
 	if err != nil {
@@ -456,6 +497,7 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 	maxRawBytes := f.MaxRawBytes()
 	maxPreview := f.MaxPreview()
 	endian := f.Endian()
+	around := f.Around()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -466,14 +508,17 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 	if len(positionals) != 1 {
 		return usageFail("constants", env, *jsonOut, fmt.Errorf("constants requires exactly one input\nusage: reify constants <file> --value VALUE"))
 	}
-	if *value == "" {
-		return usageFail("constants", env, *jsonOut, fmt.Errorf("constants requires --value"))
+	if strings.TrimSpace(*value) == "" {
+		return usageFail("constants", env, *jsonOut, fmt.Errorf("constants --value is empty; if the shell expanded a variable (for example \"$bunfs\"), quote or escape it"))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
 		return usageFail("constants", env, *jsonOut, err)
 	}
 	limitValue := *limit
+	if limitValue == 0 {
+		limitValue = 200
+	}
 	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
 		limitValue = -1
 	}
@@ -493,6 +538,7 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 		ConstantMaxRawBytes:     *maxRawBytes,
 		ConstantMaxPreview:      *maxPreview,
 		ConstantEndian:          *endian,
+		ConstantAround:          *around,
 		Deterministic:           *deterministic,
 	})
 	report = finish(report, *detail, *save)
@@ -557,6 +603,8 @@ func runRelocs(ctx context.Context, args []string, env Env) int {
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
 	format := f.Loader()
+	limit := f.Limit()
+	offset := f.Offset()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -571,7 +619,14 @@ func runRelocs(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("relocs", env, *jsonOut, err)
 	}
-	report := service.Relocations(ctx, positionals[0], service.Options{Timeout: duration, Format: *format, Deterministic: *deterministic})
+	limitValue := *limit
+	if limitValue == 0 {
+		limitValue = 200
+	}
+	report := service.Relocations(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, ListLimit: limitValue, ListOffset: *offset,
+		Deterministic: *deterministic,
+	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderRelocations(report, env.Stdout) })
 }
@@ -627,6 +682,9 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 		return usageFail("strings", env, *jsonOut, err)
 	}
 	limitValue := *limit
+	if limitValue == 0 {
+		limitValue = 200
+	}
 	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
 		limitValue = -1
 	}
@@ -754,6 +812,63 @@ func parseAddresses(raw string) ([]uint64, error) {
 		result = append(result, value)
 	}
 	return result, nil
+}
+
+func parseAddressInputs(primary, extra, file string) ([]uint64, error) {
+	raw := make([]string, 0)
+	for _, field := range []string{primary, extra} {
+		for _, part := range strings.Split(field, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if strings.HasPrefix(part, "@") {
+				data, err := os.ReadFile(strings.TrimPrefix(part, "@"))
+				if err != nil {
+					return nil, fmt.Errorf("read address file %q: %w", part, err)
+				}
+				raw = append(raw, addressLines(string(data))...)
+				continue
+			}
+			raw = append(raw, part)
+		}
+	}
+	if strings.TrimSpace(file) != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("read --addrs-file %q: %w", file, err)
+		}
+		raw = append(raw, addressLines(string(data))...)
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	result := make([]uint64, 0, len(raw))
+	for _, part := range raw {
+		value, err := strconv.ParseUint(part, 0, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid address %q: use a decimal or 0x-prefixed value", part)
+		}
+		result = append(result, value)
+	}
+	return result, nil
+}
+
+func addressLines(raw string) []string {
+	result := make([]string, 0)
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if index := strings.IndexAny(line, "#; \t"); index >= 0 {
+			line = strings.TrimSpace(line[:index])
+		}
+		if line != "" {
+			result = append(result, line)
+		}
+	}
+	return result
 }
 
 func runJava(ctx context.Context, args []string, env Env) int {

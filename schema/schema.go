@@ -65,8 +65,13 @@ type Report struct {
 	Language  string `json:"language,omitempty"`
 	Runtime   string `json:"runtime,omitempty"`
 
-	Symbols   []Symbol   `json:"symbols,omitempty"`
+	Symbols   []Symbol   `json:"symbols"`
 	Functions []Function `json:"functions,omitempty"`
+	// Function and Section are the singular containing records Explain fills.
+	// Functions and Sections keep the full lists; these aliases save a caller
+	// from indexing a one-element list and make a null answer explicit.
+	Function *Function `json:"function,omitempty"`
+	Section  *Section  `json:"section,omitempty"`
 	// RelatedFunctions lists callers, callees or class methods without parsing
 	// their bodies.
 	RelatedFunctions []RelatedFunction `json:"related_functions,omitempty"`
@@ -74,6 +79,7 @@ type Report struct {
 	Stack            []StackVar        `json:"stack,omitempty"`
 	Sections         []Section         `json:"sections,omitempty"`
 	Xrefs            []Xref            `json:"xrefs"`
+	Coverage         *Coverage         `json:"coverage,omitempty"`
 	Constants        []Constant        `json:"constants,omitempty"`
 	Relocations      []Relocation      `json:"relocations,omitempty"`
 	Dynamic          *DynamicInfo      `json:"dynamic,omitempty"`
@@ -101,8 +107,10 @@ type Report struct {
 	// paginated Functions list.
 	CallTargets map[string]string `json:"call_targets,omitempty"`
 
-	// Extract is the typed data extraction result.
-	Extract *ExtractedData `json:"extract,omitempty"`
+	// Extract is the typed data extraction result. Extracts carries every
+	// requested address when the caller supplies a batch.
+	Extract  *ExtractedData  `json:"extract,omitempty"`
+	Extracts []ExtractedData `json:"extracts,omitempty"`
 
 	// Disassembly, LowIR, SSAIR and Source carry rendered text. A mode fills
 	// only the layer it was asked for.
@@ -112,6 +120,16 @@ type Report struct {
 	Source      string `json:"source,omitempty"`
 
 	Java *JavaResult `json:"java,omitempty"`
+
+	// Entry and ELFHeader expose header facts Detect would otherwise force a
+	// caller to recover from sections and arithmetic.
+	Entry      *EntryInfo `json:"entry,omitempty"`
+	EntryPoint uint64     `json:"entry_point,omitempty"`
+	ELFHeader  *ELFHeader `json:"elf_header,omitempty"`
+
+	// Instructions is the structured form of Disassembly. Address, bytes and
+	// text are always present; Target is filled for direct control flow.
+	Instructions []Instruction `json:"instructions,omitempty"`
 
 	Diagnostics []Diagnostic `json:"diagnostics"`
 	Stats       *Stats       `json:"stats,omitempty"`
@@ -152,6 +170,7 @@ type Function struct {
 	Size            uint64 `json:"size,omitempty"`
 	Source          string `json:"source,omitempty"`
 	Trusted         bool   `json:"trusted"`
+	Confidence      string `json:"confidence,omitempty"`
 	Mode            string `json:"mode,omitempty"`
 	Extended        bool   `json:"extended,omitempty"`
 	ExtensionCapped bool   `json:"extension_capped,omitempty"`
@@ -210,12 +229,15 @@ type DynamicInfo struct {
 
 // StringRecord is one printable run extracted from a section.
 type StringRecord struct {
-	Address    uint64 `json:"address"`
-	FileOffset uint64 `json:"file_offset"`
-	Section    string `json:"section"`
-	Length     uint64 `json:"length"`
-	Encoding   string `json:"encoding"`
-	Value      string `json:"value"`
+	Address       uint64 `json:"address"`
+	SectionOffset uint64 `json:"section_offset"`
+	Source        string `json:"source,omitempty"`
+	Confidence    string `json:"confidence,omitempty"`
+	FileOffset    uint64 `json:"file_offset"`
+	Section       string `json:"section"`
+	Length        uint64 `json:"length"`
+	Encoding      string `json:"encoding"`
+	Value         string `json:"value"`
 }
 
 // DumpLine is one hex row.
@@ -255,9 +277,12 @@ type RelatedFunction struct {
 // Constant is one searched value and its provenance.
 type Constant struct {
 	Address        uint64 `json:"address"`
+	Source         string `json:"source,omitempty"`
+	Confidence     string `json:"confidence,omitempty"`
 	FileOffset     uint64 `json:"file_offset"`
 	Section        string `json:"section,omitempty"`
 	Kind           string `json:"kind"`
+	SectionOffset  uint64 `json:"section_offset"`
 	Size           uint64 `json:"size"`
 	Preview        string `json:"preview,omitempty"`
 	RawHex         string `json:"raw_hex,omitempty"`
@@ -265,26 +290,31 @@ type Constant struct {
 	RawTruncated   bool   `json:"raw_truncated,omitempty"`
 	SameValueGroup string `json:"same_value_group,omitempty"`
 	SameValueCount int    `json:"same_value_count,omitempty"`
+	// Context is the --around window; nil when the caller did not ask.
+	Context *ExtractContext `json:"context,omitempty"`
 }
 
 // ExtractedData is one value decoded from a file address.
 type ExtractedData struct {
-	Address         uint64        `json:"address"`
-	FileOffset      uint64        `json:"file_offset"`
-	Kind            string        `json:"kind"`
-	Size            uint64        `json:"size"`
-	Truncated       bool          `json:"truncated"`
-	Section         string        `json:"section,omitempty"`
-	Source          string        `json:"source,omitempty"`
-	Encoding        string        `json:"encoding,omitempty"`
-	RawBytes        []byte        `json:"raw_bytes,omitempty"`
-	StringValue     string        `json:"string_value,omitempty"`
-	UintValue       *uint64       `json:"uint_value,omitempty"`
-	IntValue        *int64        `json:"int_value,omitempty"`
-	FloatValue      *float64      `json:"float_value,omitempty"`
-	PointerValue    *uint64       `json:"pointer_value,omitempty"`
-	ResolvedAddress uint64        `json:"resolved_address,omitempty"`
-	Error           *ExtractError `json:"error,omitempty"`
+	Address         uint64          `json:"address"`
+	FileOffset      uint64          `json:"file_offset"`
+	Kind            string          `json:"kind"`
+	Size            uint64          `json:"size"`
+	Truncated       bool            `json:"truncated"`
+	Section         string          `json:"section,omitempty"`
+	SectionOffset   uint64          `json:"section_offset"`
+	Source          string          `json:"source,omitempty"`
+	Encoding        string          `json:"encoding,omitempty"`
+	RawBytes        []byte          `json:"raw_bytes,omitempty"`
+	StringValue     string          `json:"string_value,omitempty"`
+	UintValue       *uint64         `json:"uint_value,omitempty"`
+	IntValue        *int64          `json:"int_value,omitempty"`
+	FloatValue      *float64        `json:"float_value,omitempty"`
+	PointerValue    *uint64         `json:"pointer_value,omitempty"`
+	ResolvedAddress uint64          `json:"resolved_address,omitempty"`
+	Confidence      string          `json:"confidence,omitempty"`
+	Context         *ExtractContext `json:"context,omitempty"`
+	Error           *ExtractError   `json:"error,omitempty"`
 }
 
 // ExtractError is one extraction failure.
@@ -422,6 +452,8 @@ type Stats struct {
 	StringsTotal       int            `json:"strings_total,omitempty"`
 	DynamicSymbols     int            `json:"dynamic_symbols_total,omitempty"`
 	ConstantGroups     int            `json:"constant_groups,omitempty"`
+	Returned           int            `json:"returned,omitempty"`
+	Limit              int            `json:"limit,omitempty"`
 	ElapsedMS          int64          `json:"elapsed_ms,omitempty"`
 	LiftMS             int64          `json:"lift_ms,omitempty"`
 	RecoverMS          int64          `json:"recover_ms,omitempty"`
@@ -442,6 +474,85 @@ type BoundaryStats struct {
 	Call          int `json:"call_target"`
 	Scan          int `json:"scan"`
 	Duplicates    int `json:"duplicates"`
+}
+
+// EntryInfo is where the loader starts execution.
+type EntryInfo struct {
+	Address    uint64 `json:"address"`
+	FileOffset uint64 `json:"file_offset,omitempty"`
+	Section    string `json:"section,omitempty"`
+	Source     string `json:"source,omitempty"`
+}
+
+// ELFHeader carries the e_* fields callers otherwise read from the first 64
+// bytes. It is present only for ELF inputs.
+type ELFHeader struct {
+	Class     string `json:"class"`
+	Data      string `json:"data"`
+	Type      string `json:"type"`
+	Machine   string `json:"machine"`
+	Entry     uint64 `json:"e_entry"`
+	PHOff     uint64 `json:"e_phoff"`
+	SHOff     uint64 `json:"e_shoff"`
+	Flags     uint64 `json:"e_flags"`
+	EHSize    uint64 `json:"e_ehsize"`
+	PHEntSize uint64 `json:"e_phentsize"`
+	PHNum     uint64 `json:"e_phnum"`
+	SHEntSize uint64 `json:"e_shentsize"`
+	SHNum     uint64 `json:"e_shnum"`
+	SHStrNdx  uint64 `json:"e_shstrndx"`
+}
+
+// Instruction is one decoded assembly line.
+type Instruction struct {
+	Address       uint64   `json:"address"`
+	FileOffset    uint64   `json:"file_offset,omitempty"`
+	Bytes         string   `json:"bytes"`
+	Text          string   `json:"text"`
+	Target        string   `json:"target,omitempty"`
+	TargetAddress uint64   `json:"target_address,omitempty"`
+	TargetKind    string   `json:"target_kind,omitempty"`
+	Annotations   []string `json:"annotations,omitempty"`
+}
+
+// Coverage states what one xref scan actually covered. A zero-ref answer
+// with Complete=true means the selected sources were scanned and found
+// nothing; Complete=false names the missing source.
+type Coverage struct {
+	RequestedTargets int      `json:"requested_targets"`
+	MappedTargets    int      `json:"mapped_targets"`
+	MatchedTargets   int      `json:"matched_targets"`
+	UnmatchedTargets []string `json:"unmatched_targets,omitempty"`
+	Sources          []string `json:"sources"`
+	InstructionScan  bool     `json:"instruction_scan"`
+	Relocations      bool     `json:"relocations"`
+	GOT              bool     `json:"got"`
+	DataPointers     bool     `json:"data_pointers"`
+	ScannedSections  int      `json:"scanned_sections"`
+	ScannedBytes     uint64   `json:"scanned_bytes"`
+	ExecSections     int      `json:"exec_sections"`
+	ExecBytes        uint64   `json:"exec_bytes"`
+	MaxRefs          int      `json:"max_refs,omitempty"`
+	Truncated        bool     `json:"truncated"`
+	Complete         bool     `json:"complete"`
+	Note             string   `json:"note,omitempty"`
+}
+
+// ExtractContext is the bytes immediately before and after one extracted
+// value. It is opt-in because the C-string path can otherwise be large.
+type ExtractContext struct {
+	Size   int            `json:"size"`
+	Before *ContextWindow `json:"before,omitempty"`
+	After  *ContextWindow `json:"after,omitempty"`
+}
+
+// ContextWindow is one printable window around an extraction.
+type ContextWindow struct {
+	Address    uint64 `json:"address"`
+	FileOffset uint64 `json:"file_offset"`
+	Bytes      int    `json:"bytes"`
+	Hex        string `json:"hex"`
+	ASCII      string `json:"ascii"`
 }
 
 // Error is the machine-readable failure. A non-nil Error always pairs with
@@ -486,6 +597,8 @@ func New(command string) *Report {
 		SchemaVersion: Version,
 		OK:            true,
 		Command:       command,
+		Symbols:       []Symbol{},
+		Xrefs:         []Xref{},
 		Diagnostics:   []Diagnostic{},
 	}
 }

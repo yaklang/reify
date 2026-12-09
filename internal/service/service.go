@@ -47,12 +47,15 @@ type Options struct {
 	ExternalData bool
 	// Addr, ExtractKind, ExtractSize, MaxBytes, Endian and FileOffset select
 	// one typed data extraction.
-	Addr        string
-	ExtractKind string
-	ExtractSize uint64
-	MaxBytes    uint64
-	Endian      string
-	FileOffset  bool
+	Addr             string
+	ExtractAddresses []uint64
+	ExtractContext   int
+	ExtractSection   string
+	ExtractKind      string
+	ExtractSize      uint64
+	MaxBytes         uint64
+	Endian           string
+	FileOffset       bool
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
 	// default of 2.
 	MinFields int
@@ -64,6 +67,7 @@ type Options struct {
 	Size      string
 	Mode      string
 	AsmSyntax string
+	Annotate  string
 	// Section and the call-graph switches select a larger lift scope.
 	Section         string
 	Callers         bool
@@ -97,6 +101,7 @@ type Options struct {
 	ConstantMaxRawBytes     uint64
 	ConstantMaxPreview      uint64
 	ConstantEndian          string
+	ConstantAround          int
 	// String pool controls.
 	StringsMinLen   uint64
 	StringsEncoding string
@@ -301,6 +306,7 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 		Address:            o.Address,
 		Size:               o.Size,
 		AsmSyntax:          o.AsmSyntax,
+		Annotate:           o.Annotate,
 		Section:            o.Section,
 		Callers:            o.Callers,
 		Callees:            o.Callees,
@@ -363,6 +369,7 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 		Address:            o.Address,
 		Size:               o.Size,
 		AsmSyntax:          o.AsmSyntax,
+		Annotate:           o.Annotate,
 		Section:            o.Section,
 		Callers:            o.Callers,
 		Callees:            o.Callees,
@@ -440,15 +447,26 @@ func Extract(ctx context.Context, path string, o Options) *schema.Report {
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("extract needs a native image, got kind=%s format=%s", info.Kind, info.Format))
 	}
-	address, err := parseExtractAddress(o.Addr)
-	if err != nil {
-		return fail(report, schema.CodeUsage, err)
+	addresses := o.ExtractAddresses
+	if len(addresses) == 0 {
+		if strings.TrimSpace(o.Addr) != "" {
+			address, err := parseExtractAddress(o.Addr)
+			if err != nil {
+				return fail(report, schema.CodeUsage, err)
+			}
+			addresses = []uint64{address}
+		} else if o.ExtractSection == "" {
+			return fail(report, schema.CodeUsage, fmt.Errorf("--addr, --addresses or --section is required"))
+		}
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
 	defer cancel()
 	output, backendErr := native.Extract(runCtx, path, native.Options{
 		Format:            o.Format,
-		ExtractAddress:    address,
+		ExtractAddress:    firstAddress(addresses),
+		ExtractAddresses:  addresses,
+		ExtractContext:    o.ExtractContext,
+		ExtractSection:    o.ExtractSection,
 		ExtractFileOffset: o.FileOffset,
 		ExtractKind:       o.ExtractKind,
 		ExtractSize:       o.ExtractSize,
@@ -464,6 +482,13 @@ func Extract(ctx context.Context, path string, o Options) *schema.Report {
 		return fail(report, classify(backendErr), backendErr)
 	}
 	return deterministic(report, o)
+}
+
+func firstAddress(addresses []uint64) uint64 {
+	if len(addresses) == 0 {
+		return 0
+	}
+	return addresses[0]
 }
 
 func parseExtractAddress(raw string) (uint64, error) {
@@ -635,6 +660,7 @@ func Constants(ctx context.Context, path string, o Options) *schema.Report {
 		ConstantSubstring: o.ConstantSubstring, ConstantLimit: o.ConstantLimit, ConstantOffset: o.ConstantOffset,
 		ConstantMaxRawBytes: o.ConstantMaxRawBytes, ConstantMaxPreview: o.ConstantMaxPreview,
 		ConstantEndian: o.ConstantEndian,
+		ConstantAround: o.ConstantAround,
 	})
 	if output != nil {
 		output.Input = input
@@ -666,7 +692,9 @@ func Relocations(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Relocations(runCtx, path, native.Options{Format: o.Format})
+	output, backendErr := native.Relocations(runCtx, path, native.Options{
+		Format: o.Format, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
+	})
 	if output != nil {
 		output.Input = input
 		report = output

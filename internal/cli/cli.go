@@ -136,7 +136,7 @@ commandReady:
 	case "mcp":
 		return runMCP(ctx, rest, env)
 	default:
-		fmt.Fprintf(env.Stderr, "reify: unknown command %q\n\n", command)
+		fmt.Fprintf(env.Stderr, "reify: unknown command %q; no action was performed. Run 'reify --help' for the command list.\n\n", command)
 		printUsage(env.Stderr)
 		return ExitUsage
 	}
@@ -154,8 +154,9 @@ func containsHelp(args []string) bool {
 var commandHelp = map[string]string{
 	"detect": `usage: reify detect <file> [--json] [--loader F] [--max-symbols N] [--symbols-offset N] [--detail full|body|summary]
 
-Identify a native image and report format, architecture, language, symbols,
-sections and the recovered function table.
+Identify a native image and report format, architecture, language, entry,
+ELF header fields (e_entry/e_phoff/e_shoff...), symbols, sections and the
+recovered function table. --limit defaults to all for detect.
 `,
 	"structs": `usage: reify structs <file> [--json] [--min-fields N] [--max-structs N] [--struct NAME] [--offset N]
 
@@ -170,14 +171,18 @@ Render one representation layer. With --func only that function body is parsed;
 not parse another body. A heuristic boundary is extended to the next trusted
 start unless --strict-boundary is set.
 `,
-	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N] [--strict-boundary] [--detail full|body|summary] [--json]
+	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N] [--annotate calls,imports,strings]
+                   [--strict-boundary] [--detail full|body|summary] [--format text|json] [--json]
 
-Render assembly. --func sub_0x<addr> selects a recovered boundary.
+Render assembly. The default output is text; JSON adds instructions[] with
+address, file_offset, bytes, text, target and target_kind. --annotate resolves
+direct calls, relocation-backed imports and string targets.
 `,
 	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N] [--json]
 
 List recovered function boundaries, including .eh_frame entries a stripped
-symbol table does not carry. --limit -1 prints all.
+symbol table does not carry. Default --limit is 200; 0 also means 200; -1 prints
+all. The output sets stats.truncated_functions when the list is cut.
 `,
 	"sections": `usage: reify sections <file> [--name NAME] [--exec] [--json]
 
@@ -189,37 +194,47 @@ file_backed facts.
 Merge the containing function, section, symbols, direct xrefs and assembly for
 one address. Loads the image once; useful before a manual join of five commands.
 `,
-	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--addr 0xADDR] [--sources insn,reloc,got,data]
-                    [--max-refs N] [--progress=false] [--json]
+	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--addresses LIST] [--addrs-file PATH]
+                    [--addr 0xADDR] [--sources insn,reloc,got,data] [--max-refs N]
+                    [--progress=false] [--json]
 
-List direct references to the requested image addresses. All sources are on by
-default: instructions (absolute/rip-relative), relocations, GOT/PLT slots and
-data pointers. Hits carry the containing function and a confidence of exact or
-heuristic. Use --sources to narrow the scan. Progress is printed to stderr by
-default.
+Search direct references to one or more image addresses. --addresses accepts a
+comma list; --addrs-file reads one address per line (use @PATH too). All sources
+are on by default: instructions, relocations, GOT/PLT slots and data pointers.
+Every answer contains coverage: requested/mapped/matched targets, sources,
+scanned sections/bytes, complete, truncated and a note. complete=true with 0
+hits means the selected sources were scanned and found no direct reference.
+Hits carry the containing function and an exact/heuristic confidence.
 `,
 	"constants": `usage: reify constants <file> --value VALUE [--kind KIND] [--min-len N] [--max-len N]
                         [--section NAME] [--encoding utf8|ascii|utf16le|utf16be]
-                        [--case-sensitive=false] [--substring] [--limit N] [--offset N]
-                        [--max-raw-bytes N] [--max-preview N] [--json]
+                        [--case-sensitive=false] [--substring] [--around N]
+                        [--limit N] [--offset N] [--max-raw-bytes N] [--max-preview N] [--json]
 
 Search one exact value (or a substring) in file-backed sections. Kinds reuse
 extract: string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32,
 f64, ptr. Matches carry address, file offset, section, preview, raw_hex and a
-same-value group id.
+same-value group id. --around N adds a hex/ASCII context window before and after
+each match. Default --limit is 200; -1 prints all matches.
 `,
 
-	"extract": `usage: reify extract <file> --addr 0xADDR [--kind KIND] [--size N] [--max-bytes N]
+	"extract": `usage: reify extract <file> (--addr 0xADDR | --addresses LIST | --addrs-file PATH | --section NAME)
+                     [--kind KIND] [--size N] [--max-bytes N] [--context N]
                      [--endian auto|little|big] [--file-offset] [--json]
 
-Decode one typed value at a virtual address or file offset. Kinds:
+Decode one typed value or a batch. --addr --size is the range form; --section
+starts at the named section; --addresses/--addrs-file load the image once and
+fill extracts[]. --context N adds before/after hex and ASCII windows. Kinds:
 string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64,
 ptr, cstr_ptr. Address errors are reported as E_ADDR_UNMAPPED,
 E_ADDR_OUT_OF_RANGE or E_TRUNCATED.
 `,
-	"relocs": `usage: reify relocs <file> [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+	"relocs": `usage: reify relocs <file> [--limit N] [--offset N] [--format json|table|text]
+                    [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
 List loader relocations: address, type, symbol, value and section.
+Default --limit is 200; use --limit -1 for all. The answer sets stats.returned,
+stats.limit and truncated when the page is cut.
 `,
 	"dynamic": `usage: reify dynamic <file> [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
@@ -278,6 +293,11 @@ Commands:
 Common flags:
   --json              print the unified JSON envelope
   --timeout DURATION  per-call deadline (default 10m; detect 60s, java 5m)
+  --limit N           cap a list; default 200, 0 keeps 200, -1 means all
+                      (detect/symbols default to all; other commands may change it)
+  --offset N          skip the first N list records
+  --format FORMAT     json, table or text (disasm/source default text)
+  Unknown flags are ignored with a warning that names the likely typo.
 
 Backends:
   native ELF/PE/Mach-O/COFF/ar  -> yaklang common/yak/reify
@@ -382,6 +402,24 @@ func (f *flags) Endian() *string {
 }
 func (f *flags) FileOffset() *bool {
 	return f.set.Bool("file-offset", false, "read --addr as a file offset instead of a virtual address")
+}
+func (f *flags) AddressesList() *string {
+	return f.set.String("addresses", "", "comma-separated virtual addresses for a batch operation")
+}
+func (f *flags) AddrsFile() *string {
+	return f.set.String("addrs-file", "", "read virtual addresses from a file (one per line; # comments)")
+}
+func (f *flags) Range() *string {
+	return f.set.String("range", "", "read START:END (end exclusive) as a virtual address or file-offset range")
+}
+func (f *flags) ContextBytes() *int {
+	return f.set.Int("context", 0, "include N bytes before and after each extracted value")
+}
+func (f *flags) Around() *int {
+	return f.set.Int("around", 0, "include N bytes before and after each constant match")
+}
+func (f *flags) Annotate() *string {
+	return f.set.String("annotate", "calls", "structured disassembly annotations: calls,imports,strings")
 }
 func (f *flags) Data() *string {
 	return f.set.String("data", "inline", "data sections: inline or external (external requires --save)")
@@ -539,8 +577,27 @@ func (f *flags) parse(args []string) ([]string, error) {
 			}
 			definition := f.set.Lookup(name)
 			if definition == nil {
+				suggestion := f.suggestFlag(name)
+				consumed := ""
+				if suggestion != "" && !strings.Contains(arg, "=") && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+					if candidate := f.set.Lookup(suggestion); candidate != nil && !isBoolFlag(candidate) {
+						index++
+						consumed = args[index]
+					}
+				}
 				if f.warn != nil {
-					fmt.Fprintf(f.warn, "reify: warning: unknown flag %q (ignored)\n", arg)
+					message := fmt.Sprintf("reify: warning: unknown flag %q has no effect", arg)
+					if consumed != "" {
+						message += fmt.Sprintf("; its value %q was also ignored", consumed)
+					} else if strings.Contains(arg, "=") {
+						message += "; its inline value was also ignored"
+					} else {
+						message += "; a following value is treated as an input"
+					}
+					if suggestion != "" {
+						message += fmt.Sprintf("; did you mean %q?", "--"+suggestion)
+					}
+					fmt.Fprintln(f.warn, message)
 				}
 				continue
 			}
@@ -560,6 +617,48 @@ func (f *flags) parse(args []string) ([]string, error) {
 		return nil, err
 	}
 	return positionals, nil
+}
+
+func (f *flags) suggestFlag(name string) string {
+	best := ""
+	bestDistance := 3
+	f.set.VisitAll(func(definition *flag.Flag) {
+		distance := editDistance(name, definition.Name)
+		if distance < bestDistance || (distance == bestDistance && best == "") {
+			best, bestDistance = definition.Name, distance
+		}
+	})
+	return best
+}
+
+func editDistance(a, b string) int {
+	previous := make([]int, len(b)+1)
+	for index := range previous {
+		previous[index] = index
+	}
+	for i := 1; i <= len(a); i++ {
+		current := make([]int, len(b)+1)
+		current[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			current[j] = minInt(current[j-1]+1, previous[j]+1, previous[j-1]+cost)
+		}
+		previous = current
+	}
+	return previous[len(b)]
+}
+
+func minInt(values ...int) int {
+	result := values[0]
+	for _, value := range values[1:] {
+		if value < result {
+			result = value
+		}
+	}
+	return result
 }
 
 func (f *flags) parseShared(args []string) error {

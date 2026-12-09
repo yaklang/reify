@@ -92,7 +92,7 @@ func renderLift(report *schema.Report, w io.Writer, mode string) {
 		writeSection(w, "ssair", report.SSAIR)
 		writeSection(w, "source", report.Source)
 	case "asm":
-		writeSection(w, "asm", annotateDisassembly(report.Disassembly, report))
+		writeSection(w, "asm", annotateInstructionAnnotations(annotateDisassembly(report.Disassembly, report), report))
 	case "lowir":
 		writeSection(w, "lowir", report.LowIR)
 	case "ssair":
@@ -132,11 +132,49 @@ func writeSection(w io.Writer, name, text string) {
 
 var disasmAddress = regexp.MustCompile(`\b0x[0-9a-fA-F]+\b`)
 
+// annotateInstructionAnnotations appends the structured target annotations
+// (import, string, relocation) to the matching text line. Text output keeps the
+// same evidence as JSON instructions[] without changing the raw report.
+func annotateInstructionAnnotations(text string, report *schema.Report) string {
+	if text == "" || report == nil || len(report.Instructions) == 0 {
+		return text
+	}
+	annotations := make(map[uint64][]string, len(report.Instructions))
+	for _, instruction := range report.Instructions {
+		if len(instruction.Annotations) == 0 {
+			continue
+		}
+		annotations[instruction.Address] = instruction.Annotations
+	}
+	if len(annotations) == 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for index, line := range lines {
+		trimmed := strings.TrimLeft(line, " \t")
+		if !strings.HasPrefix(trimmed, "0x") {
+			continue
+		}
+		end := strings.IndexAny(trimmed, " \t")
+		if end < 0 {
+			continue
+		}
+		address, err := strconv.ParseUint(trimmed[2:end], 16, 64)
+		if err != nil {
+			continue
+		}
+		if values := annotations[address]; len(values) > 0 {
+			lines[index] = line + "  ; " + strings.Join(values, " ")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func renderDisasm(report *schema.Report, w io.Writer) {
 	if report == nil {
 		return
 	}
-	fmt.Fprint(w, annotateDisassembly(report.Disassembly, report))
+	fmt.Fprint(w, annotateInstructionAnnotations(annotateDisassembly(report.Disassembly, report), report))
 	if report.Disassembly != "" && !strings.HasSuffix(report.Disassembly, "\n") {
 		fmt.Fprintln(w)
 	}
