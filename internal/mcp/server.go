@@ -1089,7 +1089,7 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_detect",
 			"title":       "Detect binary format",
-			"description": "Classify an input as native (ELF/PE/Mach-O/COFF/ar) or Java (.class/.jar), then report format, architecture, language, symbols and functions. Read-only.",
+			"description": "Classify an input as native (ELF/PE/Mach-O/COFF/ar) or Java (.class/.jar), then report format, architecture, language, symbols, functions, plus ELF stripped state and PT_INTERP interpreter. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"limit":           map[string]any{"type": "integer", "description": "cap symbols and functions; functions default to all, 0 caps at 200, -1 returns all"},
@@ -1120,7 +1120,7 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_calls",
 			"title":       "List call edges",
-			"description": "List direct callers and callees around one function, including the call site, caller/callee names and unresolved edges. Read-only.",
+			"description": "List decoded call edges around one function or the whole graph. Edge fields: caller, caller_name, callee, callee_name, site, site_offset, kind, resolved, instruction, depth, indirect, slot. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"function":        map[string]any{"type": "string", "description": "function name, 0xADDR or @0xADDR"},

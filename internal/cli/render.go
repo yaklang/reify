@@ -29,6 +29,16 @@ func renderDetect(report *schema.Report, w io.Writer) {
 	if report.OS != "" {
 		fmt.Fprintf(w, "OS: %s\n", report.OS)
 	}
+	if report.Stripped != nil {
+		fmt.Fprintf(w, "Stripped: %t\n", *report.Stripped)
+	}
+	if report.Interpreter != nil {
+		name := *report.Interpreter
+		if name == "" {
+			name = "(none)"
+		}
+		fmt.Fprintf(w, "Interpreter: %s\n", name)
+	}
 	if report.Language != "" {
 		fmt.Fprintf(w, "Language: %s\n", report.Language)
 	}

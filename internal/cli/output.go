@@ -79,9 +79,11 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 		return root, nil
 	}
 	// strings --jq sees the strings array directly. Every other command sees
-	// the full envelope and keeps the old primary-list retry.
+	// the full envelope and keeps the old primary-list retry. keys is the one
+	// exception: on the array it would return [0], while an operator asking for
+	// keys wants the envelope's top-level names, as on every other command.
 	jqInput := any(root)
-	if options.Primary == "strings" && !strings.Contains(options.JQ, ".strings") {
+	if options.Primary == "strings" && !strings.Contains(options.JQ, ".strings") && !wantsTopLevelKeys(options.JQ) {
 		if primary, ok := primaryArrayFor(root, options.Primary); ok {
 			jqInput = primary
 		}
@@ -115,6 +117,13 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 	default:
 		return values, nil
 	}
+}
+
+var topLevelKeys = regexp.MustCompile(`^(\.\s*\|\s*)?keys(_unsorted)?\s*(\||\[|$)`)
+
+// wantsTopLevelKeys reports a jq expression that asks for object key names.
+func wantsTopLevelKeys(expression string) bool {
+	return topLevelKeys.MatchString(strings.TrimSpace(expression))
 }
 
 // summarizeObject keeps the first and last samples of every array and leaves
@@ -756,6 +765,51 @@ func tableCell(value any) string {
 	default:
 		raw, _ := json.Marshal(typed)
 		return string(raw)
+	}
+}
+
+// writeSummaryText is the text form of --summary: the sampled primary list
+// followed by every stats counter. The JSON form already carries the nested
+// counters, so the text form must not hide them behind a second command.
+func writeSummaryText(w io.Writer, value any, command string) error {
+	if err := writeText(w, value, command); err != nil {
+		return err
+	}
+	writeSummaryStats(w, value)
+	return nil
+}
+
+func writeSummaryStats(w io.Writer, value any) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return
+	}
+	if stats, ok := object["stats"].(map[string]any); ok {
+		fmt.Fprintln(w)
+		writeStats(w, "stats", stats)
+	}
+	if truncated, ok := object["truncated"].([]any); ok && len(truncated) > 0 {
+		parts := make([]string, 0, len(truncated))
+		for _, item := range truncated {
+			parts = append(parts, fmt.Sprint(item))
+		}
+		fmt.Fprintf(w, "truncated=%s\n", strings.Join(parts, ","))
+	}
+}
+
+func writeStats(w io.Writer, prefix string, stats map[string]any) {
+	keys := make([]string, 0, len(stats))
+	for key := range stats {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		path := prefix + "." + key
+		if nested, ok := stats[key].(map[string]any); ok {
+			writeStats(w, path, nested)
+			continue
+		}
+		fmt.Fprintf(w, "%s=%s\n", path, tableCell(stats[key]))
 	}
 }
 

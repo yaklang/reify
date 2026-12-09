@@ -1,6 +1,7 @@
 package native
 
 import (
+	"bufio"
 	"debug/elf"
 	"encoding/binary"
 	"io"
@@ -81,4 +82,28 @@ func fillEntryAndELFHeader(report *schema.Report, artifact *core.Artifact) {
 		}
 	}
 	report.ELFHeader = header
+	if report.Command == "detect" {
+		fillELFIdentity(report, file)
+	}
+}
+
+func fillELFIdentity(report *schema.Report, file *elf.File) {
+	stripped := file.SectionByType(elf.SHT_SYMTAB) == nil
+	report.Stripped = &stripped
+	var interpreter string
+	for _, prog := range file.Progs {
+		if prog.Type != elf.PT_INTERP {
+			continue
+		}
+		// Read only the NUL-terminated name in the segment, never a path from
+		// .interp or a debug file. Bound reads even for a corrupt p_filesz.
+		name, err := bufio.NewReaderSize(prog.Open(), 4096).ReadSlice(0)
+		if err != nil || len(name) < 2 {
+			report.AddDiagnostic("warning", "invalid_interp", "PT_INTERP has no nonempty NUL-terminated path within 4096 bytes")
+			return
+		}
+		interpreter = string(name[:len(name)-1])
+		break
+	}
+	report.Interpreter = &interpreter
 }

@@ -132,6 +132,10 @@ type Report struct {
 	Entry      *EntryInfo `json:"entry,omitempty"`
 	EntryPoint uint64     `json:"entry_point,omitempty"`
 	ELFHeader  *ELFHeader `json:"elf_header,omitempty"`
+	// ELF detect facts. No SHT_SYMTAB means stripped, even with SHT_DYNSYM.
+	// An empty interpreter means no PT_INTERP; nil means not determined.
+	Stripped    *bool   `json:"stripped,omitempty"`
+	Interpreter *string `json:"interpreter,omitempty"`
 
 	// BuildID, Debuglink and Comment are ELF build facts. They let a caller
 	// locate a matching external debuginfo file without readelf.

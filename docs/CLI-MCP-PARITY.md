@@ -27,6 +27,15 @@ text 输出，text 模式 `--offset/--limit` 同样按行分页，`--json` 用�
 `--annotate-only` 只保留带请求注释的行，不混入未注释指令。MCP 工具集与
 命令集不变，MCP 侧仍用 `limit/offset` 分页 `instructions[]`。
 
+第 8 轮补齐自描述缺口：`detect` 新增 `stripped`（原文件无 `SHT_SYMTAB`；
+只有 `.dynsym` 也判为已 strip）与 `interpreter`（`PT_INTERP` 的解释器
+路径，静态链接为空字符串，两者都只在 ELF 上出现）；`calls` 的 `--help`、
+MCP 描述与 SKILL 列出全部 `calls[]` 字段名，且 `site_offset` 改为调用
+指令的真实文件偏移；`--summary` 在 JSON 保留完整嵌套 `stats` 与首尾
+样本，text 模式依次打印样本和全部 `stats.*` 行（含 `stats.boundaries.*`）；
+`--jq keys` 在包括 `strings` 在内的所有命令返回信封顶层键。MCP 工具集与
+命令集不变。
+
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。
 
@@ -92,6 +101,23 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `calls --reverse` | `reverse` | 反向遍历调用者 |
 | `calls --depth N` | `depth` | 多跳深度；0 为全部可达跳 |
 | `calls --func @0xADDR` | `function` | 地址焦点；函数内地址收敛到函数起点并写 `focus_contained` |
+
+`calls[]` 字段固定如下；值为未知或不适用时省略该键：
+
+| 字段 | 含义 |
+| --- | --- |
+| `caller` | 包含调用点的函数起始地址 |
+| `caller_name` | 该函数的符号名或恢复名 |
+| `callee` | 直接调用目标地址；未解析的槽调用省略 |
+| `callee_name` | 目标符号名、导入名或恢复名 |
+| `site` | 调用指令地址 |
+| `site_offset` | 调用指令的文件偏移；可加 `--file-offset` 传给 `dump`/`extract` |
+| `kind` | 直接调用为 `call`，槽调用为 `import` |
+| `resolved` | 目标地址已知时为 `true`；仅知导入名的槽调用为 `false` |
+| `instruction` | 调用指令文本 |
+| `depth` | 相对焦点的跳数；`--all` 时省略 |
+| `indirect` | 经内存槽调用时为 `true` |
+| `slot` | 该 GOT/PLT 槽地址 |
 | `dynamic --reachability` | `reachability` | 导入符号与调用点连接 |
 | `functions --check-boundary` | `check_boundary` | 输出 `boundary_issues[]` |
 | `functions --addr` | `address` | 只保留该边界起点的 issue |

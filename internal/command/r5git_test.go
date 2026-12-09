@@ -16,7 +16,7 @@ import (
 )
 
 // Use an ELF we control rather than fixed addresses in a distribution's git.
-func r5GitFixture(t *testing.T) string {
+func r5GitFixture(t *testing.T, linkerFlags ...string) string {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("fixture uses x86-64 ELF")
@@ -26,7 +26,8 @@ func r5GitFixture(t *testing.T) string {
 		t.Skip("fixture needs a C linker")
 	}
 	path := filepath.Join(t.TempDir(), "fixture")
-	if out, err := exec.Command(cc, "-no-pie", "-o", path, "testdata/r5git_amd64.S").CombinedOutput(); err != nil {
+	args := append([]string{"-no-pie", "-o", path}, linkerFlags...)
+	if out, err := exec.Command(cc, append(args, "testdata/r5git_amd64.S")...).CombinedOutput(); err != nil {
 		t.Fatalf("build fixture: %v\n%s", err, out)
 	}
 	return path

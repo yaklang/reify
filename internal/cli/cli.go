@@ -173,8 +173,23 @@ candidate and the argument registers at the call site.
                      [--direction callers|callees|both] [--depth N] [--json]
 
 List decoded call edges. --depth counts hops and 0 walks every hop; --reverse
-walks callers; --all returns the whole graph. Each edge carries the call site,
-caller and callee names, and whether the target was resolved.
+walks callers; --all returns the whole graph.
+
+calls[] fields (every edge uses these names; absent keys omitted):
+  caller        address of the function that contains the call site
+  caller_name   caller symbol or recovered name
+  callee        direct target address; absent for an unresolved slot call
+  callee_name   callee symbol, import name or recovered name
+  site          address of the call instruction
+  site_offset   file offset of the call instruction; pass it to dump or
+                extract with --file-offset
+  kind          "call" for a direct call, "import" for a slot call
+  resolved      true when the edge has a target address; a named import
+                whose address lives in its slot only at run time is false
+  instruction   decoded call instruction text
+  depth         hops from the focus; absent when --all returns the graph
+  indirect      true when the call goes through a memory slot
+  slot          address of that GOT/PLT slot
 `,
 	"table": `usage: reify table <file> --addr 0xADDR --stride N --count N --field NAME:TYPE@OFFSET [--field ...] [--resolve-relocations] [--json]
 
@@ -189,7 +204,10 @@ owning function boundary and line table, and return each comparison.
 
 Identify a native image and report format, architecture, language, entry,
 ELF header fields (e_entry/e_phoff/e_shoff...), symbols, sections and the
-recovered function table. --limit defaults to all for detect.
+recovered function table. On ELF, stripped is true when the original file
+has no SHT_SYMTAB (a lone .dynsym still counts) and interpreter is the
+PT_INTERP loader path, empty for a static image. --limit defaults to all for
+detect.
 `,
 	"structs": `usage: reify structs <file> [--json] [--min-fields N] [--max-structs N] [--struct NAME] [--offset N]
 

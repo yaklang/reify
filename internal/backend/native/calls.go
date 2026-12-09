@@ -122,7 +122,7 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		report.Calls = append(report.Calls, schema.CallEdge{
 			Caller: edge.Caller, CallerName: callerName,
 			Callee: edge.Callee, CalleeName: calleeName,
-			Site: edge.Site, SiteOffset: edge.Site, Kind: kind,
+			Site: edge.Site, SiteOffset: callSiteFileOffset(artifact, edge.Site), Kind: kind,
 			Resolved:    !edge.Indirect || edge.Callee != 0,
 			Instruction: edge.Instruction, Depth: edge.Depth,
 			Indirect: edge.Indirect, Slot: edge.Slot,
@@ -172,6 +172,20 @@ func dedupeCallEdges(edges []reify.CallEdge) []reify.CallEdge {
 		result = append(result, edge)
 	}
 	return result
+}
+
+// callSiteFileOffset maps a call site address to its file offset, the same
+// value dump and extract accept with --file-offset. A site outside every
+// file-backed section has no offset and stays 0 (omitted from JSON).
+func callSiteFileOffset(artifact *core.Artifact, address uint64) uint64 {
+	if artifact == nil || artifact.Image == nil {
+		return 0
+	}
+	section, ok := artifact.Image.SectionAt(address)
+	if !ok || address < section.VirtualAddress || address-section.VirtualAddress >= section.FileSize {
+		return 0
+	}
+	return section.FileOffset + (address - section.VirtualAddress)
 }
 
 // resolveCallFocus accepts a symbol name, sub_0xADDR, 0xADDR or @0xADDR. An

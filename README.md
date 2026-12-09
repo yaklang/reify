@@ -217,6 +217,15 @@ reify --help
 | `extract` | `extracts[].value` | one field for the decoded value of any kind; typed fields stay |
 | `disasm --annotate-only` | annotation rows only | `--annotate strings --annotate-only` drops unannotated instructions and assembly text |
 
+### Round-8 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `detect` | `stripped`, `interpreter` | replace `file`: no `SHT_SYMTAB` means stripped; `PT_INTERP` names the loader, empty when static |
+| `calls` | full `calls[]` list in `--help`, `site_offset` file offset | field names are discoverable without a JSON key probe; `site_offset` feeds `dump`/`extract --file-offset` |
+| `--summary` | text form prints samples and every `stats.*` line | nested `stats.boundaries.*` stay visible; no second command reads the tail |
+| `--jq` | `keys` returns envelope keys on every command | `strings --jq keys` no longer returns `[0]` |
+
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the
 sunshine/git run log.
@@ -294,7 +303,11 @@ Order: `filter -> fields -> sort -> offset/limit -> summary -> jq -> format`.
 Every JSON answer, on the CLI and on MCP, carries `stats.output_bytes` and
 `stats.clipped`; both surfaces measure the same JSON value. `clipped`
 is true when a list was reduced by a limit, `--summary` or a section clamp.
-`--jq` runs on the full envelope. `strings --jq` also accepts the direct
+`--jq` runs on the full envelope; `--jq keys` returns its top-level field
+names on every command, including `strings`. `--summary` keeps the first and
+last samples of each list; with `--format text` it prints those samples and
+then every `stats.*` counter, nested `stats.boundaries.*` included.
+`strings --jq` also accepts the direct
 strings-array scope (`.[] | .value`). Numeric `0x` literals are accepted in a
 jq expression, so an address copied from the answer can be compared directly.
 

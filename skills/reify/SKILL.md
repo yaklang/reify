@@ -31,13 +31,18 @@ flag.
 - `--filter K=V` keeps matching records; `contains`, `~` and `!~` match text.
 - `--sort FIELD[:asc|desc]` orders the primary list before paging.
 - `--summary` keeps counts and first/last samples instead of the full list.
+  With `--format text` it prints those samples and then every `stats.*` line,
+  nested `stats.boundaries.*` included.
+- `--jq keys` lists the envelope's top-level field names for every command,
+  including `strings`; `keys_unsorted` works the same way.
 
 `--jq` accepts numeric `0x` literals. `strings --jq` also accepts the direct
-array scope (`.[] | .value`).
+array scope (`.[] | .value`); only `keys` reads the envelope instead.
 
 | External jq pipeline | reify built-in |
 | --- | --- |
 | `reify sections "$FILE" --json \| jq -r '.sections[].name'` | `reify sections "$FILE" --jq '.sections[].name' --jq-lines` |
+| `reify sections "$FILE" --json \| jq 'keys'` | `reify sections "$FILE" --jq keys` |
 | `reify functions "$FILE" --json \| jq -r '.functions[] \| select(.size > 64) \| [.address,.name] \| @tsv'` | `reify functions "$FILE" --filter 'size>64' --fields address,name --format tsv` |
 | `reify detect "$FILE" --json \| jq '{format,arch}'` | `reify detect "$FILE" --fields format,arch --json` |
 | `reify functions "$FILE" --json \| jq '.functions \| sort_by(.size) \| reverse \| .[0:5]'` | `reify functions "$FILE" --sort size:desc --limit 5 --fields address,name,size --format table` |
@@ -65,7 +70,10 @@ reify sections "$FILE" --exec --fields name,vaddr,offset,file_size,type_name --f
 reify functions "$FILE" --limit 50 --fields address,name,size,source,trusted,confidence --format table
 ```
 
-Read `entry.address` and `entry.source` first. Then read executable sections.
+Read `entry.address` and `entry.source` first. `detect` also carries
+`stripped` (true when the file has no `SHT_SYMTAB`) and `interpreter`
+(the `PT_INTERP` loader path, empty when static), so `file` is not needed.
+Then read executable sections.
 Then read the recovered function table. When the table has no `main`, use
 `ENTRY` as the starting address and continue with `reify explain "$FILE"
 --addr "$ENTRY" --json`.
@@ -131,12 +139,15 @@ reify calls "$FILE" --func @0xADDR --depth 2 --reverse --json
 reify calls "$FILE" --all --json
 ```
 
-**Read:** `calls[].site`, `calls[].caller_name`, `calls[].callee_name`,
-`calls[].kind`, `calls[].resolved`, `calls[].depth`, `calls[].indirect` and
-`calls[].instruction`. `--depth 0` walks every reachable hop; `--reverse` walks
-callers; `--all` returns the whole decoded graph. `--func 0xADDR` also accepts
-a call-site address inside a function: the focus snaps to that function and
-`diagnostics[].code` is `focus_contained`.
+**Read:** every edge uses the same field names: `calls[].caller` (containing
+function), `calls[].caller_name`, `calls[].callee`, `calls[].callee_name`,
+`calls[].site`, `calls[].site_offset` (file offset of the call instruction),
+`calls[].kind` (`call` or `import`), `calls[].resolved`, `calls[].instruction`,
+`calls[].depth`, `calls[].indirect` and `calls[].slot` (GOT/PLT slot). Absent
+keys are unknown or not applicable. `--depth 0` walks every reachable hop;
+`--reverse` walks callers; `--all` returns the whole decoded graph. `--func 0xADDR`
+also accepts a call-site address inside a function: the focus snaps to that
+function and `diagnostics[].code` is `focus_contained`.
 
 **Next:** When `callee_name` is `0x...`, run
 `reify xref "$FILE" --addr 0xADDR --sources insn --fields from_address,function_name,instruction --format table`.

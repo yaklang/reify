@@ -1442,6 +1442,18 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 			fmt.Fprintf(env.Stderr, "reify: encode json: %v\n", err)
 			return ExitInternal
 		}
+	case format == "text" && options != nil && options.Summary && options.JQ == "" && len(options.Fields) == 0 && len(options.Filters) == 0:
+		if _, ok := primaryArrayFor(value, primary); ok || !report.OK || render == nil {
+			if err := writeSummaryText(env.Stdout, value, primary); err != nil {
+				fmt.Fprintf(env.Stderr, "reify: encode text: %v\n", err)
+				return ExitInternal
+			}
+		} else {
+			// A report without a primary list (entry, verify, table) keeps its
+			// readable renderer and still shows the counters.
+			render()
+			writeSummaryStats(env.Stdout, value)
+		}
 	case format == "text" && report.OK && render != nil && (options == nil || (options.JQ == "" && len(options.Fields) == 0 && len(options.Filters) == 0)):
 		render()
 	case format == "table" || format == "tsv" || format == "text":

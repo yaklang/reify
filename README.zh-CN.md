@@ -208,6 +208,15 @@ reify --help
 | `extract` | `extracts[].value` | 任意 kind 的取值统一放一个字段，类型字段保留 |
 | `disasm --annotate-only` | 只输出注释行 | `--annotate strings --annotate-only` 不混入未注释指令和汇编文本 |
 
+### 第八轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `detect` | `stripped`、`interpreter` | 替代 `file`：无 `SHT_SYMTAB` 为已 strip；`PT_INTERP` 给加载器路径，静态链接为空 |
+| `calls` | `--help` 列出全部 `calls[]` 字段；`site_offset` 为文件偏移 | 查字段名不需再探 JSON key；`site_offset` 可直接喂给 `dump`/`extract --file-offset` |
+| `--summary` | text 模式打印样本与全部 `stats.*` | 嵌套 `stats.boundaries.*` 直接可见，不必再看输出尾部 |
+| `--jq` | `keys` 在任意命令返回信封顶层键 | `strings --jq keys` 不再返回 `[0]` |
+
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。
 
@@ -324,7 +333,9 @@ reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 ```
 
 `--jq` 使用完整信封路径（`.extract.string_value`、`.sections[]`）；表达式在
-信封上失败时，会在主列表上重试。`--fields` 投影列表记录，同时裁剪顶层信封：
+信封上失败时，会在主列表上重试。`--jq keys` 在任意命令返回信封顶层字段名；
+`strings` 只有这一表达式走信封，其余仍用数组直接作用域。`--summary` 在 text
+模式先打印首尾样本，再逐行打印全部 `stats.*`，含嵌套 `stats.boundaries.*`。`--fields` 投影列表记录，同时裁剪顶层信封：
 只保留请求的键，以及 `schema_version`、`ok`、`command`、`stats`、`truncated`、
 `error` 和非空 `diagnostics`。`--jq-lines EXPR` 等价于 `--jq EXPR --jq-lines`；
 表达式可放在输入路径前后，`--jq-lines=EXPR` 写法无歧义。`disasm` 文本输出
