@@ -92,8 +92,9 @@ git push origin main --tags    # 由有权限的人执行
 # 4. workflow 构建并创建 draft release；人工 publish
 ```
 
-仓库当前没有 remote。workflow 文件和 install 脚本已经按上述路径写好；创建远端后，
-先设置 `YAKLANG_REF` 与 `JAVAJIVE_REF`，再打 tag。
+远端已创建：`https://github.com/yaklang/reify`，默认分支 `main`。workflow 文件和
+install 脚本已推送；当前 `JAVAJIVE_REF` 已设置，`YAKLANG_REF` 仍待后端可 fetch
+后才能设置。未打 tag。
 
 ## 产物验证
 

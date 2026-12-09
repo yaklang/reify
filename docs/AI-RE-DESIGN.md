@@ -32,8 +32,8 @@
 
 | 项 | 现状 | 证据 |
 | --- | --- | --- |
-| 仓库 | `/home/wlz/Developer/work/reify`，分支 `master`，无 remote | `git remote -v` 为空 |
-| 目标仓库 | `yaklang/reify` 当前 404（未创建/未公开）；`yaklang/reify` 也 404 | `curl -I` 2026-12-08 |
+| 仓库 | `/home/wlz/Developer/work/reify`，分支 `main`，origin `git@github.com:yaklang/reify.git` | `git remote -v` 2026-12-09 |
+| 目标仓库 | `yaklang/reify` 已创建；public；默认分支 `main` | GitHub 2026-12-09 |
 | HEAD | `3139006`，工作区干净 | `git log` / `git status` |
 | module | `github.com/yaklang/reify` | `go.mod` |
 | 发布地址 | `yaklang/reify` | README、install.sh、release.yml |
@@ -70,7 +70,7 @@
 - 后端能力仍在 `yaklang/yaklang` 与 `yaklang/javajive`；reify 只调用公开 API。
 - 不改 yaklang 主仓；不复制 `structrecover`/SSA/反编译实现。
 - 数据字段是 ssa.to 的输入契约；只做 additive 变更，不重命名已有字段。
-- 本轮只写设计；不创建远端、不 push、不实现新命令。
+- 设计稿不实现新命令；独立仓库已创建，当前只做入口准备。
 
 ## 2. 参考项目研究
 
@@ -1593,8 +1593,8 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 
 ### 10.2 步骤
 
-1. **创建组织仓库**（需要 yaklang org 权限）：`yaklang/reify`，设置描述、主页、topics、
-   logo；暂不 push。
+1. **创建组织仓库**（已完成）：`yaklang/reify`，public，默认分支 `main`；
+   已设置描述、主页、topics。
 2. **改 module/imports/ldflags**：已从 `github.com/wlingze/reify` 改为
    `github.com/yaklang/reify`；`release.yml` 的 `-X` 路径同步。
 3. **解决后端依赖**（阻塞项）：
@@ -1613,7 +1613,8 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
    `v1.0.0` 放在 search/evidence 稳定、兼容别名至少一个 minor 后。
 7. **验证**：本地构建矩阵、`install.sh` 从 fake release/真实 release 安装、
    `reify --version`、MCP `tools/list`、`reify search` 端到端。
-8. **创建 remote + push**：只在用户确认后执行；本轮不做。
+8. **创建 remote + push**（已完成）：`origin` 指向 `github.com:yaklang/reify.git`；
+   `main` 已推送。未打 tag、未创建 release。
 
 ### 10.2.1 当前准备状态
 
@@ -1624,7 +1625,8 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 | `.github/workflows/ci.yml` | 草稿已完成；需要 `YAKLANG_REF`/`JAVAJIVE_REF` |
 | `.github/workflows/release.yml` | 草稿已完成；draft release + 校验和 |
 | 后端可拉取 tag | 未开始（阻塞 `go install`） |
-| 创建远端 | 未开始，按用户指示等待 |
+| 创建远端 | 已完成；public，`main` 已推送 |
+| tag / release | 未开始；按用户要求暂不打 tag |
 
 ### 10.3 发布物
 
@@ -1641,7 +1643,8 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 | yaklang 无 tag / 本地 replace | 不能公开 `go install`/CI | 先解决 A；否则明确 B |
 | cgo/PCRE2 | 交叉编译与“单文件”承诺 | native runner + 静态 Linux；文档写边界 |
 | 40–43 MB 体积 | 下载/冷启动 | `-trimpath -s -w`；不引新依赖 |
-| 组织权限/remote 不存在 | 无法发布 | 等用户确认；不 push |
+| 后端 pin 不可 fetch | CI test 跳过 / release preflight 失败 | 先发布 yaklang tag 或设置可 fetch 的 ref |
+| 远端已建但 tag 未打 | 无 release 资产 | 等用户确认后再打 tag |
 | schema 变更 | ssa.to 消费端 | additive；只加 optional；v2 才破坏 |
 | 品牌/README 中英漂移 | 维护成本 | 同一结构、同一数字、同一链接 |
 
@@ -1676,7 +1679,7 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
    这决定 skill 是否能跨轮次恢复，以及 MCP 是否需要 `reify_evidence`。
 
 默认假设（如无异议）：`github.com/yaklang/reify`、`v0.2.0`、schema 1 additive、
-不建独立网页、不 push。
+不建独立网页；远端已建，未打 tag。
 
 ## 13. 参考仓库
 
