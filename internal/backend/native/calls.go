@@ -55,23 +55,31 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		focus = address
 	}
 	focus = strings.TrimPrefix(focus, "@")
+	graphFocus := focus
 	if !o.CallAll {
-		address, focusErr := callFocusAddress(boundaries, focus)
+		address, snapped, focusErr := resolveCallFocus(boundaries, focus)
 		if focusErr != nil {
 			report.Fail(schema.CodeUsage, focusErr.Error())
 			return report, nil
 		}
 		name := functionNameAt(boundaries, address)
+		if snapped {
+			report.Diagnostics = append(report.Diagnostics, schema.Diagnostic{
+				Severity: "info", Code: "focus_contained",
+				Message: fmt.Sprintf("%s is inside %s; focused on the containing function", focus, name),
+			})
+		}
 		report.Functions = []schema.Function{{
 			ID: functionID(address, name), Name: name, Address: address,
 			Size: functionSizeAt(boundaries, address), Source: "boundary",
 			Trusted: true, Confidence: "exact",
 		}}
 		report.Function = &report.Functions[0]
+		graphFocus = fmt.Sprintf("0x%x", address)
 	}
 
 	graphOptions := reify.CallGraphOptions{
-		Focus: focus, Depth: o.CallDepth, All: o.CallAll,
+		Focus: graphFocus, Depth: o.CallDepth, All: o.CallAll,
 		Reverse: reverse, MaxRefs: o.MaxRefs,
 	}
 	var edges []reify.CallEdge
@@ -82,13 +90,13 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		}
 	} else {
 		forward, forwardErr := reify.CallGraph(ctx, artifact, reify.CallGraphOptions{
-			Focus: focus, Depth: o.CallDepth, MaxRefs: o.MaxRefs,
+			Focus: graphFocus, Depth: o.CallDepth, MaxRefs: o.MaxRefs,
 		})
 		if forwardErr != nil {
 			return report, mapBackendError(forwardErr)
 		}
 		backward, backwardErr := reify.CallGraph(ctx, artifact, reify.CallGraphOptions{
-			Focus: focus, Depth: o.CallDepth, Reverse: true, MaxRefs: o.MaxRefs,
+			Focus: graphFocus, Depth: o.CallDepth, Reverse: true, MaxRefs: o.MaxRefs,
 		})
 		if backwardErr != nil {
 			return report, mapBackendError(backwardErr)
@@ -166,23 +174,47 @@ func dedupeCallEdges(edges []reify.CallEdge) []reify.CallEdge {
 	return result
 }
 
-// callFocusAddress accepts a symbol name, sub_0xADDR, 0xADDR or @0xADDR.
-func callFocusAddress(boundaries []core.FunctionBoundary, focus string) (uint64, error) {
+// resolveCallFocus accepts a symbol name, sub_0xADDR, 0xADDR or @0xADDR. An
+// address inside a recovered function snaps to that function, because a call
+// site address from disasm is not a function start.
+func resolveCallFocus(boundaries []core.FunctionBoundary, focus string) (uint64, bool, error) {
 	focus = strings.TrimSpace(focus)
 	if focus == "" {
-		return 0, fmt.Errorf("calls requires --func, --addr or --all")
-	}
-	for _, raw := range []string{focus, strings.TrimPrefix(focus, "sub_")} {
-		if value, err := strconv.ParseUint(raw, 0, 64); err == nil {
-			return value, nil
-		}
+		return 0, false, fmt.Errorf("calls requires --func, --addr or --all")
 	}
 	for _, boundary := range boundaries {
-		if boundary.Name == focus || fmt.Sprintf("sub_0x%x", boundary.Address) == focus {
-			return boundary.Address, nil
+		if boundary.Name == focus {
+			return boundary.Address, false, nil
 		}
 	}
-	return 0, fmt.Errorf("function %q not found", focus)
+	raw := strings.TrimPrefix(focus, "@")
+	raw = strings.TrimPrefix(raw, "sub_")
+	value, err := strconv.ParseUint(raw, 0, 64)
+	if err != nil {
+		return 0, false, fmt.Errorf("function %q not found; pass a function name, sub_0xADDR or an address inside a function", focus)
+	}
+	if value == 0 {
+		return 0, false, fmt.Errorf("address 0 is not a function")
+	}
+	for _, boundary := range boundaries {
+		if boundary.Address == value {
+			return value, false, nil
+		}
+	}
+	var contained *core.FunctionBoundary
+	for index := range boundaries {
+		boundary := &boundaries[index]
+		if boundary.Size == 0 || value <= boundary.Address || value >= boundary.Address+boundary.Size {
+			continue
+		}
+		if contained == nil || boundary.Size < contained.Size || (boundary.Size == contained.Size && boundary.Address > contained.Address) {
+			contained = boundary
+		}
+	}
+	if contained != nil {
+		return contained.Address, true, nil
+	}
+	return 0, false, fmt.Errorf("no function boundary at 0x%x and the address is not inside a recovered function; pass a function name, sub_0xADDR or an address inside a function", value)
 }
 
 func functionNameAt(boundaries []core.FunctionBoundary, address uint64) string {

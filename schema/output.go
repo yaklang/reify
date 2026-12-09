@@ -3,6 +3,7 @@ package schema
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 )
 
 // OutputValue decodes a report into the JSON-shaped value the CLI projection
@@ -20,6 +21,32 @@ func OutputValue(report *Report) (any, error) {
 		return nil, err
 	}
 	return root, nil
+}
+
+// PageInstructions slices structured rows, not the assembly text. The CLI
+// calls it after filtering and sorting; MCP uses the same normalized envelope.
+func PageInstructions(object map[string]any, limit, offset int) {
+	if object["ok"] != true {
+		return
+	}
+	rows := object["instructions"].([]any)
+	total := len(rows)
+	page := rows[min(max(offset, 0), total):]
+	if limit > 0 {
+		page = page[:min(limit, len(page))]
+	} else {
+		limit = -1 // 0 means the disassembly default: no cap.
+	}
+	object["instructions"] = page
+	stats := object["stats"].(map[string]any)
+	stats["limit"], stats["returned"], stats["total"] = limit, len(page), total
+	if len(page) < total {
+		object["truncated"] = append(object["truncated"].([]any), "instructions")
+		object["diagnostics"] = append(object["diagnostics"].([]any), map[string]any{
+			"severity": "info", "code": "instructions_paged",
+			"message": fmt.Sprintf("limit=%d offset=%d returned=%d total=%d", limit, offset, len(page), total),
+		})
+	}
 }
 
 // MeasureOutput fills stats.output_bytes and stats.clipped on a JSON-shaped

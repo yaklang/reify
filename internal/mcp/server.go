@@ -218,6 +218,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		return nil, &rpcError{Code: -32602, Message: "invalid params: name is required"}
 	}
 	var report *schema.Report
+	var instructionLimit, instructionOffset int
 	switch params.Name {
 	case "reify_detect":
 		var args detectArgs
@@ -351,6 +352,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		instructionLimit, instructionOffset = args.Limit, args.Offset
 		address, size := args.Address, args.Size
 		if args.Range != "" {
 			parts := strings.SplitN(args.Range, ":", 2)
@@ -373,7 +375,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			Annotate: args.Annotate, StrictBoundary: args.StrictBoundary,
 			IncludeCallTargets: true, Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail, "body"))
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_symbols":
 		var args symbolsArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -526,7 +528,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		report = service.Strings(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), StringsMinLen: args.MinLen, StringsSections: args.Sections,
 			StringsEncoding: args.Encoding, ListLimit: args.Limit, ListOffset: args.Offset,
-			StringsMatch: args.MatchRegex, StringsExact: args.Exact, StringsCount: args.Count,
+			StringsExpr: args.MatchRegex, StringsMatch: args.Match, StringsExact: args.Exact, StringsCount: args.Count,
 			StringsUsedBy: args.UsedBy, StringsWithRefs: args.WithRefs || args.WithXrefs,
 			DebugFile:     args.DebugFile,
 			Deterministic: args.Deterministic,
@@ -664,6 +666,9 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
 	}
+	if report.Command == "disasm" {
+		schema.PageInstructions(value.(map[string]any), instructionLimit, instructionOffset)
+	}
 	schema.MeasureOutput(value, report, false)
 	text, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -797,6 +802,8 @@ type javaArgs struct {
 }
 
 type disasmArgs struct {
+	Limit          int     `json:"limit"`
+	Offset         int     `json:"offset"`
 	Path           string  `json:"path"`
 	Function       string  `json:"function"`
 	Address        string  `json:"address"`
@@ -1026,6 +1033,7 @@ type stringsArgs struct {
 	Sections       []string `json:"sections"`
 	Encoding       string   `json:"encoding"`
 	MatchRegex     string   `json:"match_regex"`
+	Match          string   `json:"match"`
 	Exact          string   `json:"exact"`
 	Count          bool     `json:"count"`
 	UsedBy         string   `json:"used_by"`
@@ -1315,10 +1323,10 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_imports",
 			"title":       "List dynamic imports",
-			"description": "List dynamically imported symbols, optionally joined to recovered PLT stubs. Read-only.",
+			"description": "List dynamically imported symbols with PLT stub and GOT slot addresses when the loader resolves them. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
-				"with_plt":        map[string]any{"type": "boolean", "description": "join each import to a recovered PLT boundary by name"},
+				"with_plt":        map[string]any{"type": "boolean", "description": "also scan recovered PLT boundaries and sort PLT hits first"},
 				"limit":           map[string]any{"type": "integer", "description": "cap returned imports; default 200, -1 returns all"},
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N imports"},
 				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
@@ -1350,6 +1358,7 @@ func tools() []map[string]any {
 				"sections":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "restrict to these sections"},
 				"encoding":        map[string]any{"type": "string", "enum": []string{"ascii", "utf8", "utf16le", "utf16be"}, "description": "default ascii"},
 				"match_regex":     map[string]any{"type": "string", "description": "keep strings matching this regular expression"},
+				"match":           map[string]any{"type": "string", "description": "keep strings containing this literal text, case-insensitive"},
 				"exact":           map[string]any{"type": "string", "description": "keep strings whose value is exactly this text"},
 				"count":           map[string]any{"type": "boolean", "description": "print only the string count"},
 				"used_by":         map[string]any{"type": "string", "description": "keep strings referenced by a function containing this text"},
@@ -1483,6 +1492,8 @@ func tools() []map[string]any {
 				"function":        map[string]any{"type": "string", "description": "function name or symbol"},
 				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
 				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
+				"limit":           map[string]any{"type": "integer", "minimum": -1, "description": "cap instructions[]; omitted, 0 or -1 returns all rows"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip this many instruction rows"},
 				"annotate":        map[string]any{"type": "string", "description": "structured target annotations: calls,imports,strings; default calls"},
 				"timeout_seconds": timeout,
 				"detail":          detail,

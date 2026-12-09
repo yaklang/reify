@@ -73,6 +73,8 @@ reify constants "$FILE" --value credential --substring --with-refs --limit -1 --
 `coverage.complete`. When the text is a printable run rather than a constant,
 run `reify strings "$FILE" --match-regex 'pattern' --with-refs --limit -1 --json`
 and read `strings[].address`, `strings[].value` and `strings[].used_by[]`.
+`--match TEXT` is a case-insensitive literal substring; `--match-regex EXPR`
+is a regular expression. Numeric `0x` literals are accepted in `--jq`.
 
 ### 3. Who calls this function, and what does it call?
 
@@ -91,7 +93,9 @@ reify calls "$FILE" --all --json
 **Read:** `calls[].site`, `calls[].caller_name`, `calls[].callee_name`,
 `calls[].kind`, `calls[].resolved`, `calls[].depth`, `calls[].indirect` and
 `calls[].instruction`. `--depth 0` walks every reachable hop; `--reverse` walks
-callers; `--all` returns the whole decoded graph.
+callers; `--all` returns the whole decoded graph. `--func 0xADDR` also accepts
+a call-site address inside a function: the focus snaps to that function and
+`diagnostics[].code` is `focus_contained`.
 
 **Next:** When `callee_name` is `0x...`, run
 `reify xref "$FILE" --addr 0xADDR --sources insn --fields from_address,function_name,instruction --format table`.
@@ -115,7 +119,9 @@ reify disasm "$FILE" --func "$FUNC" \
 ```
 
 **Read:** the address and bytes columns, the mnemonic, `target`/`target_address`
-in JSON, and the appended `; target=0x...` comment in text.
+in JSON, and the appended `; target=0x...` comment in text. Every instruction is
+returned by default; an explicit `--limit` pages `instructions[]` and sets
+`stats.returned`, `stats.total` and `truncated:["instructions"]`.
 
 **Next:** When the function boundary is uncertain, run
 `reify explain "$FILE" --addr 0xADDR --json` and read
@@ -457,7 +463,9 @@ reify debuglink "$FILE" --verify --json
 ```
 
 **Read:** `table.rows[].s`, `table.truncated`, `table.requested_count`,
-`imports[].plt`, `debuglink.found`, `debuglink.crc32_match`.
+`imports[].plt`, `imports[].got`, `debuglink.found`, `debuglink.crc32_match`.
+The loader joins `plt` and `got` by default; `--with-plt` only widens the search
+to recovered PLT boundaries.
 
 **Next:** For a table that overruns a section, `--count` stops at the usable
 rows and sets `truncated: ["table_rows"]`; do not retry with a smaller count

@@ -13,8 +13,17 @@ import (
 	"github.com/yaklang/reify/schema"
 )
 
-// Imports lists dynamically imported symbols. WithPLT joins each import to a
-// recovered PLT boundary by name.
+// importBaseName drops the version suffix an ELF symbol carries, so
+// memcpy@GLIBC_2.14 joins the PLT stub entry memcpy.
+func importBaseName(name string) string {
+	if at := strings.IndexByte(name, '@'); at > 0 {
+		return name[:at]
+	}
+	return name
+}
+
+// Imports lists dynamically imported symbols. The PLT stub and GOT slot come
+// from loader hints; --with-plt also scans recovered PLT boundaries.
 func Imports(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	started := time.Now()
 	report := schema.New("imports")
@@ -51,29 +60,87 @@ func Imports(ctx context.Context, path string, o Options) (*schema.Report, error
 	for _, name := range order {
 		records = append(records, byName[name])
 	}
+	// The loader already resolves PLT stubs and GOT slots; join them here so a
+	// plain imports listing carries the call-site address without a second scan.
+	pltByName := map[string]uint64{}
+	pltAt := map[uint64]string{}
+	slotOf := map[uint64]uint64{}
+	if artifact.Hints != nil {
+		for _, entry := range artifact.Hints.PLTTargets {
+			if entry.Address == 0 || entry.Name == "" {
+				continue
+			}
+			name := importBaseName(entry.Name)
+			if _, ok := pltByName[name]; !ok {
+				pltByName[name] = entry.Address
+				pltAt[entry.Address] = name
+			}
+		}
+		slots := make([]uint64, 0, len(artifact.Hints.GOTRelocs))
+		for slot := range artifact.Hints.GOTRelocs {
+			slots = append(slots, slot)
+		}
+		sort.Slice(slots, func(i, j int) bool { return slots[i] < slots[j] })
+		for _, slot := range slots {
+			target := artifact.Hints.GOTRelocs[slot]
+			if _, ok := pltAt[target]; ok {
+				if _, seen := slotOf[target]; !seen {
+					slotOf[target] = slot
+				}
+			}
+		}
+	}
 	if o.ImportsWithPLT {
-		plt := map[string]uint64{}
 		if boundaries, _, discoverErr := asm2lowir.Discover(artifact, asm2lowir.WithAll()); discoverErr == nil {
 			for _, boundary := range boundaries {
 				if boundary.Source != core.BoundaryPLT || boundary.Name == "" {
 					continue
 				}
-				name := strings.TrimSuffix(boundary.Name, "@plt")
-				plt[name] = boundary.Address
-			}
-		}
-		for index := range records {
-			name := records[index].Name
-			if address, ok := plt[name]; ok {
-				records[index].PLT = address
-				records[index].PLTName = name + "@plt"
-			} else if at := strings.IndexByte(name, '@'); at > 0 {
-				if address, ok := plt[name[:at]]; ok {
-					records[index].PLT = address
-					records[index].PLTName = name[:at] + "@plt"
+				name := importBaseName(strings.TrimSuffix(boundary.Name, "@plt"))
+				if _, ok := pltByName[name]; !ok {
+					pltByName[name] = boundary.Address
 				}
 			}
 		}
+	}
+	for index := range records {
+		name := importBaseName(records[index].Name)
+		if address := pltByName[name]; address != 0 {
+			records[index].PLT = address
+			records[index].PLTName = name + "@plt"
+			records[index].GOT = slotOf[address]
+		}
+		if records[index].GOT == 0 && records[index].Address != 0 {
+			if section, ok := artifact.Image.SectionAt(records[index].Address); ok && strings.Contains(strings.ToLower(section.Name), "got") {
+				records[index].GOT = records[index].Address
+			}
+		}
+	}
+	// The dynsym carries a version suffix and the symtab does not, so one import
+	// can appear twice. Share the resolved PLT and GOT between the twins.
+	best := map[string]schema.ImportRecord{}
+	for _, record := range records {
+		name := importBaseName(record.Name)
+		current := best[name]
+		if current.PLT == 0 {
+			current.PLT, current.PLTName = record.PLT, record.PLTName
+		}
+		if current.GOT == 0 {
+			current.GOT = record.GOT
+		}
+		best[name] = current
+	}
+	for index := range records {
+		donor := best[importBaseName(records[index].Name)]
+		if records[index].PLT == 0 {
+			records[index].PLT, records[index].PLTName = donor.PLT, donor.PLTName
+		}
+		if records[index].GOT == 0 {
+			records[index].GOT = donor.GOT
+		}
+		records[index].Resolved = records[index].Address != 0 || records[index].PLT != 0 || records[index].GOT != 0
+	}
+	if o.ImportsWithPLT {
 		sort.SliceStable(records, func(i, j int) bool {
 			return records[i].PLT != 0 && records[j].PLT == 0
 		})

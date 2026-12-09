@@ -76,19 +76,21 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `symbols --debug-file` | `debug_file` | 显式外部调试文件 |
 | `functions --view fde` | `view` | 原始 FDE 列表 |
 | `functions --count` | `count` | 只返回计数 |
-| `imports --with-plt` | `with_plt` | 与 PLT 名连接 |
+| `imports --with-plt` | `with_plt` | 额外扫描 PLT 边界；`plt`/`got` 默认已由 loader 连接 |
 | `debuglink --verify` | `verify` | 校验目标文件与 CRC32 |
 | `calls --all` | `all` | 返回全量调用边 |
 | `calls --reverse` | `reverse` | 反向遍历调用者 |
 | `calls --depth N` | `depth` | 多跳深度；0 为全部可达跳 |
-| `calls --func @0xADDR` | `function` | 地址焦点，共用 engine 解析 |
+| `calls --func @0xADDR` | `function` | 地址焦点；函数内地址收敛到函数起点并写 `focus_contained` |
 | `dynamic --reachability` | `reachability` | 导入符号与调用点连接 |
 | `functions --check-boundary` | `check_boundary` | 输出 `boundary_issues[]` |
 | `functions --addr` | `address` | 只保留该边界起点的 issue |
 | `source --code-only` | `code_only` | 去掉内联数据初始化 |
 | `constants --with-refs` | `with_refs` | 每条常量带引用 |
 | `strings --with-refs` | `with_refs` | 每条字符串带引用 |
+| `strings --match` | `match` | 不区分大小写的字面量匹配（正则元字符按字面处理） |
 | `strings --match-regex` | `match_regex` | 正则过滤 |
+| `disasm --limit/--offset` | `limit`/`offset` | 只分页 `instructions[]`；省略即全部 |
 | `disasm --range` | `range` | 固定地址区间 |
 | `disasm --all` | `all` | 全可执行节 |
 | `disasm --resolve-targets` | `resolve_targets` | text 行追加目标 |
@@ -98,8 +100,8 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 
 `imports` 与 `debuglink` 是第 4 轮输出层新增命令，不改变后端能力；它们同时
 注册为 MCP 工具，共用 `service.Imports` 与 `service.Debuglink`。
-`disasm --func-file`、`--annotate-only`、`--format tsv`、`dump --clamp`
-仍是 CLI 投影。`stats.output_bytes` 与 `stats.clipped` 由
+`disasm --func-file`、`--annotate-only`、`--format tsv/table`、`dump --clamp`
+仍是 CLI 投影；`--format tsv/table` 对所有命令可用。`stats.output_bytes` 与 `stats.clipped` 由
 `schema.MeasureOutput` 在同一个 JSON 值上计算；CLI 与 MCP 都调用它，因此两个
 表面的数值一致，一致性测试不再忽略这两个字段。
 

@@ -197,6 +197,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 func runDisasm(ctx context.Context, args []string, env Env) int {
 	f := newFlags("disasm", env.Stderr)
 	f.defaultOutputFormat("text")
+	f.defaultInt("limit", -1)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	format := f.Loader()
@@ -930,8 +931,8 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	minLen := f.MinLen()
 	sections := f.Sections()
 	encoding := f.Encoding()
-	match := f.StringsMatch()
-	matchAlias := f.StringsMatchAlias()
+	matchRegex := f.StringsMatch()
+	matchLiteral := f.StringsMatchAlias()
 	addressRange := f.AddressRange()
 	exact := f.StringsExact()
 	count := f.Count()
@@ -962,17 +963,15 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
 		limitValue = -1
 	}
-	pattern := strings.TrimSpace(*match)
-	if pattern == "" {
-		pattern = strings.TrimSpace(*matchAlias)
-	}
+	pattern := strings.TrimSpace(*matchRegex)
+	literal := strings.TrimSpace(*matchLiteral)
 	start, end, err := parseAddressRange(*addressRange)
 	if err != nil {
 		return usageFail("strings", env, *jsonOut, err)
 	}
 	report := service.Strings(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, StringsMinLen: *minLen, StringsSections: *sections,
-		StringsEncoding: *encoding, StringsExpr: pattern, StringsStart: start, StringsEnd: end, StringsExact: *exact,
+		StringsEncoding: *encoding, StringsExpr: pattern, StringsMatch: literal, StringsStart: start, StringsEnd: end, StringsExact: *exact,
 		StringsCount: *count, StringsUsedBy: *usedBy, StringsWithRefs: *withRefs || *withXrefs,
 		DebugFile: *debugFile,
 		ListLimit: limitValue, ListOffset: *offset, Deterministic: *deterministic,
@@ -1324,12 +1323,9 @@ func finish(report *schema.Report, detail, savePath string) *schema.Report {
 	return service.ApplyDetail(report, detail)
 }
 
-func validOutputFormat(command, format string) bool {
-	if command == "disasm" {
-		return format == "" || format == "json" || format == "text" || format == "tsv"
-	}
+func validOutputFormat(_ string, format string) bool {
 	switch format {
-	case "", "json", "table", "text":
+	case "", "json", "table", "tsv", "text":
 		return true
 	default:
 		return false
@@ -1406,11 +1402,7 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		fields = options.Fields
 	}
 	if f != nil && report != nil && report.OK && !validOutputFormat(report.Command, format) {
-		allowed := "json, table, tsv or text"
-		if report.Command == "disasm" {
-			allowed = "json, text or tsv"
-		}
-		fmt.Fprintf(env.Stderr, "reify: usage_error: unsupported --format %q for %s (want %s)\n", format, report.Command, allowed)
+		fmt.Fprintf(env.Stderr, "reify: usage_error: unsupported --format %q for %s (want json, table, tsv or text)\n", format, report.Command)
 		return ExitUsage
 	}
 	value, err := transformReport(report, options)

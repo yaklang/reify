@@ -208,7 +208,7 @@ A heuristic boundary is extended to the next trusted start unless
 	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N | --range A-B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]
                    [--strict-boundary] [--detail full|body|summary]
-                   [--format text|json|tsv] [--fields F] [--json]
+                   [--format text|json|tsv|table] [--fields F] [--json]
 
 Render assembly. The default output is text; JSON adds instructions[] with
 address, file_offset, bytes, text, target and target_kind. --range accepts
@@ -270,42 +270,45 @@ string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64,
 ptr, cstr_ptr. Address errors are reported as E_ADDR_UNMAPPED,
 E_ADDR_OUT_OF_RANGE or E_TRUNCATED.
 `,
-	"relocs": `usage: reify relocs <file> [--limit N] [--offset N] [--format json|table|text]
+	"relocs": `usage: reify relocs <file> [--limit N] [--offset N] [--format json|table|tsv|text]
                     [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
 List loader relocations: address, type, symbol, value and section.
 Default --limit is 200; use --limit -1 for all. The answer sets stats.returned,
 stats.limit and truncated when the page is cut.
 `,
-	"dynamic": `usage: reify dynamic <file> [--reachability] [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+	"dynamic": `usage: reify dynamic <file> [--reachability] [--format json|table|tsv|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
 List dynamic dependencies (DT_NEEDED) and dynamic symbols. --reachability joins
 every import with decoded call sites in reachability[]; --limit and --offset
 page both lists.
 `,
 	"strings": `usage: reify strings <file> [--min-len N] [--section NAME ...] [--encoding ascii|utf8|utf16le|utf16be]
-                       [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+                       [--match TEXT] [--match-regex EXPR] [--exact S] [--count] [--used-by TEXT]
+                       [--with-refs] [--address-range A-B]
+                       [--format json|table|tsv|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
 Extract printable runs with address, file offset, section, length and encoding.
 `,
-	"imports": `usage: reify imports <file> [--with-plt] [--limit N] [--offset N] [--format json|table|text]
+	"imports": `usage: reify imports <file> [--with-plt] [--limit N] [--offset N] [--format json|table|tsv|text]
                     [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
-List dynamic imports, deduplicated by name. --with-plt joins each import to a
-recovered PLT stub and sorts PLT hits first. Default --limit is 200.
+List dynamic imports, deduplicated by name. Each record carries the PLT stub
+and GOT slot when the loader resolves them; --with-plt also scans recovered PLT
+boundaries and sorts PLT hits first. Default --limit is 200.
 `,
-	"debuglink": `usage: reify debuglink <file> [--verify] [--format json|table|text]
+	"debuglink": `usage: reify debuglink <file> [--verify] [--format json|table|tsv|text]
                        [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
 Report the .gnu_debuglink name and CRC. --verify locates the referenced file
 and compares its CRC32.
 `,
 	"dump": `usage: reify dump <file> [--section NAME | --addr A --size N] [--max-bytes N]
-                    [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+                    [--format json|table|tsv|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
 Render a section or address range as 16-byte hex rows with ASCII.
 `,
-	"addr2line": `usage: reify addr2line <file> --addr 0xADDR [--format json|table|text] [--jq EXPR] [--json]
+	"addr2line": `usage: reify addr2line <file> --addr 0xADDR [--format json|table|tsv|text] [--jq EXPR] [--json]
 
 Map an address through DWARF line tables. Without debug info the answer carries
 E_NO_DEBUG_INFO instead of a fabricated file and line.
@@ -352,8 +355,7 @@ Common flags:
   --limit N           cap a list; default 200, 0 keeps 200, -1 means all
                       (detect/symbols default to all; other commands may change it)
   --offset N          skip the first N list records
-  --format FORMAT     json, table, tsv or text (disasm/source default text;
-                      tsv is for disasm)
+  --format FORMAT     json, table, tsv or text (disasm/source default text)
   --fields A,B        keep only these fields in list records
   --filter K=V        keep matching list records; repeatable
   --sort FIELD[:asc|desc]
@@ -585,7 +587,7 @@ func (f *flags) XrefWithValues() *bool {
 	return f.set.Bool("with-values", false, "decode the target string or constant for every xref hit")
 }
 func (f *flags) WithPLT() *bool {
-	return f.set.Bool("with-plt", false, "join imports to recovered PLT stubs")
+	return f.set.Bool("with-plt", false, "also scan recovered PLT boundaries and sort PLT hits first")
 }
 func (f *flags) FromStrings() *string {
 	return f.set.String("from-strings", "", "find strings matching this regex, then xref their addresses")
@@ -646,7 +648,7 @@ func (f *flags) StringsMatch() *string {
 	return f.set.String("match-regex", "", "keep strings matching this regular expression")
 }
 func (f *flags) StringsMatchAlias() *string {
-	return f.set.String("match", "", "alias for --match-regex: keep strings matching this regular expression")
+	return f.set.String("match", "", "keep strings containing this text, case-insensitive")
 }
 func (f *flags) AddressRange() *string {
 	return f.set.String("address-range", "", "keep records in START-END or START:END, end exclusive")

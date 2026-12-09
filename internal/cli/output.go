@@ -154,7 +154,60 @@ var jqDefaultShorthand = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-
 // commonly type, {label:field=0}, and rewrites it to the equivalent jq
 // expression {label: (.field // 0)}. Standard jq is unchanged.
 func normalizeJQExpression(expression string) string {
-	return jqDefaultShorthand.ReplaceAllString(expression, `${1}: (.${2} // ${3})`)
+	expression = jqDefaultShorthand.ReplaceAllString(expression, `${1}: (.${2} // ${3})`)
+	return rewriteJQHex(expression)
+}
+
+// rewriteJQHex turns a numeric 0x literal into decimal. jq reads 0x10 as zero
+// followed by a name, so an operator copying an address from reify output gets
+// a parse error. Text inside a string literal stays untouched.
+func rewriteJQHex(expression string) string {
+	var out strings.Builder
+	inString := false
+	for index := 0; index < len(expression); {
+		char := expression[index]
+		if inString {
+			out.WriteByte(char)
+			index++
+			if char == '\\' && index < len(expression) {
+				out.WriteByte(expression[index])
+				index++
+			} else if char == '"' {
+				inString = false
+			}
+			continue
+		}
+		if char == '"' {
+			inString = true
+			out.WriteByte(char)
+			index++
+			continue
+		}
+		if char == '0' && index+2 < len(expression) && (expression[index+1] == 'x' || expression[index+1] == 'X') && isHexDigit(expression[index+2]) && (index == 0 || !isIdentByte(expression[index-1])) {
+			end := index + 2
+			for end < len(expression) && isHexDigit(expression[end]) {
+				end++
+			}
+			if end == len(expression) || !isIdentByte(expression[end]) {
+				if value, err := strconv.ParseUint(expression[index+2:end], 16, 64); err == nil {
+					out.WriteString(strconv.FormatUint(value, 10))
+					index = end
+					continue
+				}
+			}
+		}
+		out.WriteByte(char)
+		index++
+	}
+	return out.String()
+}
+
+func isHexDigit(char byte) bool {
+	return char >= '0' && char <= '9' || char >= 'a' && char <= 'f' || char >= 'A' && char <= 'F'
+}
+
+func isIdentByte(char byte) bool {
+	return char == '_' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9'
 }
 
 func filterObjectArrays(object map[string]any, filters []string) {
@@ -221,13 +274,17 @@ func matchesFilter(record map[string]any, filter string) bool {
 		}
 	case "contains":
 		return containsValue(value, want)
+	case "~":
+		return containsValue(value, want)
+	case "!~":
+		return !containsValue(value, want)
 	default:
 		return equalValue(value, want)
 	}
 }
 
 func splitFilter(filter string) (key, operator, value string) {
-	for _, candidate := range []string{"!=", ">=", "<=", " contains ", "=", ">", "<"} {
+	for _, candidate := range []string{"!~", "!=", ">=", "<=", " contains ", "~", "=", ">", "<"} {
 		if index := strings.Index(filter, candidate); index >= 0 {
 			return strings.TrimSpace(filter[:index]), strings.TrimSpace(candidate), strings.TrimSpace(filter[index+len(candidate):])
 		}
@@ -378,7 +435,7 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 	var array []any
 	if candidate := primaryKey(options.Primary); candidate != "" {
 		if value, ok := lookupField(object, candidate); ok {
-			if list, ok := value.([]any); ok && len(list) > 0 {
+			if list, ok := value.([]any); ok && (len(list) > 0 || options.Primary == "disasm") {
 				key, array = candidate, list
 			}
 		}
@@ -413,6 +470,10 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 			}
 			return less
 		})
+	}
+	if options.Primary == "disasm" {
+		schema.PageInstructions(object, options.Limit, options.Offset)
+		return
 	}
 	limit := options.Limit
 	if limit == 0 {

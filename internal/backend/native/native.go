@@ -781,22 +781,35 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	all := reify.StringsFromArtifact(artifact, reify.StringOptions{
 		MinLen: o.StringsMinLen, Sections: o.StringsSections, Encoding: o.StringsEncoding,
 	})
-	patternText := strings.TrimSpace(o.StringsExpr)
-	if patternText == "" {
-		patternText = strings.TrimSpace(o.StringsMatch)
-	}
-	var pattern *regexp.Regexp
-	if patternText != "" {
+	patterns := make([]*regexp.Regexp, 0, 2)
+	if patternText := strings.TrimSpace(o.StringsExpr); patternText != "" {
 		compiled, compileErr := regexp.Compile(patternText)
 		if compileErr != nil {
 			report.Fail(schema.CodeUsage, compileErr.Error())
 			return report, nil
 		}
-		pattern = compiled
+		patterns = append(patterns, compiled)
+	}
+	if literal := strings.TrimSpace(o.StringsMatch); literal != "" {
+		// --match is a literal substring. QuoteMeta keeps a parenthesis or a
+		// dot in a credential or a path from becoming a pattern operator.
+		compiled, compileErr := regexp.Compile("(?i)" + regexp.QuoteMeta(literal))
+		if compileErr != nil {
+			report.Fail(schema.CodeUsage, compileErr.Error())
+			return report, nil
+		}
+		patterns = append(patterns, compiled)
 	}
 	filtered := make([]reify.StringInfo, 0, len(all))
 	for _, item := range all {
-		if pattern != nil && !pattern.MatchString(item.Value) {
+		matched := true
+		for _, pattern := range patterns {
+			if !pattern.MatchString(item.Value) {
+				matched = false
+				break
+			}
+		}
+		if !matched {
 			continue
 		}
 		if o.StringsExact != "" && item.Value != o.StringsExact {

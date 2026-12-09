@@ -174,12 +174,12 @@ reify --help
 | `symbols` | `--include`, `--debuglink`, `--debug-file`, `source` | local/dynamic symbols and external debuginfo |
 | `functions` | `--view fde`, `--count`, `has_fde` | raw `.eh_frame` FDE list and count |
 | `disasm` | `--all`, `--range`, `--resolve-targets`, `--out`, `function` | bounded or full text with resolved targets |
-| `strings` | `--match-regex`, `--exact`, `--count`, `--used-by`, `--with-refs` | filtered strings with references |
+| `strings` | `--match`, `--match-regex`, `--exact`, `--count`, `--used-by`, `--with-refs` | filtered strings with references |
 | `constants` | `--with-refs`, `--with-xrefs` | direct references per constant |
 | `addr2line` | `--debug-file`, `--inline` | external DWARF lines and inline frames |
 | `verify` | `--debug-file` | independent address checks including line table |
 | `table` | `--field NAME:TYPE@OFFSET`, `--resolve-relocations`, `--at`, `--deref-string` | fixed-stride object tables and pointer-to-string arrays |
-| `imports` | `--with-plt` | dynamic imports, optionally joined to PLT stubs |
+| `imports` | `--with-plt` | dynamic imports with PLT stub and GOT slot addresses |
 | `debuglink` | `--verify` | `.gnu_debuglink` name, CRC and target check |
 | `disasm` | `--func-file`, `--annotate-only`, `--format tsv` | batch functions and annotation-only rows |
 | `dump` | `--clamp` | stop at the section end instead of failing |
@@ -255,8 +255,8 @@ Every command accepts the same flags:
 --json                          # force the complete JSON envelope
 --format json|table|tsv|text    # text is the default for disasm/source/explain
 --fields name,vaddr,size
---filter 'size>=16'             # =, !=, >=, <=, >, <, contains; repeatable
---filter 'value contains realm' # bare term matches top-level string fields
+--filter 'size>=16'             # =, !=, >=, <=, >, <, contains, ~, !~; repeatable
+--filter 'value contains realm' # bare term matches top-level string fields; ~ is a case-insensitive substring
 --sort name[:asc|desc]
 --limit N --offset N            # page the primary list; -1 means all when supported
 --jq '.sections[] | .name'
@@ -274,7 +274,8 @@ Every JSON answer, on the CLI and on MCP, carries `stats.output_bytes` and
 `stats.clipped`; both surfaces measure the same JSON value. `clipped`
 is true when a list was reduced by a limit, `--summary` or a section clamp.
 `--jq` runs on the full envelope. `strings --jq` also accepts the direct
-strings-array scope (`.[] | .value`).
+strings-array scope (`.[] | .value`). Numeric `0x` literals are accepted in a
+jq expression, so an address copied from the answer can be compared directly.
 
 `disasm`, `source` and `explain` default to readable text; the other commands
 default to JSON. `--json` always forces the complete envelope. In text mode the
@@ -282,7 +283,9 @@ address column is preserved and known call targets are symbolized, for example
 `call sub_0x3974c60`. `disasm --json` also carries `instructions[]` with
 `address`, `file_offset`, `bytes`, `text`, `target`, `target_kind` and
 `annotations`; `--annotate calls,imports,strings` fills import and string
-annotations.
+annotations. `disasm` returns every instruction by default. An explicit
+`--limit` pages `instructions[]` and sets `stats.returned`, `stats.total`,
+`truncated:["instructions"]` and a `instructions_paged` diagnostic.
 
 Self-verification is part of the output contract: function records carry
 `source`, `trusted` and `confidence`; xref records carry `confidence` and their
@@ -300,17 +303,21 @@ Do not read the returned page as the total:
 | `xref` | `xrefs[]` | `stats.xrefs_total` | `coverage.complete`, `coverage.truncated`, `unmatched_targets` |
 | `constants` | `constants[]` | `stats.constants_total` | `stats.returned`, `stats.limit` |
 | `relocs` | `relocations[]` | `stats.relocations_total` | `stats.returned`, `stats.limit`, `truncated` |
+| `disasm` | `instructions[]` | `stats.total` | `stats.returned`, `stats.limit`, `truncated:["instructions"]` |
 | `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | current page |
 | `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
 
 `--limit` defaults to 200 for paginated lists; `0` keeps 200 and `-1` means all.
-`detect` and `symbols` default to all. `stats.returned` and `stats.limit` make
-the page size explicit.
+`disasm` and `detect` and `symbols` default to all. `stats.returned` and
+`stats.limit` make the page size explicit.
 
 ```sh
 reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
 reify functions "$FILE" --filter main --jq '.[] | {name, address}'
 reify strings "$FILE" --filter 'value contains password' --limit 20 --json
+reify strings "$FILE" --match credential --json
+reify strings "$FILE" --match-regex '^Authorization:' --json
+reify sections "$FILE" --jq '.[] | select(.vaddr == 0x400000) | .name'
 reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 ```
 

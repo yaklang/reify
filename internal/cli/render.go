@@ -513,9 +513,9 @@ func renderImports(report *schema.Report, w io.Writer) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tLIBRARY\tADDRESS\tPLT")
+	fmt.Fprintln(tw, "NAME\tLIBRARY\tADDRESS\tPLT\tGOT")
 	for _, item := range report.Imports {
-		fmt.Fprintf(tw, "%s\t%s\t0x%x\t0x%x\n", item.Name, item.Library, item.Address, item.PLT)
+		fmt.Fprintf(tw, "%s\t%s\t0x%x\t0x%x\t0x%x\n", item.Name, item.Library, item.Address, item.PLT, item.GOT)
 	}
 	_ = tw.Flush()
 	fmt.Fprintf(w, "Imports: %d\n", len(report.Imports))

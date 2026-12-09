@@ -280,13 +280,16 @@ type Relocation struct {
 	Section    string `json:"section,omitempty"`
 }
 
-// ImportRecord is one dynamically imported symbol and its optional PLT stub.
+// ImportRecord is one dynamically imported symbol and its optional PLT stub
+// and GOT slot. Address is the loader-recorded definition: an ELF import names
+// its GOT slot, and a format without relocations may leave it zero.
 type ImportRecord struct {
 	Name     string `json:"name"`
 	Library  string `json:"library,omitempty"`
 	Address  uint64 `json:"address,omitempty"`
 	PLT      uint64 `json:"plt,omitempty"`
 	PLTName  string `json:"plt_name,omitempty"`
+	GOT      uint64 `json:"got,omitempty"`
 	Resolved bool   `json:"resolved"`
 }
 

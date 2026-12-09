@@ -130,7 +130,7 @@ reify table "$FILE" --addr 0x4ad0a0 --stride 32 --count 2 --field name:ptr@0 --f
 # 代码与布局
 reify disasm "$FILE" --func main --format text
 reify disasm "$FILE" --func main --json --annotate calls,imports,strings
-reify imports "$FILE" --with-plt --json
+reify imports "$FILE" --with-plt --json   # 每行带 plt、plt_name 和 got
 reify debuglink "$FILE" --verify --json
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
 reify disasm "$FILE" --range 0x3040:0x30c0 --resolve-targets --format text
@@ -172,7 +172,7 @@ reify --help
 | `symbols` | `--include`、`--debuglink`、`--debug-file`、`source` | 本地/动态符号与外部调试文件 |
 | `functions` | `--view fde`、`--count`、`has_fde` | 原始 `.eh_frame` FDE 列表与计数 |
 | `disasm` | `--all`、`--range`、`--resolve-targets`、`--out`、`function` | 有界或全量反汇编，目标解析 |
-| `strings` | `--match-regex`、`--exact`、`--count`、`--used-by`、`--with-refs` | 过滤字符串并带引用 |
+| `strings` | `--match`、`--match-regex`、`--exact`、`--count`、`--used-by`、`--with-refs` | 过滤字符串并带引用 |
 | `constants` | `--with-refs`、`--with-xrefs` | 每条常量带直接引用 |
 | `addr2line` | `--debug-file`、`--inline` | 外部 DWARF 行号与内联栈 |
 | `verify` | `--debug-file` | 地址多路径核验，含行号表 |
@@ -241,10 +241,10 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 
 ```sh
 --json                          # 强制完整 JSON 信封
---format json|table|text        # disasm/source/explain 默认 text
+--format json|table|tsv|text    # disasm/source/explain 默认 text
 --fields name,vaddr,size
---filter 'size>=16'             # =、!=、>=、<=、>、<、contains，可重复
---filter 'value contains realm' # 裸词匹配顶层字符串字段
+--filter 'size>=16'             # =、!=、>=、<=、>、<、contains、~、!~，可重复
+--filter 'value contains realm' # 裸词匹配顶层字符串字段；~ 是不区分大小写的子串
 --sort name[:asc|desc]
 --limit N --offset N            # 对主列表分页；支持时 -1 表示全部
 --jq '.sections[] | .name'
@@ -264,6 +264,9 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 符号，例如 `call sub_0x3974c60`。`disasm --json` 还输出 `instructions[]`：
 `address`、`file_offset`、`bytes`、`text`、`target`、`target_kind` 和
 `annotations`；`--annotate calls,imports,strings` 填充 import 与字符串注解。
+`disasm` 默认返回全部指令；显式 `--limit` 只分页 `instructions[]`，并写入
+`stats.returned`、`stats.total`、`truncated:["instructions"]` 和
+`instructions_paged` 诊断。
 
 输出要能自证：函数记录带 `source`、`trusted`、`confidence`；xref 记录带
 `confidence`，扫描带 `coverage`；constants/strings/extract 带 `source`、
@@ -280,16 +283,20 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 | `xref` | `xrefs[]` | `stats.xrefs_total` | `coverage.complete`、`coverage.truncated`、`unmatched_targets` |
 | `constants` | `constants[]` | `stats.constants_total` | `stats.returned`、`stats.limit` |
 | `relocs` | `relocations[]` | `stats.relocations_total` | `stats.returned`、`stats.limit`、`truncated` |
+| `disasm` | `instructions[]` | `stats.total` | `stats.returned`、`stats.limit`、`truncated:["instructions"]` |
 | `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | 当前页 |
 | `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
 
-`--limit` 对分页列表默认 200；`0` 保持 200，`-1` 表示全部。`detect` 和
-`symbols` 默认全部。`stats.returned` 与 `stats.limit` 显式给出当前页大小。
+`--limit` 对分页列表默认 200；`0` 保持 200，`-1` 表示全部。`disasm`、`detect`
+和 `symbols` 默认全部。`stats.returned` 与 `stats.limit` 显式给出当前页大小。
 
 ```sh
 reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
 reify functions "$FILE" --filter main --jq '.[] | {name, address}'
 reify strings "$FILE" --filter 'value contains password' --limit 20 --json
+reify strings "$FILE" --match credential --json
+reify strings "$FILE" --match-regex '^Authorization:' --json
+reify sections "$FILE" --jq '.[] | select(.vaddr == 0x400000) | .name'
 reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 ```
 

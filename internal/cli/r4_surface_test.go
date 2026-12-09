@@ -156,9 +156,17 @@ func TestR4DisasmRangeAnnotateTSVAndFormat(t *testing.T) {
 	if code != 0 || !strings.HasPrefix(string(raw), "address\ttext\n") {
 		t.Fatalf("tsv rc=%d raw=%q stderr=%s", code, raw, stderr)
 	}
-	code, _, stderr = runCLIRaw(t, "disasm", "/bin/ls", "--range", "0x"+hexUint(start)+"-0x"+hexUint(start+0x20), "--format", "table")
+	code, raw, stderr = runCLIRaw(t, "disasm", "/bin/ls", "--range", "0x"+hexUint(start)+"-0x"+hexUint(start+0x20), "--format", "table", "--fields", "address,text")
+	if code != 0 || !bytes.HasPrefix(raw, []byte("ADDRESS")) {
+		t.Fatalf("disasm table rc=%d raw=%q stderr=%s", code, raw, stderr)
+	}
+	code, raw, stderr = runCLIRaw(t, "sections", "/bin/ls", "--format", "tsv", "--fields", "name,vaddr")
+	if code != 0 || !bytes.HasPrefix(raw, []byte("name\tvaddr\n")) {
+		t.Fatalf("sections tsv rc=%d raw=%q stderr=%s", code, raw, stderr)
+	}
+	code, _, stderr = runCLIRaw(t, "sections", "/bin/ls", "--format", "yaml")
 	if code != ExitUsage || !strings.Contains(stderr, "unsupported --format") {
-		t.Fatalf("disasm table rc=%d stderr=%s", code, stderr)
+		t.Fatalf("sections yaml rc=%d stderr=%s", code, stderr)
 	}
 }
 
@@ -323,19 +331,13 @@ func TestR4ImportsDynamicTruncationAndDebuglink(t *testing.T) {
 	}
 }
 
-func TestR4CallsEmptyArray(t *testing.T) {
+func TestR4CallsNonFunctionAddress(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses /bin/ls")
 	}
-	report, raw, _ := runRawMap(t, "calls", "/bin/ls", "--json", "--addr", "0x28260")
-	if value, ok := report["calls"]; !ok || value == nil {
-		t.Fatalf("calls missing: %s", raw)
-	}
-	if len(report["calls"].([]any)) != 0 {
-		t.Fatalf("calls=%v", report["calls"])
-	}
-	if !bytes.Contains(raw, []byte(`"calls": []`)) {
-		t.Fatalf("calls is not an empty array: %s", raw)
+	code, _, stderr := runCLIRaw(t, "calls", "/bin/ls", "--json", "--addr", "0x28260")
+	if code != ExitUsage || !strings.Contains(stderr, "not inside a recovered function") {
+		t.Fatalf("bss address rc=%d stderr=%s", code, stderr)
 	}
 }
 
