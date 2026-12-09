@@ -27,9 +27,9 @@ right one, bounds the request, and makes the result reproducible.
 > are shown below as **contract examples**; they are not executable in this
 > checkout yet.
 
-> **CI note:** repository checks run now. The Go test job is skipped until
-> `YAKLANG_REF` and `JAVAJIVE_REF` point at fetchable backend commits; a green
-> badge does not mean the backend build was tested.
+> **CI note:** repository checks and the Go test job run now. `go.mod` pins
+> public yaklang and javajive versions; no backend repository variables are
+> required.
 
 ## Why another layer
 
@@ -73,10 +73,13 @@ go build -o bin/reify ./cmd/reify
 ./bin/reify version
 ```
 
-`go install github.com/yaklang/reify/cmd/reify@latest` is **not available yet**.
-`go.mod` currently uses absolute `replace` paths for local yaklang and javajive
-checkouts. A backend tag (or a CI checkout with `go mod edit -replace`) is
-required before the module can be installed from a remote.
+`go install github.com/yaklang/reify/cmd/reify@latest` works after this commit
+is on the default branch. It still requires cgo and PCRE2.
+
+`go.mod` pins `github.com/yaklang/yaklang` to commit
+`59afbba890e6` (the latest tag lacks `core/structrecover`) and
+`github.com/yaklang/javajive` to `v1.3.1`. The only `replace` left is the
+FTS5-enabled sqlite3 fork; there are no absolute paths.
 
 ## Commands
 

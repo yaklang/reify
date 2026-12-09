@@ -20,9 +20,9 @@
    `SKILL.md` 目标 120–160 行，硬上限 160 行；一个文件，不建大 references。
 6. **品牌先做“文字标 + 几何 mark”。**
    深墨底、白色 R、青色证据点；README 中英双语镜像，目标是 200–240 行，不再写成手册。
-7. **迁移到 `yaklang/reify` 的阻塞不是改链接，而是后端依赖。**
-   当前 `go.mod` 用绝对路径 `replace`，`go install` 与 GitHub 托管发布都不可用。
-   必须先决定 yaklang 后端如何提供可拉取版本。
+7. **迁移到 `yaklang/reify` 的后端依赖已解除。**
+   `go.mod` 现在固定 yaklang 提交 `59afbba890e6` 与 javajive `v1.3.1`；
+   没有绝对路径 `replace`，`go install` 可以解析公开 commit。
 8. **分层与后台是一等语义。** 首屏只读元数据；读单函数才解析；整程序任务先返回
    `job` handle。CLI 与 MCP 共用同一 handle、状态和缓存键（见第 4 节）。
 
@@ -62,7 +62,7 @@
 | 输出预算 | `detail=summary/full`、`--save` | 没有统一字节上限/行上限 | 增加默认上限与 `--max-bytes` |
 | Skill | 156 行，重复 CLI 手册 | 不专注 MCP；无证据纪律 | 重写为 120–160 行 |
 | 品牌 | 无 logo，README 偏长 | 无 hero、无社会预览 | 设计 logo 与 README 结构 |
-| 分发 | 旧 `wlingze` 地址；本地 replace | 不能 `go install`；不能 GitHub 托管发布 | 迁移步骤 + 依赖决策 |
+| 分发 | 旧 `wlingze` 地址；本地 replace | 不能 `go install`；不能 GitHub 托管发布 | 已迁移到 `yaklang/reify`；固定公开版本 |
 | 已知缺口 | 无 PDB/xref/diff；大二进制 timeout | 不能假装支持 | 在 capabilities/结果中显式列出 |
 
 ### 1.3 关键约束
@@ -739,8 +739,8 @@ job_id = job:<ULID>（只属于执行层，不进 Target/Unit/Evidence 命名空
 `feat/reify/lazy-binary-store`。以 2026-12-09 的 checkout 为准：
 
 - 分支 HEAD：`67911ee6fa`。
-- 当前 reify 的 `go.mod` 指向 `feature-reify-struct-recover`；该 checkout
-  还没有 `common/yak/reify/project`。
+- 当前 reify 的 `go.mod` 固定到 `feature/reify/struct-recover` 的提交
+  `59afbba890e6`；该 commit 还没有 `common/yak/reify/project`。
 - 分支比当前 checkout 多 66 个提交；包含内存分析 rebase，不能只 cherry-pick
   `project/` 目录。
 - 分支文档：`docs/reify-binary-project-store.md`。
@@ -803,8 +803,8 @@ job_id = job:<ULID>（只属于执行层，不进 Target/Unit/Evidence 命名空
 1. 入口先按本节的 `View/ExecMode/job/cache` 契约实现适配层；
    `feat/reify/lazy-binary-project-store` 可并行调整，不阻塞入口。
 2. 分支稳定后合入 yaklang 主线；发布前 pin 合并后的 commit/tag。
-3. 开发期把 reify 的 `replace` 指向该分支的独立 worktree；不要让
-   `feature-reify-struct-recover` 和 lazy 分支共用一个 checkout。
+3. 开发期如需该分支，用一次性 `go mod edit -replace` 指向独立 worktree；
+   不要把本地 replace 写回 `go.mod`。
 4. 在 `internal/backend/native` 增加 `project` 适配器；只 import
    `github.com/yaklang/yaklang/common/yak/reify/project`，不复制代码。
 5. 在 `internal/service` 增加 `ExecMode`（foreground/background）和
@@ -812,7 +812,7 @@ job_id = job:<ULID>（只属于执行层，不进 Target/Unit/Evidence 命名空
 6. 新增 `internal/jobstore`：job.json、flock、worker 子命令、wait/result/cancel。
 7. schema 只加 optional `job/cache/layers`；不升 `schema_version`。
 8. 测试：缓存命中、版本失效、超时、worker 崩溃、job 过期、CLI/MCP 同结果。
-9. 发布前仍要解决 `go install` 的绝对路径 replace；分支合并不自动解决这一点。
+9. `go install` 已可解析当前公开 commit；分支合并后重跑构建与测试。
 
 ## 5. 统一工具面
 
@@ -1597,14 +1597,10 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
    已设置描述、主页、topics。
 2. **改 module/imports/ldflags**：已从 `github.com/wlingze/reify` 改为
    `github.com/yaklang/reify`；`release.yml` 的 `-X` 路径同步。
-3. **解决后端依赖**（阻塞项）：
-   当前 `go.mod` 有绝对路径 `replace`，`go install` 和 GitHub 托管构建不可用。
-   可选：
-   - **A（推荐）** yaklang 发布含 `common/yak/reify` 与 `core/structrecover` 的 tag；
-     reify 用正常 require，无本地 replace。
-   - **B** CI checkout yaklang 固定 commit，构建前 `go mod edit -replace`；
-     产物可用，但 `go install` 仍不可用，README 必须写明。
-   - **C** 临时 fork 并 tag；维护成本高，只在 A 短期不可行时用。
+3. **解决后端依赖**（已完成）：
+   yaklang 固定到公开提交 `59afbba890e6`（最新 tag 还没有
+   `core/structrecover`），javajive 固定到 `v1.3.1`；不再使用绝对路径
+   `replace`。CI 直接使用固定版本，不需要仓库变量。
 4. **CI**：新增 `ci.yml`（Linux amd64、`go test ./...`、JSON 校验、MCP smoke）；
    `release.yml` 保留矩阵；增加 `sha256sums.txt`、SBOM、provenance（可选）。
 5. **更新文档/链接**：README、install.sh、RELEASE、DISTRIBUTION；旧
@@ -1622,9 +1618,9 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 | --- | --- |
 | module 改为 `github.com/yaklang/reify` | 已完成，测试通过 |
 | README 中英双份、logo、契约示例 | 已完成 |
-| `.github/workflows/ci.yml` | 草稿已完成；需要 `YAKLANG_REF`/`JAVAJIVE_REF` |
+| `.github/workflows/ci.yml` | 已完成；直接使用 `go.mod` 固定版本 |
 | `.github/workflows/release.yml` | 草稿已完成；draft release + 校验和 |
-| 后端可拉取 tag | 未开始（阻塞 `go install`） |
+| 后端可拉取版本 | 已完成；yaklang commit `59afbba890e6`，javajive `v1.3.1` |
 | 创建远端 | 已完成；public，`main` 已推送 |
 | tag / release | 未开始；按用户要求暂不打 tag |
 
@@ -1640,7 +1636,7 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 
 | 风险 | 影响 | 缓解 |
 | --- | --- | --- |
-| yaklang 无 tag / 本地 replace | 不能公开 `go install`/CI | 先解决 A；否则明确 B |
+| yaklang 兼容 tag 未出 | 只能固定 commit | 固定 `59afbba890e6`；tag 可用后升级 |
 | cgo/PCRE2 | 交叉编译与“单文件”承诺 | native runner + 静态 Linux；文档写边界 |
 | 40–43 MB 体积 | 下载/冷启动 | `-trimpath -s -w`；不引新依赖 |
 | 后端 pin 不可 fetch | CI test 跳过 / release preflight 失败 | 先发布 yaklang tag 或设置可 fetch 的 ref |
@@ -1662,11 +1658,10 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 
 ## 12. 需要用户拍板的 3 个点
 
-1. **后端依赖/公开发布路径**
-   - A：推动 yaklang 出 tag（推荐；`go install` 可用）。
-   - B：CI checkout + 本地 replace（可发布产物，但 `go install` 不可用）。
-   - C：临时 fork/tag（快，但维护成本）。
-   这决定 `yaklang/reify` 能否真正“下载即用”。
+1. **后端依赖/公开发布路径**（已解决）
+   - 当前固定 yaklang 提交 `59afbba890e6` 与 javajive `v1.3.1`。
+   - 无绝对路径 `replace`；`go install` 可解析公开 commit。
+   - yaklang 兼容 tag 发布后再升级到 tag。
 
 2. **统一命令面**
    - 采用 `index/show/search/evidence/program` canonical，保留 `structs/java/disasm` 兼容；
@@ -1701,9 +1696,9 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 
 本仓库后端：
 
-- yaklang `common/yak/reify`：worktree `feature-reify-struct-recover`，HEAD `7badc08ccf`。
+- yaklang `common/yak/reify`：提交 `59afbba890e6`。
   `common/yak/reify/cmd/reify/cli.go`、`docs/ssa.md`、`test/save_audit_test.go`。
-- javajive：`8bb00142`，`ParseClass`/`Decompile`。
+- javajive：`v1.3.1`（`6503c85f`），`ParseClass`/`Decompile`。
 
 ## 14. 研究限制
 

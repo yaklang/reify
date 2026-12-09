@@ -289,8 +289,12 @@ github.com/yaklang/gorm v1.9.18-0.20261027075104-00c777df9a43 h1:yQsVrUIrSJ43Yyh
 github.com/yaklang/gorm v1.9.18-0.20261027075104-00c777df9a43/go.mod h1:niLO14AGLMYTyzdEP29xp3/Wq+igEpa8nR/dlN0HmMg=
 github.com/yaklang/gorm/dm v0.0.0-20261027074109-c09736ed36a6 h1:DUcGjIVIIQqzQmY5sM2OggN4SzeNOriqhJOvST/YuQI=
 github.com/yaklang/gorm/dm v0.0.0-20261027074109-c09736ed36a6/go.mod h1:P6O+pD1hupHoiA4Dt102vGH5YxCt+vNNnfaJEE204PM=
+github.com/yaklang/javajive v1.3.1 h1:F2Ri/+B3tGL5HlA2dqrBjviyJRxSA/S4LGqCDV5usNg=
+github.com/yaklang/javajive v1.3.1/go.mod h1:W/Hnl/lXixDDqfGJQkXcb9FIYTMWP0SKtKvhQMrBPCU=
 github.com/yaklang/pcap v1.0.7-0.20261013042911-fa4332334a4a h1:slrwu0qOSR7hAbGpt0MDurG/ZkEPxT36MrUbiU8dEVI=
 github.com/yaklang/pcap v1.0.7-0.20261013042911-fa4332334a4a/go.mod h1:JDglFyNaXnntS5KmdIVlhnZBAYFc0oEGPrmJlOI3MDg=
+github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6 h1:Mp+l9EDurUQzEbf6scJUru+bFaL+ClAtHrS5kwku3lk=
+github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6/go.mod h1:G/D59tH2rqIXwNB8YmEFm5tS+3aaj20UXuENqSxdySc=
 github.com/ysmood/fetchup v0.2.3 h1:ulX+SonA0Vma5zUFXtv52Kzip/xe7aj4vqT5AJwQ+ZQ=
 github.com/ysmood/fetchup v0.2.3/go.mod h1:xhibcRKziSvol0H1/pj33dnKrYyI2ebIvz5cOOkYGns=
 github.com/ysmood/goob v0.4.0 h1:HsxXhyLBeGzWXnqVKtmT9qM7EuVs/XOgkX7T6r1o1AQ=

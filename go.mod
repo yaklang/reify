@@ -2,19 +2,15 @@ module github.com/yaklang/reify
 
 go 1.25.0
 
-// Local checkouts. The yaklang tree is pinned to the worktree that contains
-// core/structrecover and the lift integration; see docs/PLAN.md.
-replace github.com/yaklang/yaklang => /home/wlz/Developer/yaklang-workspace/feature-reify-struct-recover
-
-replace github.com/yaklang/javajive => /home/wlz/Developer/work/javajive
-
 // yaklang uses the FTS5-enabled fork. A replace in a dependency is ignored, so
 // the main module must repeat it.
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 
+// yaklang's latest release tag does not include core/structrecover yet.
+// Pin the latest feature/reify/struct-recover commit until it does.
 require (
-	github.com/yaklang/javajive v1.0.0
-	github.com/yaklang/yaklang v0.0.0-00010101000000-000000000000
+	github.com/yaklang/javajive v1.3.1
+	github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6
 )
 
 require (

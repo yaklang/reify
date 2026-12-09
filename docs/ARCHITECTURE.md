@@ -256,22 +256,26 @@ printf '%s\n' \
   | reify mcp
 ```
 
-## 依赖与 replace
+## 依赖与版本
 
-`go.mod` 使用本地 checkout：
+`go.mod` 使用可拉取的版本：
 
 ```go
-replace github.com/yaklang/yaklang => /home/wlz/Developer/yaklang-workspace/feature-reify-struct-recover
-replace github.com/yaklang/javajive => /home/wlz/Developer/work/javajive
+require (
+    github.com/yaklang/javajive v1.3.1
+    github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6
+)
+
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 ```
 
-第三个 replace 必须重复：依赖模块里的 `replace` 会被忽略。
+yaklang 最新 tag 还没有 `core/structrecover`，因此固定到
+`feature/reify/struct-recover` 的提交 `59afbba890e6`；javajive 使用最新
+tag `v1.3.1`。除 sqlite3 外没有本地 `replace`，没有绝对路径。
 
 风险：
 
-- 本地绝对路径不可移植。CI 或新机器必须改成本地 checkout 或发布 tag。
-- yaklang 未打 tag，worktree HEAD 移动会改变行为。
+- yaklang 固定的是 commit，不是 tag；升级前要重跑端到端。
 - 只引 reify 相关包，但 Go 会编译整条 import 图。`common/yak/ssa` 带进 74 个
   yaklang 包、275 个第三方包；二进制约 40–43 MB（实测）。
 - `common/utils/memedit` 依赖 `go-pcre2-lite`，**需要 cgo**。见

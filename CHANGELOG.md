@@ -5,6 +5,10 @@
 ### Changed
 
 - Module path is `github.com/yaklang/reify`; imports and release ldflags follow.
+- Removed the absolute local `replace` directives. Pinned `github.com/yaklang/yaklang`
+  to commit `59afbba890e6` (latest tag lacks `core/structrecover`) and
+  `github.com/yaklang/javajive` to `v1.3.1`. CI now runs the Go test job without
+  backend repository variables.
 - README is bilingual and uses the new SVG logo in `assets/logo.svg`.
 - Added the lazy loading, background job and cache design in
   `docs/AI-RE-DESIGN.md`.

@@ -1,8 +1,8 @@
 name: release
 
 # Draft release workflow. It creates a *draft* GitHub release; publishing is a
-# manual step. The backend pins are repository variables, not secrets.
-# Set YAKLANG_REF and JAVAJIVE_REF before tagging v0.2.0.
+# manual step. The module pins public yaklang and javajive versions; no local
+# checkout or repository variables are required.
 
 on:
   push:
@@ -15,12 +15,6 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
-
-env:
-  YAKLANG_REPO: https://github.com/yaklang/yaklang
-  YAKLANG_REF: ${{ vars.YAKLANG_REF }}
-  JAVAJIVE_REPO: https://github.com/yaklang/javajive
-  JAVAJIVE_REF: ${{ vars.JAVAJIVE_REF }}
 
 jobs:
   build:
@@ -71,32 +65,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Require backend pins
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${YAKLANG_REF}" ] || [ -z "${JAVAJIVE_REF}" ]; then
-            echo "::error::Set repository variables YAKLANG_REF and JAVAJIVE_REF."
-            exit 1
-          fi
-
-      - name: Fetch backend checkouts
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p .deps
-          fetch() {
-            local repo=$1 dir=$2 ref=$3
-            git init -q "$dir"
-            git -C "$dir" remote add origin "$repo"
-            git -C "$dir" fetch --depth=1 origin "$ref"
-            git -C "$dir" checkout -q --detach FETCH_HEAD
-          }
-          fetch "${YAKLANG_REPO}" .deps/yaklang "${YAKLANG_REF}"
-          fetch "${JAVAJIVE_REPO}" .deps/javajive "${JAVAJIVE_REF}"
-          go mod edit -replace "github.com/yaklang/yaklang=${PWD}/.deps/yaklang"
-          go mod edit -replace "github.com/yaklang/javajive=${PWD}/.deps/javajive"
 
       - name: Install Linux arm64 cross compiler
         if: matrix.apt != ''

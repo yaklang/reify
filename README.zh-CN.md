@@ -25,8 +25,8 @@ reify 只负责选择后端、限制请求范围、保证结果可复现。
 > `evidence`、`program`、`job` 是冻结的 v0.2 契约，下面标为**契约示例**；
 > 当前 checkout 还不能执行这些命令。
 
-> **CI 说明：** 仓库检查现在会运行。`YAKLANG_REF` 与 `JAVAJIVE_REF` 指向
-> 可 fetch 的后端提交前，Go 测试 job 会跳过；绿色徽章不代表后端构建已测试。
+> **CI 说明：** 仓库检查与 Go 测试都会运行。`go.mod` 固定公开的
+> yaklang 与 javajive 版本，不需要后端仓库变量。
 
 ## 为什么需要入口层
 
@@ -69,9 +69,13 @@ go build -o bin/reify ./cmd/reify
 ./bin/reify version
 ```
 
-`go install github.com/yaklang/reify/cmd/reify@latest` **目前不可用**。
-`go.mod` 仍用绝对路径 `replace` 指向本地 yaklang 与 javajive；需要后端 tag，
-或在 CI 中 checkout 后执行 `go mod edit -replace`，才能远程安装。
+该提交进入默认分支后，`go install github.com/yaklang/reify/cmd/reify@latest`
+可用。仍需要 cgo 与 PCRE2。
+
+`go.mod` 把 `github.com/yaklang/yaklang` 固定到提交
+`59afbba890e6`（最新 tag 还没有 `core/structrecover`），把
+`github.com/yaklang/javajive` 固定到 `v1.3.1`。只剩 FTS5 版 sqlite3 的
+`replace`，没有绝对路径。
 
 ## 命令
 

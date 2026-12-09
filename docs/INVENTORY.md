@@ -2,13 +2,12 @@
 
 盘点对象（只读）：
 
-- yaklang: `/home/wlz/Developer/yaklang-workspace/feature-reify-struct-recover`
-  HEAD `7badc08ccf`（2026-12-07），`common/yak/reify` 约 3.0 MiB、264 个 Go 文件。
-- javajive: `/home/wlz/Developer/work/javajive` HEAD `8bb00142`（2026-09-20），
-  版本 `0.4.0`。
+- yaklang: `github.com/yaklang/yaklang`，提交 `59afbba890e6`（2026-12-09），
+  `common/yak/reify` 约 3.0 MiB、264 个 Go 文件。
+- javajive: `github.com/yaklang/javajive`，最新 tag `v1.3.1`（`6503c85f`，2026-12-08）。
 
-选择该 yaklang worktree 的原因：`core/structrecover` 和“结构恢复并入 lift”只在这里，
-主 worktree `test-codescan-scan-hotspot-baseline` 还没有这些提交。
+选择该 yaklang 提交的原因：`core/structrecover` 和“结构恢复并入 lift”只在这里，
+最新 tag 还没有这些提交。
 
 本仓库只接入口：下表的 loader、SSA、结构恢复、反编译都由 yaklang reify 或
 javajive 实现；`reify` 不复制算法。
@@ -93,7 +92,7 @@ SSA（`core/ssa2source/pass/apply.go`）：
 | 归档反编译 | `javajive.DecompileArchive`、`classparser/jarwar.AutoDecompile` | `decompile` | jar/war/zip |
 | 归档枚举 | `classparser.NewJarFSFromLocal` | 内部 | 本仓库直接用 `archive/zip` 枚举，避免复制 |
 | 序列化 | `javajive.ParseSerialized` 等 | `serial` | 本仓库未接 |
-| 版本 | `javajive.Version` = `0.4.0` | `version` | - |
+| 版本 | `javajive.Version` = `1.3.1` | `version` | - |
 
 javajive 只依赖标准库和 8 个轻量第三方包，独立程度高。
 

@@ -1,8 +1,7 @@
 name: ci
 
-# CI. Repository checks always run. The Go test job runs only after the
-# repository variables YAKLANG_REF and JAVAJIVE_REF point at fetchable
-# backend commits; until then it is skipped, not silently reported as passed.
+# CI. The module pins public yaklang and javajive versions; no local checkouts
+# or repository variables are required.
 
 on:
   push:
@@ -18,10 +17,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  YAKLANG_REPO: https://github.com/yaklang/yaklang
-  YAKLANG_REF: ${{ vars.YAKLANG_REF }}
-  JAVAJIVE_REPO: https://github.com/yaklang/javajive
-  JAVAJIVE_REF: ${{ vars.JAVAJIVE_REF }}
   CGO_ENABLED: "1"
 
 jobs:
@@ -50,9 +45,6 @@ jobs:
 
   test:
     name: test linux/amd64
-    # The backend pins are repository variables. Until they are set, the
-    # full test job is skipped instead of failing every push.
-    if: ${{ vars.YAKLANG_REF != '' && vars.JAVAJIVE_REF != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -62,33 +54,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Require backend pins
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${YAKLANG_REF}" ] || [ -z "${JAVAJIVE_REF}" ]; then
-            echo "::error::Set repository variables YAKLANG_REF and JAVAJIVE_REF."
-            echo "reify pins local yaklang and javajive checkouts; CI must fetch both."
-            exit 1
-          fi
-
-      - name: Fetch backend checkouts
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p .deps
-          fetch() {
-            local repo=$1 dir=$2 ref=$3
-            git init -q "$dir"
-            git -C "$dir" remote add origin "$repo"
-            git -C "$dir" fetch --depth=1 origin "$ref"
-            git -C "$dir" checkout -q --detach FETCH_HEAD
-          }
-          fetch "${YAKLANG_REPO}" .deps/yaklang "${YAKLANG_REF}"
-          fetch "${JAVAJIVE_REPO}" .deps/javajive "${JAVAJIVE_REF}"
-          go mod edit -replace "github.com/yaklang/yaklang=${PWD}/.deps/yaklang"
-          go mod edit -replace "github.com/yaklang/javajive=${PWD}/.deps/javajive"
 
       - name: Test
         run: go test -count=1 ./...
@@ -114,14 +79,3 @@ jobs:
 
       - name: Validate data index
         run: python3 -m json.tool data/index.json >/dev/null
-
-  backend-pending:
-    name: backend pin pending
-    if: ${{ vars.YAKLANG_REF == '' || vars.JAVAJIVE_REF == '' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report pending backend pins
-        run: |
-          echo "::notice::CI test is waiting for YAKLANG_REF and JAVAJIVE_REF."
-          echo "Set both repository variables to fetchable backend commits."
-          echo "The repository checks job still runs."

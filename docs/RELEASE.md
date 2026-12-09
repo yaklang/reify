@@ -31,16 +31,13 @@ Security。每条写行为变化和迁移影响，不写“优化了体验”。
 ## CI 与 release 草稿
 
 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 是草稿。两个
-workflow 都要求仓库变量：
+workflow 直接使用 `go.mod` 固定的公开版本：
 
-| 变量 | 含义 |
-| --- | --- |
-| `YAKLANG_REF` | 可 fetch 的 yaklang commit/tag；必须含 `common/yak/reify` 与 structrecover |
-| `JAVAJIVE_REF` | 可 fetch 的 javajive commit/tag |
+- yaklang：提交 `59afbba890e6`（最新 tag 还没有 `core/structrecover`）。
+- javajive：tag `v1.3.1`。
 
-workflow 会把这些 ref fetch 到 `.deps/yaklang` 与 `.deps/javajive`，再执行
-`go mod edit -replace`。因此 CI 不依赖本机绝对路径；`go install` 仍然需要
-后端正式 tag。
+CI 不依赖本机绝对路径，也不需要 `YAKLANG_REF`/`JAVAJIVE_REF`。需要测试
+未发布分支时，临时用 `go mod edit -replace`，不要提交回 `go.mod`。
 
 release workflow 创建的是 **draft release**。人工检查资产与 checksums 后再
 publish；不要直接依赖 tag 自动发布。
@@ -93,8 +90,7 @@ git push origin main --tags    # 由有权限的人执行
 ```
 
 远端已创建：`https://github.com/yaklang/reify`，默认分支 `main`。workflow 文件和
-install 脚本已推送；当前 `JAVAJIVE_REF` 已设置，`YAKLANG_REF` 仍待后端可 fetch
-后才能设置。未打 tag。
+install 脚本已推送；依赖由 `go.mod` 固定，不需要仓库变量。未打 tag。
 
 ## 产物验证
 

@@ -53,21 +53,20 @@ module github.com/yaklang/reify
 go 1.25.0
 
 require (
-    github.com/yaklang/javajive v1.0.0
-    github.com/yaklang/yaklang v0.0.0-00010101000000-000000000000
+    github.com/yaklang/javajive v1.3.1
+    github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6
 )
 
-replace github.com/yaklang/yaklang => /home/wlz/Developer/yaklang-workspace/feature-reify-struct-recover
-replace github.com/yaklang/javajive => /home/wlz/Developer/work/javajive
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 ```
 
 版本风险：
 
-- yaklang 没有可用于 reify 的 tag；固定 worktree 是唯一可复现的办法。该 worktree
-  必须包含 `core/structrecover`（主 worktree 还没有）。
-- `replace` 是绝对路径，换机器必须改；CI 要 checkout 两个仓库后生成。
+- yaklang 最新 tag `v1.4.9-beta10` 还没有 `core/structrecover`；当前固定到
+  `feature/reify/struct-recover` 的提交 `59afbba890e6`。等 tag 包含该包后改为 tag。
+- javajive 固定到最新 tag `v1.3.1`。
 - 依赖模块的 `replace` 会被忽略，所以 sqlite3 的 fork 必须在本模块重复。
+- 除 sqlite3 外没有本地 `replace`；`go install` 可以直接解析公开 commit。
 - yaklang 只保证 `common/yak/reify` 的公开 API；内部包升级可能改签名。
 - 本仓库只调用这些公开 API；不复制、不迁移后端实现。
 - 升级后必须重跑 `go test ./...` 和 `data/collect` 的两条端到端。
@@ -120,5 +119,5 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 | cgo / PCRE2 | 交叉编译和“纯 Go”承诺 | 发布用 native runner；文档明确边界；静态 Linux 产物 |
 | 单二进制体积 40–43 MB | 下载/冷启动 | `-trimpath -s -w`；评估 `irify_exclude` 裁剪；不引额外依赖 |
 | 结构恢复耗时/内存 | 大样本超时或 OOM | 入口记录 timeout 并写清限制；优化属于后端 |
-| 依赖 74 个 yaklang 包 | 体积与升级成本 | 不抽包；固定 replace；只依赖公开 API |
+| 依赖 74 个 yaklang 包 | 体积与升级成本 | 不抽包；固定 commit/tag；只依赖公开 API |
 | Java 反编译质量 | Kotlin/Scala 语义丢失 | 支持矩阵标“部分”；质量归 javajive |
