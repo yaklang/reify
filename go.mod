@@ -88,3 +88,6 @@ require (
 	gopkg.in/tomb.v1 v1.0.0-20141024135613-dd632973f1e7 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+// Local verification only: the reify engine changes live in this yaklang worktree.
+replace github.com/yaklang/yaklang => /home/wlz/Developer/yaklang-workspace/feat-reify-lazy-binary-store
