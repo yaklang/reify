@@ -149,6 +149,28 @@ reify --help
 Bun/Node SEA 不开子命令。用 `sections` + `constants` + `extract` + `dump`
 处理，详见逆向流程。
 
+### 执行准则
+
+先用 reify 的输出控制，不要把 JSON 存盘后再交给 grep/awk 解析。用
+`--filter`、`--fields`、`--sort`、`--format` 选择行、列和顺序；需要派生结构
+时用 `--jq`。JSON 只作为证据保存（`--save --deterministic`），不要作为中间
+文件再解析。
+
+| 错误做法 | 正确命令 | 为什么更快更准 |
+| --- | --- | --- |
+| `sections --json` 存盘，再用 `jq`/`awk` 过滤可执行节 | `reify sections "$FILE" --exec --fields name,vaddr,offset --format table` | 一个进程、无临时文件，直接用 loader 的 executable 事实。 |
+| 保存 `disasm`、`functions`、`relocs`、`symbols`，再用 awk 拼名字 | `reify disasm "$FILE" --func main --annotate calls,imports,strings --format text` | 边界和重定位槽一次解析，target/bytes 不会错位。 |
+| 循环单地址调用 `extract` | `reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --context 8 --json`（也支持 `--addresses`、`--section`、`--range`） | 镜像只加载一次，`extracts[]` 保持顺序并共享 hash 与节映射。 |
+| 保存 `xref --json`，再用 awk/grep/uniq 计数 | `reify xref "$FILE" --addresses 0x3040,0x3050 --fields from_address,function_name --format table` | 一次扫描覆盖全部目标，`--fields` 去噪，`coverage` 证明结果是否完整。 |
+| `strings --json` 后 grep，再逐个 extract | `reify constants "$FILE" --value 'Authorization' --substring --around 8 --json`；或 `reify strings "$FILE" --filter 'value contains Authorization' --fields address,section,value --format table` | 类型化搜索直接给出地址、节内偏移和上下文，避免 JSON 转义和二进制误报。 |
+
+需要按函数计数时，保持一次扫描：
+
+```sh
+reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
+  --jq '.xrefs | group_by(.function_name) | map({name:.[0].function_name, n:length})'
+```
+
 ### 基本逆向思路
 
 按这个顺序做；问题已经窄时可以直接跳到对应步骤：

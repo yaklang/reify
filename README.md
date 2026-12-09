@@ -153,6 +153,28 @@ reify --help
 Bun/Node SEA has no subcommand. Use `sections` + `constants` + `extract` +
 `dump`; see the workflow below.
 
+### Execution rules
+
+Use reify's output controls before saving JSON for another parser. Select rows,
+columns and order with `--filter`, `--fields`, `--sort` and `--format`; use
+`--jq` for derived shapes. Save JSON only as evidence (`--save
+--deterministic`), not as an intermediate file for `grep`/`awk`.
+
+| Wrong | Correct | Why |
+| --- | --- | --- |
+| Save `sections --json`, then `jq`/`awk` select executables | `reify sections "$FILE" --exec --fields name,vaddr,offset --format table` | One process, no temp file, loader's executable fact used directly. |
+| Save `disasm`, `functions`, `relocs`, `symbols`, then awk-join names | `reify disasm "$FILE" --func main --annotate calls,imports,strings --format text` | Boundaries and relocation slots are resolved once; target/bytes stay consistent. |
+| Loop `reify extract --addr` for each address | `reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --context 8 --json` (also `--addresses`, `--section`, `--range`) | One image load, ordered `extracts[]`, shared hash/section map. |
+| Save `xref --json`, then awk/grep/uniq for counts | `reify xref "$FILE" --addresses 0x3040,0x3050 --fields from_address,function_name --format table` | One scan for all targets; `--fields` trims rows; `coverage` proves the answer. |
+| `strings --json` then grep, then extract each hit | `reify constants "$FILE" --value 'Authorization' --substring --around 8 --json` or `reify strings "$FILE" --filter 'value contains Authorization' --fields address,section,value --format table` | Typed section search returns address/offset/context; no JSON escaping or binary false positives. |
+
+To count references by function, keep one scan:
+
+```sh
+reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
+  --jq '.xrefs | group_by(.function_name) | map({name:.[0].function_name, n:length})'
+```
+
 ### Basic reverse-engineering flow
 
 Use this order; jump directly when the question is already narrow.

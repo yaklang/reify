@@ -197,6 +197,45 @@ Bun/Node SEA has **no subcommand**. Use `sections` to find `.bun`/`.sea`,
 read the module range, and `dump` for raw bytes. The module table is heuristic
 until a second path agrees.
 
+## Execution rules
+
+Use reify's output controls before reaching for a shell parser:
+`--fields`, `--filter`, `--sort`, `--offset`/`--limit`, `--jq`, `--format`.
+Do not save a JSON envelope and then grep/awk it into a second parser.
+
+1. **Filter in reify.** Select rows, columns and order with `--filter`,
+   `--fields`, `--sort` and `--format`. Use `--jq` for a derived shape. Save
+   JSON only as evidence, with `--save` and `--deterministic`.
+2. **Symbolize in reify.** Use `disasm --annotate calls,imports,strings`; do
+   not join `disasm`, `functions`, `relocs` and `symbols` files with awk.
+3. **Batch in reify.** Use `extract --addresses`, `--addrs-file`, `--section`
+   or `--range`; do not loop one process per address.
+4. **Count with xref.** Use `xref --addresses` plus `--fields`/`--jq`; read
+   `coverage` before treating an empty result as no reference.
+5. **Search typed values in reify.** Use `constants`/`strings` with
+   `--filter`, `--fields` and `--around`; do not grep raw JSON.
+
+### Wrong vs correct
+
+| Wrong | Correct | Why correct is faster and more accurate |
+| --- | --- | --- |
+| `reify sections "$FILE" --json > /tmp/s.json`, then `jq`/`awk` select executables | `reify sections "$FILE" --exec --fields name,vaddr,offset --format table` | One process, no temp file, and the loader's executable fact is used directly; no text-parsing drift. |
+| Save `disasm`, `functions`, `relocs`, `symbols`, then awk-join call names | `reify disasm "$FILE" --func main --annotate calls,imports,strings --format text` | The engine resolves boundaries and relocation slots once; `target`, `target_kind` and bytes stay consistent. |
+| `while read a; do reify extract "$FILE" --addr "$a" ...; done` | `reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --context 8 --json` (or `--addresses`, `--section`, `--range`) | The image loads once, `extracts[]` preserves input order, and every row shares one hash and section map. |
+| Save `xref --json`, then awk/grep/uniq to count references | `reify xref "$FILE" --addresses 0x3040,0x3050 --fields from_address,function_name --format table` | One scan covers every target, `--fields` removes noise, and `coverage` proves the zero/one/many answer. |
+| `strings --json` then grep, then extract each hit one by one | `reify constants "$FILE" --value 'Authorization' --substring --around 8 --json`, or `reify strings "$FILE" --filter 'value contains Authorization' --fields address,section,value --format table` | Typed search is over file-backed sections and returns address, section offset and context; grep over JSON can miss escaping and has no section provenance. |
+
+To count references by function, keep one scan and let reify aggregate:
+
+```sh
+reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
+  --jq '.xrefs | group_by(.function_name) | map({name:.[0].function_name, n:length})'
+```
+
+The same rule applies to MCP: pass `addresses`, `section`, `range`, `context`,
+`annotate` and `around` in the request instead of post-processing a large JSON
+result in the client.
+
 ## Output contract
 
 ### Common flags
