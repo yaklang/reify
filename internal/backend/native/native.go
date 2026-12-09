@@ -16,6 +16,7 @@ import (
 	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
 	corexref "github.com/yaklang/yaklang/common/yak/reify/core/xref"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1205,4 +1206,105 @@ func convertStackVar(item *structrecover.StackVar) schema.StackVar {
 		Object:    item.Object,
 		Flavor:    item.Flavor,
 	}
+}
+
+// Explain merges the facts a reverse engineer needs for one address: the
+// containing function, symbols in that function, the containing section,
+// direct xrefs and the function disassembly. It loads the image once.
+func Explain(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	started := time.Now()
+	report := schema.New("explain")
+	report.Backend = schema.BackendYaklangReify
+
+	targetValue := strings.TrimSpace(o.Address)
+	target, err := strconv.ParseUint(targetValue, 0, 64)
+	if err != nil || targetValue == "" {
+		report.Fail(schema.CodeUsage, "explain requires --address 0xADDR")
+		return report, nil
+	}
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer artifact.Close()
+	fillArtifactMeta(report, artifact)
+	report.Xrefs = []schema.Xref{}
+
+	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	var owner *core.FunctionBoundary
+	for index := range boundaries {
+		boundary := &boundaries[index]
+		if target >= boundary.Address && target < boundary.Address+boundary.Size {
+			owner = boundary
+			break
+		}
+	}
+	if owner == nil {
+		report.Fail(schema.CodeAddrUnmapped, fmt.Sprintf("E_ADDR_UNMAPPED: address 0x%x is not in any recovered function", target))
+		return report, nil
+	}
+	name := owner.Name
+	if name == "" {
+		name = fmt.Sprintf("sub_0x%x", owner.Address)
+	}
+	report.Functions = []schema.Function{{
+		ID: functionID(owner.Address, name), Name: name, Address: owner.Address, Size: owner.Size,
+		Source: string(owner.Source), Trusted: owner.Confidence == core.BoundaryTrusted,
+		Mode: owner.Mode, Extended: owner.Extended, ExtensionCapped: owner.ExtensionCapped,
+		OriginalSize: owner.OriginalSize,
+	}}
+	report.Stats.FunctionsTotal = 1
+	report.Stats.Sections = len(artifact.Image.Sections)
+	report.Sections = report.Sections[:0]
+	for _, section := range artifact.SectionInfos() {
+		if target >= section.VirtualAddress && target < section.VirtualAddress+section.MemorySize {
+			report.Sections = append(report.Sections, schema.Section{
+				Name: section.Name, VirtualAddress: section.VirtualAddress, FileOffset: section.FileOffset,
+				FileSize: section.FileSize, MemorySize: section.MemorySize, Flags: section.Flags,
+				Executable: section.Executable, Writable: section.Writable, FileBacked: section.FileBacked,
+			})
+			break
+		}
+	}
+	for _, symbol := range artifact.Image.Symbols {
+		if symbol.Address >= owner.Address && symbol.Address < owner.Address+owner.Size {
+			report.Symbols = append(report.Symbols, schemaSymbol(symbol))
+		}
+	}
+	report.Stats.SymbolsTotal = len(report.Symbols)
+
+	refs, err := corexref.Scan(ctx, artifact, corexref.Options{
+		Targets: []uint64{target}, Discover: true,
+		IncludeRelocations: true, IncludeDataPointers: true, IncludeGOT: true,
+	})
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	for _, ref := range refs.Refs {
+		report.Xrefs = append(report.Xrefs, schema.Xref{
+			From: ref.From, FromAddress: ref.From, To: ref.To,
+			Kind: string(ref.Kind), RefType: string(ref.RefType),
+			Instruction: ref.Instruction, Bytes: ref.Bytes, Size: ref.Size,
+			Section: ref.Section, Function: ref.FuncAddress, FunctionName: ref.FuncName,
+			BoundarySource: string(ref.BoundarySource), Confidence: ref.Confidence,
+		})
+	}
+	report.Stats.XrefsTotal = len(report.Xrefs)
+
+	region, err := artifact.RegionAt(owner.Address, owner.Size)
+	if err == nil {
+		dis, disErr := asm2lowir.Disassemble(ctx, artifact, asm2lowir.WithRegion(region))
+		if disErr == nil {
+			report.Disassembly = dis.Text
+			report.Stats.Instructions = dis.Instructions
+			addCoreDiagnostics(report, dis.Diagnostics)
+		} else {
+			report.AddDiagnostic("warning", "disassembly_failed", disErr.Error())
+		}
+	}
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	return report, nil
 }

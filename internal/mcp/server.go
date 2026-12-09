@@ -400,6 +400,17 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			Timeout: args.timeout(), LineAddress: address, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_explain":
+		var args explainArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Explain(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), Address: args.Address,
+		})
+		if args.Detail != "" {
+			report = service.ApplyDetail(report, args.Detail)
+		}
 	case "reify_xref":
 		var args xrefArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -562,6 +573,15 @@ type extractArgs struct {
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
 }
+
+type explainArgs struct {
+	Path           string  `json:"path"`
+	Address        string  `json:"address"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+}
+
+func (a explainArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 
 type xrefArgs struct {
 	Path           string   `json:"path"`
@@ -907,6 +927,19 @@ func tools() []map[string]any {
 				"detail":           detail,
 				"deterministic":    deterministic,
 			}, []string{"path", "value"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_explain",
+			"title":       "Explain one address",
+			"description": "Merge the containing function, section, symbols, xrefs and assembly for one address. Loads the image once. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"address":         map[string]any{"type": "string", "description": "image address such as 0x3040"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+			}, []string{"path", "address"}),
 			"outputSchema": outputSchema(),
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},

@@ -111,6 +111,8 @@ commandReady:
 		return runSections(ctx, rest, env)
 	case "xref":
 		return runXref(ctx, rest, env)
+	case "explain":
+		return runExplain(ctx, rest, env)
 	case "extract":
 		return runExtract(ctx, rest, env)
 	case "constants":
@@ -181,6 +183,11 @@ symbol table does not carry. --limit -1 prints all.
 
 List image sections with vaddr, file offset, sizes, flags, executable and
 file_backed facts.
+`,
+	"explain": `usage: reify explain <file> --addr 0xADDR [--json]
+
+Merge the containing function, section, symbols, direct xrefs and assembly for
+one address. Loads the image once; useful before a manual join of five commands.
 `,
 	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--addr 0xADDR] [--sources insn,reloc,got,data]
                     [--max-refs N] [--progress=false] [--json]

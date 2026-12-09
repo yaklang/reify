@@ -23,7 +23,7 @@ right one, bounds the request, and makes the result reproducible.
 
 > **Status: v0.2 entry preparation.** Runnable today: `detect`, `structs`,
 > `lift`, `source`, `java`, `disasm`, `functions`, `symbols`, `sections`,
-> `xref`, `extract`, `constants`, `relocs`, `dynamic`, `strings`,
+> `xref`, `explain`, `extract`, `constants`, `relocs`, `dynamic`, `strings`,
 > `dump`, `addr2line`, `mcp`, and `version`. `capabilities`, `index`, `show`,
 > `search`, `evidence`, `program`, and `job` remain the frozen v0.2 contract.
 
@@ -95,6 +95,7 @@ reify disasm /bin/ls --func error_at_line --json
 reify functions /bin/ls --filter main --json
 reify sections /bin/ls --exec --json
 reify xref /bin/ls --address 0x2590 --json
+reify explain /bin/ls --addr 0x3040 --json
 reify extract /bin/ls --addr 0x2590 --kind string_c --json
 reify symbols /bin/ls --max-symbols -1 --json
 reify source /bin/ls --func main --json
@@ -199,8 +200,8 @@ reify mcp
 Current tools: `reify_detect`, `reify_structs`, `reify_lift`, `reify_source`,
 `reify_java`, `reify_symbols`, `reify_functions`, `reify_sections`,
 `reify_relocs`, `reify_dynamic`, `reify_strings`, `reify_dump`,
-`reify_addr2line`, `reify_constants`, `reify_xref`, `reify_extract`,
-`reify_disasm`. The v0.2
+`reify_addr2line`, `reify_constants`, `reify_xref`, `reify_explain`,
+`reify_extract`, `reify_disasm`. The v0.2
 contract adds `reify_capabilities`, `reify_index`, `reify_show`, `reify_search`,
 `reify_evidence`, `reify_program`, and the control-plane tool `reify_job`.
 

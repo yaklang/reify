@@ -348,6 +348,42 @@ func runSections(ctx context.Context, args []string, env Env) int {
 	return emit(report, *jsonOut, f, env, func() { renderSections(report, env.Stdout) })
 }
 
+func runExplain(ctx context.Context, args []string, env Env) int {
+	f := newFlags("explain", env.Stderr)
+	f.defaultOutputFormat("text")
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	format := f.Loader()
+	address := f.Addr()
+	addressLong := f.Address()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("explain", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("explain", env, *jsonOut, fmt.Errorf("explain requires exactly one input\nusage: reify explain <file> --addr 0xADDR"))
+	}
+	raw := strings.TrimSpace(*address)
+	if raw == "" {
+		raw = strings.TrimSpace(*addressLong)
+	}
+	if raw == "" {
+		return usageFail("explain", env, *jsonOut, fmt.Errorf("explain requires --addr or --address"))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("explain", env, *jsonOut, err)
+	}
+	report := service.Explain(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, Address: raw, Deterministic: *deterministic,
+	})
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderExplain(report, env.Stdout) })
+}
+
 func runXref(ctx context.Context, args []string, env Env) int {
 	f := newFlags("xref", env.Stderr)
 	jsonOut := f.JSON()

@@ -176,16 +176,34 @@ func annotateDisassembly(text string, report *schema.Report) string {
 			names[symbol.Address] = symbol.Name
 		}
 	}
-	return disasmAddress.ReplaceAllStringFunc(text, func(raw string) string {
-		value, err := strconv.ParseUint(raw[2:], 16, 64)
-		if err != nil {
+	replace := func(text string) string {
+		return disasmAddress.ReplaceAllStringFunc(text, func(raw string) string {
+			value, err := strconv.ParseUint(raw[2:], 16, 64)
+			if err != nil {
+				return raw
+			}
+			if name, ok := names[value]; ok {
+				return name
+			}
 			return raw
+		})
+	}
+	lines := strings.Split(text, "\n")
+	for index, line := range lines {
+		trimmed := strings.TrimLeft(line, " \t")
+		if !strings.HasPrefix(trimmed, "0x") {
+			lines[index] = replace(line)
+			continue
 		}
-		if name, ok := names[value]; ok {
-			return name
+		// Keep the address column. Only operands may carry a call target.
+		offset := strings.IndexAny(line, " \t")
+		if offset < 0 {
+			lines[index] = replace(line)
+			continue
 		}
-		return raw
-	})
+		lines[index] = line[:offset] + replace(line[offset:])
+	}
+	return strings.Join(lines, "\n")
 }
 
 func renderJava(report *schema.Report, w io.Writer, verbose bool) {
@@ -435,4 +453,35 @@ func renderSymbols(report *schema.Report, w io.Writer) {
 	}
 	_ = tw.Flush()
 	fmt.Fprintf(w, "Symbols: %d\n", len(report.Symbols))
+}
+
+func renderExplain(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	for _, function := range report.Functions {
+		fmt.Fprintf(w, "Function: %s (0x%x, %d bytes, %s)\n", function.Name, function.Address, function.Size, function.Source)
+	}
+	for _, section := range report.Sections {
+		fmt.Fprintf(w, "Section: %s (0x%x, %d bytes)\n", section.Name, section.VirtualAddress, section.FileSize)
+	}
+	if len(report.Symbols) > 0 {
+		fmt.Fprintln(w, "Symbols:")
+		for _, symbol := range report.Symbols {
+			fmt.Fprintf(w, "  0x%x %s\n", symbol.Address, symbol.Name)
+		}
+	}
+	if len(report.Xrefs) > 0 {
+		fmt.Fprintln(w, "Xrefs:")
+		for _, ref := range report.Xrefs {
+			name := ref.FunctionName
+			if name == "" {
+				name = fmt.Sprintf("sub_0x%x", ref.Function)
+			}
+			fmt.Fprintf(w, "  0x%x -> 0x%x %s %s\n", ref.FromAddress, ref.To, ref.RefType, name)
+		}
+	}
+	if report.Disassembly != "" {
+		writeSection(w, "asm", annotateDisassembly(report.Disassembly, report))
+	}
 }

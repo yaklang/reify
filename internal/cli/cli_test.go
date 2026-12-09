@@ -314,3 +314,16 @@ func TestStringsTruncated(t *testing.T) {
 		t.Fatalf("truncated=%v", report.Truncated)
 	}
 }
+
+func TestExplainMergesOneAddress(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "explain", "/bin/ls", "--addr", "0x3040", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if len(report.Functions) != 1 || len(report.Sections) != 1 || report.Disassembly == "" {
+		t.Fatalf("functions=%d sections=%d disasm=%d", len(report.Functions), len(report.Sections), len(report.Disassembly))
+	}
+}

@@ -358,7 +358,7 @@ $REIFY symbols /usr/bin/opencode --json --max-symbols -1
 | Y1 反汇编符号化 | 部分完成 | text 模式内部 call 显示 `sub_0x3974c60`；JSON 仅在需要时带 `call_targets` |
 | Y2 间接字符串 | 部分完成 | 直接字面量已渲染；大 blob 仍需 external data |
 | Y3 Bun/Node SEA | 部分完成 | opencode 输出 `runtime=bun`；Node SEA/Deno 仅按段名识别，未解析内嵌脚本入口 |
-| Y4 地址合并查询 | 未开始 | 仍在优化清单 |
+| Y4 地址合并查询 | 已完成 | `reify explain <file> --addr 0x...` 一次返回函数、节、符号、xrefs 和反汇编；CLI/MCP 均可用 |
 | Y5 调用图导出 | 未开始 | 仍在优化清单 |
 | Y6 跳转表归属 | 已完成 | `branch-target-outside-region` 带 `owner=sub_0x...` |
 | Y7 strings 引擎 total | 部分完成 | CLI 层已补 total/truncated，引擎层未改 |

@@ -6,8 +6,8 @@
 
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
-| CLI 命令 | 20 | 17 个数据命令 + `mcp`、`version`、`help` |
-| MCP 工具 | 17 | 与 17 个数据命令一一对应 |
+| CLI 命令 | 21 | 18 个数据命令 + `mcp`、`version`、`help` |
+| MCP 工具 | 18 | 与 18 个数据命令一一对应 |
 | 数据命令差异 | 0 | `command.MCP()` 与 `tools()` 名字集合相等 |
 
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
@@ -56,14 +56,16 @@ go test ./internal/command -run 'TestCLIAndMCPAreEquivalent|TestCommandSetsMatch
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reify_xref","arguments":{"path":"/usr/bin/sunshine","addresses":["0x13b5658"],"sources":"insn,reloc,got,data","deterministic":true}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"reify_constants","arguments":{"path":"/usr/bin/sunshine","value":"Basic realm","kind":"string_c","substring":true,"limit":2,"deterministic":true}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"reify_explain","arguments":{"path":"/bin/ls","address":"0x3040"}}}
 ```
 
-`tools/list` 返回 17 个工具：
+`tools/list` 返回 18 个工具：
 
 ```text
 reify_detect reify_structs reify_lift reify_source reify_java reify_symbols
 reify_functions reify_sections reify_relocs reify_dynamic reify_strings
-reify_dump reify_addr2line reify_constants reify_xref reify_extract reify_disasm
+reify_dump reify_addr2line reify_constants reify_xref reify_explain reify_extract
+reify_disasm
 ```
 
 `reify_xref` 响应片段：

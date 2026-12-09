@@ -33,6 +33,7 @@ format when reify already answers the question.
 | sections and permissions | `reify sections` |
 | relocations | `reify relocs` |
 | who references an address | `reify xref` |
+| merged function + section + symbols + xrefs + asm | `reify explain` |
 | string or numeric constant | `reify constants` |
 | references to a constant address | `reify xref` (same command) |
 | printable string pool | `reify strings` |
@@ -51,8 +52,8 @@ already has `--fields`, `--filter`, `--sort` and `--jq`.
    `reify_detect`, `reify_structs`, `reify_lift`, `reify_source`,
    `reify_java`, `reify_symbols`, `reify_functions`, `reify_sections`,
    `reify_relocs`, `reify_dynamic`, `reify_strings`, `reify_dump`,
-   `reify_addr2line`, `reify_constants`, `reify_xref`, `reify_extract`,
-   `reify_disasm`.
+   `reify_addr2line`, `reify_constants`, `reify_xref`, `reify_explain`,
+   `reify_extract`, `reify_disasm`.
 2. Otherwise use the CLI with `--json`.
 3. Start with `detect`; never start with `structs` or a whole-binary lift.
 
@@ -109,6 +110,7 @@ Each match has `address`, `file_offset`, `section`, `kind`, `size`, `preview`,
 
 ```bash
 reify xref "$FILE" --address 0x13b5658 --json
+reify explain "$FILE" --addr 0x13b5658 --json
 reify xref "$FILE" --address 0x13b5658 --progress=false --json
 reify xref "$FILE" --address 0x32d268 --fields from_address,ref_type,function_name,instruction --format table
 ```

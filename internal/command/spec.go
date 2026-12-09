@@ -33,6 +33,7 @@ var Specs = []Spec{
 	{Name: "symbols", Summary: "list symbols with address, size, kind and demangled name", MCP: true, Primary: "symbols"},
 	{Name: "sections", Summary: "list image sections with vaddr, offset, flags and permissions", MCP: true, Primary: "sections"},
 	{Name: "xref", Summary: "list references from instructions, relocations, GOT/PLT and data pointers", MCP: true, Primary: "xrefs"},
+	{Name: "explain", Summary: "merge function, section, symbols, xrefs and assembly for one address", MCP: true, Primary: "functions"},
 	{Name: "extract", Summary: "decode one typed value (string, integer, float, pointer) at an address", MCP: true},
 	{Name: "constants", Summary: "search a string or numeric constant across sections", MCP: true, Primary: "constants"},
 	{Name: "strings", Summary: "extract printable string runs with addresses", MCP: true, Primary: "strings"},

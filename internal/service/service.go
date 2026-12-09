@@ -384,6 +384,43 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 	return deterministic(report, o)
 }
 
+// Explain merges function, section, symbol, xref and disassembly facts for one
+// address. Default timeout: 10m.
+func Explain(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("explain")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput,
+			fmt.Errorf("explain needs a native image, got kind=%s format=%s", info.Kind, info.Format))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 10*time.Minute)
+	defer cancel()
+	output, backendErr := native.Explain(runCtx, path, native.Options{
+		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
+		Address: o.Address,
+	})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
 // Extract decodes one typed value from a file address. Default timeout: 60s.
 func Extract(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("extract")
