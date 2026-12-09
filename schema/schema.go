@@ -504,6 +504,11 @@ type ExtractedData struct {
 	Confidence      string          `json:"confidence,omitempty"`
 	Context         *ExtractContext `json:"context,omitempty"`
 	Error           *ExtractError   `json:"error,omitempty"`
+
+	// Value mirrors the decoded value in one field. A caller reads it without
+	// probing string_value, uint_value, int_value, float_value and
+	// pointer_value in turn. The typed fields stay for exact typing.
+	Value any `json:"value,omitempty"`
 }
 
 // ExtractError is one extraction failure.

@@ -20,6 +20,13 @@
 --with-values`。这些是 CLI/JSON 输出层；`imports` 与 `debuglink` 同时暴露为
 MCP 工具，两个表面共用同一 service 路径。
 
+第 7 轮只改 CLI 投影与两个后端细节：`--jq-lines EXPR` 的表达式放在输入
+路径前后都能解析，不再变成第二个输入；`disasm --lines A-B` 按 1 基行号切
+text 输出，text 模式 `--offset/--limit` 同样按行分页，`--json` 用同一窗口
+分页 `instructions[]`；`extracts[]` 新增 `value` 镜像任意 kind 的取值；
+`--annotate-only` 只保留带请求注释的行，不混入未注释指令。MCP 工具集与
+命令集不变，MCP 侧仍用 `limit/offset` 分页 `instructions[]`。
+
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。
 
@@ -62,6 +69,7 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | CLI | MCP | 行为 |
 | --- | --- | --- |
 | `extract --addresses` | `addresses` | 一次加载；`extracts[]` 是规范集合，`extract` 为首条记录 |
+| `extract --addr` | `addr` | 单条；结果同样写入 `extracts[]`，并带 `value` 镜像 |
 | `extract --addrs-file` | `addrs_file` | 文件地址列表 |
 | `extract --section` | `section` | 从节起点读 |
 | `extract --context` | `context` | 前后字节窗口 |
@@ -103,14 +111,18 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 `imports` 与 `debuglink` 是第 4 轮输出层新增命令，不改变后端能力；它们同时
 注册为 MCP 工具，共用 `service.Imports` 与 `service.Debuglink`。
 `disasm --func-file`、`--annotate-only`、`--format tsv/table`、`dump --clamp`
-仍是 CLI 投影；`--format tsv/table` 对所有命令可用。`stats.output_bytes` 与 `stats.clipped` 由
+仍是 CLI 投影；`--format tsv/table` 对所有命令可用。`disasm --lines A-B` 与
+text 模式的 `--offset/--limit` 只作用于 CLI 文本；JSON 与 MCP 用 `limit/
+offset` 分页 `instructions[]`，两者窗口一致。`stats.output_bytes` 与 `stats.clipped` 由
 `schema.MeasureOutput` 在同一个 JSON 值上计算；CLI 与 MCP 都调用它，因此两个
 表面的数值一致，一致性测试不再忽略这两个字段。
 
 MCP `reify_extract` 的 `required` 只有 `path`，因为地址、节或批量三选一；
 handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 `addresses` 或 `addrs_file`。单条和批量都填 `extracts[]`（空数组不为 null），
-`extract` 固定为首条记录，便于旧调用方迁移。
+`extract` 固定为首条记录，便于旧调用方迁移。每条记录的 `value` 镜像解码值，
+类型字段（`uint_value`、`int_value`、`float_value`、`pointer_value`、
+`string_value`）保留原义；`bytes` 这类无标量值的 kind 不写 `value`。
 
 `verify` 的 `verification.ok` 只覆盖 `required=true` 的检查；缺 DWARF 行号表时
 `line_table` 记为 `skipped`，整体 `status=degraded` 而 `ok=true`。每个检查同时

@@ -197,6 +197,8 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	f := newFlags("disasm", env.Stderr)
 	f.defaultOutputFormat("text")
 	f.defaultInt("limit", -1)
+	limit := f.Limit()
+	offset := f.Offset()
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	format := f.Loader()
@@ -216,6 +218,7 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	asmSyntax := f.AsmSyntax()
 	annotate := f.Annotate()
 	annotateOnly := f.AnnotateOnly()
+	linesSpec := f.Lines()
 	strictBoundary := f.StrictBoundary()
 	detail := f.Detail()
 	save := f.Save()
@@ -245,6 +248,21 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	if *all && (strings.TrimSpace(*function) != "" || strings.TrimSpace(*address) != "") {
 		return usageFail("disasm", env, *jsonOut, fmt.Errorf("--all is mutually exclusive with --func and --address/--size"))
 	}
+	lineStart, lineEnd, useLines, err := parseLineWindow(*linesSpec)
+	if err != nil {
+		return usageFail("disasm", env, *jsonOut, err)
+	}
+	if useLines {
+		if f.IsSet("limit") || f.IsSet("offset") {
+			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--lines is mutually exclusive with --limit and --offset"))
+		}
+		*offset = lineStart - 1
+		if lineEnd > 0 {
+			*limit = lineEnd - lineStart + 1
+		} else {
+			*limit = -1
+		}
+	}
 	if strings.TrimSpace(*funcFile) != "" {
 		if strings.TrimSpace(*function) != "" || strings.TrimSpace(*address) != "" || *all {
 			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--func-file is mutually exclusive with --func, --address/--size and --all"))
@@ -258,9 +276,9 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 		})
 		report = finish(report, *detail, *save)
 		if strings.TrimSpace(*outPath) != "" {
-			return writeCommandOutput(report, *jsonOut, f, env, *outPath, func(w io.Writer) { renderDisasm(report, w) })
+			return writeCommandOutput(report, *jsonOut, f, env, *outPath, func(w io.Writer) { renderDisasm(report, w, *offset, *limit) })
 		}
-		return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout) })
+		return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout, *offset, *limit) })
 	}
 	report := service.Disasm(ctx, positionals[0], service.Options{
 		Timeout:            duration,
@@ -283,9 +301,9 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	})
 	report = finish(report, *detail, *save)
 	if strings.TrimSpace(*outPath) != "" {
-		return writeCommandOutput(report, *jsonOut, f, env, *outPath, func(w io.Writer) { renderDisasm(report, w) })
+		return writeCommandOutput(report, *jsonOut, f, env, *outPath, func(w io.Writer) { renderDisasm(report, w, *offset, *limit) })
 	}
-	return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout) })
+	return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout, *offset, *limit) })
 }
 
 func serviceDisasmFile(ctx context.Context, path, listPath string, options service.Options) *schema.Report {

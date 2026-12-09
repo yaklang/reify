@@ -199,6 +199,15 @@ reify --help
 | `xref` | 数据命中的 `function_name`、`note`、`coverage.note` | 为存储型指针补容器与函数归属 |
 | `verify` | `status`、`checks[].status/required` | 缺 DWARF 记为 `skipped`，不再判整体失败 |
 
+### 第七轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `--jq-lines` | 表达式可放在输入路径前后 | 不再被当成第二个输入；`=` 写法无歧义 |
+| `disasm` | `--lines A-B`、text 模式 `--offset/--limit` | 按 1 基行号切文本；JSON 同窗口切 `instructions[]` |
+| `extract` | `extracts[].value` | 任意 kind 的取值统一放一个字段，类型字段保留 |
+| `disasm --annotate-only` | 只输出注释行 | `--annotate strings --annotate-only` 不混入未注释指令和汇编文本 |
+
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。
 
@@ -260,7 +269,7 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 --sort name[:asc|desc]
 --limit N --offset N            # 对主列表分页；支持时 -1 表示全部
 --jq '.sections[] | .name'
---jq-lines [EXPR]               # 每行一个原始结果；EXPR 等价于 --jq EXPR
+--jq-lines [EXPR]               # 每行一个原始结果；EXPR 等价于 --jq EXPR（路径前后均可）
 --summary
 --detail summary|body|full
 --save PATH                     # 先写完整报告，再应用 --detail
@@ -318,7 +327,9 @@ reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 信封上失败时，会在主列表上重试。`--fields` 投影列表记录，同时裁剪顶层信封：
 只保留请求的键，以及 `schema_version`、`ok`、`command`、`stats`、`truncated`、
 `error` 和非空 `diagnostics`。`--jq-lines EXPR` 等价于 `--jq EXPR --jq-lines`；
-输入路径要写在前面，否则表达式会被当成第二个输入。
+表达式可放在输入路径前后，`--jq-lines=EXPR` 写法无歧义。`disasm` 文本输出
+用 `--lines A-B` 或 `--offset/--limit` 按行分页；`--json` 用同一窗口分页
+`instructions[]`。`extract` 在 `value` 里重复任意 kind 的取值。
 
 ### v0.2 契约示例
 

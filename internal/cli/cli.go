@@ -207,7 +207,8 @@ A heuristic boundary is extended to the next trusted start unless
 `,
 	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N | --range A-B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]
-                   [--strict-boundary] [--detail full|body|summary]
+                   [--lines A-B | --offset N --limit N] [--strict-boundary]
+                   [--detail full|body|summary]
                    [--format text|json|tsv|table] [--fields F] [--json]
 
 Render assembly. The default output is text; JSON adds instructions[] with
@@ -215,6 +216,9 @@ address, file_offset, bytes, text, target and target_kind. --range accepts
 START:END or START-END and clamps at the containing section end. --annotate
 resolves direct calls, relocation-backed imports and string targets.
 --annotate-only emits annotation rows without unannotated instructions.
+--lines and --offset/--limit page the rendered text by body line, and page
+instructions[] the same way for --json. --lines is 1-based and inclusive;
+"A-" runs to the last line and "-B" starts at line 1.
 `,
 	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N]
                           [--check-boundary [--addr 0xADDR]] [--json]
@@ -268,7 +272,9 @@ starts at the named section; --addresses/--addrs-file load the image once and
 fill extracts[]. --context N adds before/after hex and ASCII windows. Kinds:
 string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64,
 ptr, cstr_ptr. Address errors are reported as E_ADDR_UNMAPPED,
-E_ADDR_OUT_OF_RANGE or E_TRUNCATED.
+E_ADDR_OUT_OF_RANGE or E_TRUNCATED. Every record repeats the decoded value in
+value and keeps the typed field (string_value, uint_value, int_value,
+float_value or pointer_value), so --jq '.extracts[0].value' works for any kind.
 `,
 	"relocs": `usage: reify relocs <file> [--limit N] [--offset N] [--format json|table|tsv|text]
                     [--fields F] [--filter K=V] [--jq EXPR] [--json]
@@ -763,6 +769,10 @@ func (f *flags) Clamp() *bool {
 	return f.set.Bool("clamp", false, "stop at the section end instead of failing when a range crosses it")
 }
 func (f *flags) Offset() *int { return f.offset }
+
+func (f *flags) Lines() *string {
+	return f.set.String("lines", "", "text output: print body lines A-B (1-based, inclusive; A- or -B open ends). Maps to instruction paging for --json")
+}
 func (f *flags) Deterministic() *bool {
 	return f.set.Bool("deterministic", false, "clear timing fields for byte-identical repeat runs")
 }
@@ -773,6 +783,7 @@ func (f *flags) Deterministic() *bool {
 func (f *flags) parse(args []string) ([]string, error) {
 	flagArgs := make([]string, 0, len(args))
 	positionals := make([]string, 0, len(args))
+	jqLinesCandidate := -1
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
 		if arg == "--" {
@@ -785,21 +796,15 @@ func (f *flags) parse(args []string) ([]string, error) {
 				name = name[:eq]
 			}
 			if name == "jq-lines" {
-				// --jq-lines EXPR is shorthand for --jq EXPR --jq-lines. The expression
-				// is only consumed after the input path, so the legacy "--jq EXPR
-				// --jq-lines" spelling still works.
-				expression := ""
-				if eq := strings.IndexByte(arg, '='); eq >= 0 {
-					expression = arg[eq+1:]
-				} else if len(positionals) >= 1 && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
-					index++
-					expression = args[index]
-				}
 				flagArgs = append(flagArgs, "--jq-lines")
-				f.provided["jq-lines"] = true
-				if expression != "" {
-					flagArgs = append(flagArgs, "--jq="+expression)
+				f.provided[name] = true
+				if _, expr, inline := strings.Cut(arg, "="); inline {
+					flagArgs = append(flagArgs, "--jq="+expr)
 					f.provided["jq"] = true
+				} else if index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+					// This token could also be the sole input. Decide after all
+					// positionals (including those after --) are accounted for.
+					jqLinesCandidate = len(positionals)
 				}
 				continue
 			}
@@ -841,6 +846,16 @@ func (f *flags) parse(args []string) ([]string, error) {
 			continue
 		}
 		positionals = append(positionals, arg)
+	}
+	if jqLinesCandidate >= 0 && len(positionals) == 2 && !f.IsSet("jq") {
+		// Two existing paths are two inputs; the expression then needs the
+		// --jq-lines=EXPR form. Otherwise the token before or after the path is
+		// the expression, never a second input.
+		if _, err := os.Stat(positionals[jqLinesCandidate]); err != nil {
+			flagArgs = append(flagArgs, "--jq="+positionals[jqLinesCandidate])
+			f.provided["jq"] = true
+			positionals = append(positionals[:jqLinesCandidate], positionals[jqLinesCandidate+1:]...)
+		}
 	}
 	if err := f.parseShared(flagArgs); err != nil {
 		return nil, err

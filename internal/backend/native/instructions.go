@@ -116,7 +116,7 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 				instruction.Target = operand
 			}
 		}
-		if annotateOnly && len(instruction.Annotations) == 0 && instruction.Call == "" {
+		if annotateOnly && len(instruction.Annotations) == 0 {
 			continue
 		}
 		report.Instructions = append(report.Instructions, instruction)
@@ -131,9 +131,12 @@ func fillAnnotationOnly(report *schema.Report) {
 	if report == nil {
 		return
 	}
+	rows := make([]schema.Instruction, 0, len(report.Instructions))
 	lines := make([]string, 0, len(report.Instructions))
-	for index := range report.Instructions {
-		instruction := &report.Instructions[index]
+	for _, instruction := range report.Instructions {
+		if len(instruction.Annotations) == 0 {
+			continue
+		}
 		parts := make([]string, 0, len(instruction.Annotations)+2)
 		parts = append(parts, fmt.Sprintf("0x%x", instruction.Address))
 		if instruction.FunctionName != "" {
@@ -143,7 +146,9 @@ func fillAnnotationOnly(report *schema.Report) {
 		lines = append(lines, strings.Join(parts, "\t"))
 		instruction.Text = ""
 		instruction.Bytes = ""
+		rows = append(rows, instruction)
 	}
+	report.Instructions = rows
 	report.Disassembly = strings.Join(lines, "\n")
 }
 

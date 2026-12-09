@@ -1874,6 +1874,9 @@ func Extract(ctx context.Context, path string, o Options) (*schema.Report, error
 		}
 		converted = append(converted, item)
 	}
+	for index := range converted {
+		converted[index].Value = extractedValue(converted[index])
+	}
 	if len(converted) > 0 {
 		report.Extract = &converted[0]
 	}
@@ -1885,6 +1888,24 @@ func Extract(ctx context.Context, path string, o Options) (*schema.Report, error
 	report.Extracts = converted
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
+}
+
+// extractedValue fills the one-field mirror of the typed decoded value.
+func extractedValue(data schema.ExtractedData) any {
+	switch {
+	case data.UintValue != nil:
+		return *data.UintValue
+	case data.IntValue != nil:
+		return *data.IntValue
+	case data.FloatValue != nil:
+		return *data.FloatValue
+	case data.PointerValue != nil:
+		return *data.PointerValue
+	case data.StringValue != "":
+		return data.StringValue
+	default:
+		return nil
+	}
 }
 
 func sectionOffset(artifact *core.Artifact, address uint64) uint64 {

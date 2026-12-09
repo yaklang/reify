@@ -164,6 +164,10 @@ func annotateInstructionAnnotations(text string, report *schema.Report) string {
 			continue
 		}
 		if values := annotations[address]; len(values) > 0 {
+			// An annotation-only body already carries the values in the text.
+			if strings.Contains(line, strings.Join(values, " ")) {
+				continue
+			}
 			lines[index] = line + "  ; " + strings.Join(values, " ")
 		}
 	}
@@ -201,7 +205,7 @@ func annotateResolvedTargets(text string, report *schema.Report) string {
 	return strings.Join(lines, "\n")
 }
 
-func renderDisasm(report *schema.Report, w io.Writer) {
+func renderDisasm(report *schema.Report, w io.Writer, offset, limit int) {
 	if report == nil {
 		return
 	}
@@ -209,13 +213,25 @@ func renderDisasm(report *schema.Report, w io.Writer) {
 	if report.ResolveTargets {
 		text = annotateResolvedTargets(text, report)
 	}
-	fmt.Fprint(w, text)
-	if report.Disassembly != "" && !strings.HasSuffix(report.Disassembly, "\n") {
-		fmt.Fprintln(w)
+	body, shown, total := pageText(text, offset, limit)
+	if body != "" {
+		fmt.Fprint(w, body)
+		if !strings.HasSuffix(body, "\n") {
+			fmt.Fprintln(w)
+		}
 	}
-	if report.Stats != nil && report.Stats.Instructions > 0 {
-		fmt.Fprintf(w, "Instructions: %d\n", report.Stats.Instructions)
+	instructions := 0
+	if report.Stats != nil {
+		instructions = report.Stats.Instructions
 	}
+	if instructions == 0 && total == 0 {
+		return
+	}
+	if shown < total {
+		fmt.Fprintf(w, "Instructions: %d of %d\n", shown, total)
+		return
+	}
+	fmt.Fprintf(w, "Instructions: %d\n", instructions)
 }
 
 // annotateDisassembly replaces absolute targets with recovered function and

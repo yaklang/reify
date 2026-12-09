@@ -24,6 +24,9 @@ flag.
 
 - `--jq EXPR` runs jq inside reify after filter, fields, sort and limit.
 - `--jq-lines` prints each jq result on its own line.
+- `--lines A-B` prints disasm body lines A-B (1-based, inclusive); `A-` and
+  `-B` leave one end open. `--offset/--limit` page the same lines for text and
+  page `instructions[]` for JSON.
 - `--fields A,B` keeps only these list-record fields and top-level keys.
 - `--filter K=V` keeps matching records; `contains`, `~` and `!~` match text.
 - `--sort FIELD[:asc|desc]` orders the primary list before paging.
@@ -43,8 +46,9 @@ array scope (`.[] | .value`).
 - `--fields` cuts the top-level envelope too. `schema_version`, `ok`,
   `command`, `stats`, `truncated`, `error` and non-empty `diagnostics` remain,
   so counters and clipping state survive the projection.
-- `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`; put the input path
-  before the expression. The old `--jq EXPR --jq-lines` spelling stays valid.
+- `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`. The expression may
+  sit before or after the input path; `--jq-lines=EXPR` is never ambiguous. The
+  old `--jq EXPR --jq-lines` spelling stays valid.
 - `--sort` runs before `--limit` and `--offset`, so the page holds the first
   rows in the requested order.
 - The `0x400000` in the last row is a stand-in; use the address from the
@@ -158,7 +162,13 @@ reify disasm "$FILE" --func "$FUNC" \
 **Read:** the address and bytes columns, the mnemonic, `target`/`target_address`
 in JSON, and the appended `; target=0x...` comment in text. Every instruction is
 returned by default; an explicit `--limit` pages `instructions[]` and sets
-`stats.returned`, `stats.total` and `truncated:["instructions"]`.
+`stats.returned`, `stats.total` and `truncated:["instructions"]`. In text mode
+`--limit` and `--offset` page body lines instead, and `--lines A-B` selects one
+absolute 1-based window: `reify disasm "$FILE" --func main --lines 120-160`.
+
+**Annotate only:** `--annotate-only` keeps only instructions that carry a
+requested annotation. `--annotate strings --annotate-only` therefore prints
+string hits alone, with no unannotated instruction and no assembly text.
 
 **Next:** When the function boundary is uncertain, run
 `reify explain "$FILE" --addr 0xADDR --json` and read
@@ -185,7 +195,10 @@ reify extract "$FILE" --addr "$ADDR" --kind string_c --max-bytes 256 --context 8
 `extracts[0].string_value`, `extracts[0].uint_value`,
 `extracts[0].pointer_value`, `extracts[0].raw_bytes` and
 `extracts[0].context`. `extracts` is always the array, for one address or many.
-`extract` repeats the first record for older callers.
+`extract` repeats the first record for older callers. `value` mirrors the
+decoded value for every kind, so `--jq '.extracts[0].value'` is enough; the
+typed field (`uint_value`, `int_value`, `float_value`, `pointer_value` or
+`string_value`) stays for exact typing.
 
 **Next:** For a numeric field, repeat with `--kind u64`, `--kind i32` or
 `--kind ptr`. For an object named in the symbol table, use
@@ -576,8 +589,8 @@ Example:
 - `stats.returned` and `stats.limit` make paging explicit.
 - `--fields` projects list records and the top-level envelope; requested keys
   plus the machine envelope survive.
-- `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`; keep the input path
-  before the expression.
+- `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`; the expression may
+  sit before or after the input path, and `--jq-lines=EXPR` is always safe.
 - `truncated` lists the arrays that were capped.
 
 ## Build note

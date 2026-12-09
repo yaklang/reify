@@ -208,6 +208,15 @@ reify --help
 | `xref` | `function_name` on data hits, `note`, `coverage.note` | container and owner attribution for stored pointers |
 | `verify` | `status`, `checks[].status/required` | missing DWARF is `skipped`, not a failed verification |
 
+### Round-7 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `--jq-lines` | `--jq-lines EXPR` before or after the input | the expression is no longer read as a second input; `=` form is unambiguous |
+| `disasm` | `--lines A-B`, text `--offset/--limit` | page rendered text by 1-based body line; JSON pages `instructions[]` the same way |
+| `extract` | `extracts[].value` | one field for the decoded value of any kind; typed fields stay |
+| `disasm --annotate-only` | annotation rows only | `--annotate strings --annotate-only` drops unannotated instructions and assembly text |
+
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the
 sunshine/git run log.
@@ -272,7 +281,7 @@ Every command accepts the same flags:
 --sort name[:asc|desc]
 --limit N --offset N            # page the primary list; -1 means all when supported
 --jq '.sections[] | .name'
---jq-lines [EXPR]               # one raw result per line; EXPR is shorthand for --jq EXPR
+--jq-lines [EXPR]               # one raw result per line; EXPR is shorthand for --jq EXPR (either side of the path)
 --summary                       # counts plus first/last samples of large lists
 --detail summary|body|full
 --save PATH                     # write the full report before --detail
@@ -340,8 +349,10 @@ list expression fails on the envelope, the command retries it on the primary
 list. `--fields` projects list records and also cuts the top-level envelope: the
 requested keys plus `schema_version`, `ok`, `command`, `stats`, `truncated`,
 `error` and non-empty `diagnostics` survive. `--jq-lines EXPR` is shorthand for
-`--jq EXPR --jq-lines`; put the input path first so the expression is not read
-as a second input.
+`--jq EXPR --jq-lines`; the expression may sit before or after the input path,
+and `--jq-lines=EXPR` is never ambiguous. `disasm` pages text output with
+`--lines A-B` or `--offset/--limit`; `--json` pages `instructions[]` the same
+way. `extract` repeats the decoded value in `value` for every kind.
 
 ### v0.2 contract examples
 
