@@ -37,6 +37,9 @@ type Options struct {
 	FunctionOffset int
 	// FuncFilter keeps only functions whose name or address contains the text.
 	FuncFilter string
+	// IncludeCallTargets adds the full boundary name map to disasm reports so
+	// text renderers can name internal call targets.
+	IncludeCallTargets bool
 	// Targets are image addresses for xref.
 	Targets []uint64
 	// MaxRefs caps an xref scan. 0 keeps the backend default.
@@ -86,14 +89,12 @@ type Options struct {
 	ConstantMaxPreview      uint64
 	ConstantEndian          string
 	// Xref extra sources.
+	SkipInstructions    bool
 	IncludeRelocations  bool
 	IncludeDataPointers bool
 	IncludeGOT          bool
 	// Progress receives throttled xref progress ticks.
 	Progress func(corexref.Progress)
-	// ValidateTargets rejects an address outside a file-backed section. A
-	// constant lookup wants this; a free-form xref keeps the permissive path.
-	ValidateTargets bool
 	// String pool controls.
 	StringsMinLen   uint64
 	StringsEncoding string
@@ -204,6 +205,9 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 	liftDone := time.Now()
 
 	fillArtifact(report, result.Artifact, o)
+	if o.IncludeCallTargets {
+		fillCallTargets(report, result.Artifact)
+	}
 	fillFunctionsFromIR(report, result.IR)
 	for _, related := range result.Related {
 		report.RelatedFunctions = append(report.RelatedFunctions, schema.RelatedFunction{
@@ -261,6 +265,9 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	defer result.Close()
 
 	fillArtifact(report, result.Artifact, o)
+	if o.IncludeCallTargets {
+		fillCallTargets(report, result.Artifact)
+	}
 	fillFunctionsFromIR(report, result.IR)
 	for _, related := range result.Related {
 		report.RelatedFunctions = append(report.RelatedFunctions, schema.RelatedFunction{
@@ -305,12 +312,34 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	defer result.Close()
 
 	fillArtifact(report, result.Artifact, o)
+	if o.IncludeCallTargets {
+		fillCallTargets(report, result.Artifact)
+	}
 	report.Disassembly = result.Assembly
 	report.Stats.Instructions = result.Instructions
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
 	fillIncomplete(report, result.Incomplete)
 	return report, nil
+}
+
+func fillCallTargets(report *schema.Report, artifact *core.Artifact) {
+	if artifact == nil {
+		return
+	}
+	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	if err != nil {
+		return
+	}
+	targets := make(map[string]string, len(boundaries))
+	for _, boundary := range boundaries {
+		name := boundary.Name
+		if name == "" {
+			name = fmt.Sprintf("sub_0x%x", boundary.Address)
+		}
+		targets[fmt.Sprintf("0x%x", boundary.Address)] = name
+	}
+	report.CallTargets = targets
 }
 
 // Relocations lists loader relocations.
@@ -367,17 +396,31 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	}
 	defer artifact.Close()
 	fillArtifactMeta(report, artifact)
-	items := reify.StringsFromArtifact(artifact, reify.StringOptions{
+	all := reify.StringsFromArtifact(artifact, reify.StringOptions{
 		MinLen: o.StringsMinLen, Sections: o.StringsSections, Encoding: o.StringsEncoding,
-		Limit: o.StringsLimit, Offset: o.StringsOffset,
 	})
-	for _, item := range items {
+	total := len(all)
+	offset := o.StringsOffset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	page := all[offset:]
+	if o.StringsLimit > 0 && len(page) > o.StringsLimit {
+		page = page[:o.StringsLimit]
+	}
+	for _, item := range page {
 		report.Strings = append(report.Strings, schema.StringRecord{
 			Address: item.Address, FileOffset: item.FileOffset, Section: item.Section,
 			Length: item.Length, Encoding: item.Encoding, Value: item.Value,
 		})
 	}
-	report.Stats.StringsTotal = len(report.Strings)
+	report.Stats.StringsTotal = total
+	if len(page) < total {
+		report.MarkTruncated("strings")
+	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
 }
@@ -568,28 +611,16 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	}
 	defer artifact.Close()
 	fillArtifactMeta(report, artifact)
-	if o.ValidateTargets {
-		for _, target := range o.Targets {
-			section, ok := artifact.Image.SectionAt(target)
-			if !ok {
-				message := fmt.Sprintf("E_ADDR_UNMAPPED: address 0x%x is not in any section", target)
-				report.AddDiagnostic("error", "E_ADDR_UNMAPPED", message)
-				report.Fail(schema.CodeUsage, message)
-				return report, nil
-			}
-			if target-section.VirtualAddress >= section.FileSize {
-				message := fmt.Sprintf("E_ADDR_OUT_OF_RANGE: address 0x%x is past the file-backed bytes of section %q", target, section.Name)
-				report.AddDiagnostic("error", "E_ADDR_OUT_OF_RANGE", message)
-				report.Fail(schema.CodeUsage, message)
-				return report, nil
-			}
-		}
+	report.Xrefs = []schema.Xref{}
+	if err := validateXrefTargets(artifact, o.Targets, report); err != nil {
+		return report, nil
 	}
 
 	result, err := corexref.Scan(ctx, artifact, corexref.Options{
 		Targets:             o.Targets,
 		MaxRefs:             o.MaxRefs,
 		Discover:            true,
+		SkipInstructions:    o.SkipInstructions,
 		IncludeRelocations:  o.IncludeRelocations,
 		IncludeDataPointers: o.IncludeDataPointers,
 		IncludeGOT:          o.IncludeGOT,
@@ -598,6 +629,7 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	if err != nil {
 		return report, mapBackendError(err)
 	}
+	report.Xrefs = make([]schema.Xref, 0, len(result.Refs))
 	for _, ref := range result.Refs {
 		report.Xrefs = append(report.Xrefs, schema.Xref{
 			From:           ref.From,
@@ -619,6 +651,30 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
 	return report, nil
+}
+
+// validateXrefTargets is the single address check for every xref source.
+func validateXrefTargets(artifact *core.Artifact, targets []uint64, report *schema.Report) error {
+	if artifact == nil || artifact.Image == nil {
+		report.Fail(schema.CodeBackendFailed, "xref needs an image")
+		return fmt.Errorf("xref needs an image")
+	}
+	for _, target := range targets {
+		section, ok := artifact.Image.SectionAt(target)
+		if !ok {
+			message := fmt.Sprintf("E_ADDR_UNMAPPED: address 0x%x is not in any section", target)
+			report.AddDiagnostic("error", "E_ADDR_UNMAPPED", message)
+			report.Fail(schema.CodeAddrUnmapped, message)
+			return fmt.Errorf("%s", message)
+		}
+		if target-section.VirtualAddress >= section.FileSize {
+			message := fmt.Sprintf("E_ADDR_OUT_OF_RANGE: address 0x%x is past the file-backed bytes of section %q", target, section.Name)
+			report.AddDiagnostic("error", "E_ADDR_OUT_OF_RANGE", message)
+			report.Fail(schema.CodeAddrOutOfRange, message)
+			return fmt.Errorf("%s", message)
+		}
+	}
+	return nil
 }
 
 // Constants searches one typed value in the image. The search reuses the
@@ -809,6 +865,13 @@ func fillArtifactMeta(report *schema.Report, artifact *core.Artifact) {
 	if artifact.Language != nil {
 		report.Language = string(artifact.Language.Language)
 	}
+	if runtime := embeddedRuntime(artifact); runtime != "" {
+		report.Runtime = runtime
+		if report.Language == "rust" {
+			report.Language = "c"
+			report.AddDiagnostic("info", "embedded-runtime", runtime+" runtime detected; Rust symbol evidence does not identify the host image language")
+		}
+	}
 	if report.Stats == nil {
 		report.Stats = &schema.Stats{}
 	}
@@ -817,6 +880,40 @@ func fillArtifactMeta(report *schema.Report, artifact *core.Artifact) {
 	}
 	fillSections(report, artifact)
 	addCoreDiagnostics(report, artifact.Diagnostics)
+}
+
+// embeddedRuntime recognizes packed JavaScript runtimes by their section
+// names. It is deliberately narrow: absent one of these markers, the loader's
+// language result is unchanged.
+func embeddedRuntime(artifact *core.Artifact) string {
+	if artifact == nil || artifact.Image == nil {
+		return ""
+	}
+	hasBun, hasBuiltins := false, false
+	hasNode, hasDeno := false, false
+	for _, section := range artifact.Image.Sections {
+		switch section.Name {
+		case ".bun":
+			hasBun = true
+		case ".bun_builtins":
+			hasBuiltins = true
+		case ".sea", ".node_sea", ".nodejs":
+			hasNode = true
+		case ".deno":
+			hasDeno = true
+		}
+	}
+	switch {
+	case hasBun:
+		_ = hasBuiltins
+		return "bun"
+	case hasNode:
+		return "node_sea"
+	case hasDeno:
+		return "deno"
+	default:
+		return ""
+	}
 }
 
 func fillSections(report *schema.Report, artifact *core.Artifact) {

@@ -63,7 +63,7 @@ func TestUnsupportedExitCode(t *testing.T) {
 }
 
 func TestHelpExitsZero(t *testing.T) {
-	for _, command := range []string{"detect", "lift", "disasm", "functions", "sections", "xref", "extract", "constants", "constrefs", "java"} {
+	for _, command := range []string{"detect", "lift", "disasm", "functions", "sections", "xref", "extract", "constants", "java"} {
 		var out, errOut bytes.Buffer
 		code := Run(context.Background(), []string{command, "--help"}, Env{Stdout: &out, Stderr: &errOut})
 		if code != ExitOK || out.Len() == 0 || errOut.Len() != 0 {
@@ -142,7 +142,7 @@ func TestExtractKinds(t *testing.T) {
 	}
 }
 
-func TestConstantsAndConstrefs(t *testing.T) {
+func TestConstantsAndXref(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses /bin/ls")
 	}
@@ -155,12 +155,12 @@ func TestConstantsAndConstrefs(t *testing.T) {
 		t.Fatalf("no matches: %+v", constants.Stats)
 	}
 	match := constants.Constants[0]
-	code, refs, stderr := runCLI(t, "constrefs", "/bin/ls", "--address",
+	code, refs, stderr := runCLI(t, "xref", "/bin/ls", "--address",
 		"0x"+strconv.FormatUint(match.Address, 16), "--max-refs", "10", "--progress=false", "--json")
 	if code != 0 || !refs.OK {
 		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, refs)
 	}
-	if refs.Command != "constrefs" {
+	if refs.Command != "xref" {
 		t.Fatalf("command=%q", refs.Command)
 	}
 	for _, ref := range refs.Xrefs {
@@ -235,5 +235,82 @@ func TestToolParityCommands(t *testing.T) {
 	}
 	if line.Line.Reason != "E_NO_DEBUG_INFO" {
 		t.Fatalf("reason=%q", line.Line.Reason)
+	}
+}
+
+func TestXrefDefaultsAndAddressErrors(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	_, sections, _ := runCLI(t, "sections", "/bin/ls", "--json")
+	var text, bss schema.Section
+	for _, section := range sections.Sections {
+		switch section.Name {
+		case ".text":
+			text = section
+		case ".bss":
+			bss = section
+		}
+	}
+	if text.Name == "" {
+		t.Skip("no .text in /bin/ls")
+	}
+	address := "0x" + strconv.FormatUint(text.VirtualAddress+0x100, 16)
+	code, report, stderr := runCLI(t, "xref", "/bin/ls", "--address", address, "--max-refs", "10", "--progress=false", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("xref: code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if report.Xrefs == nil {
+		t.Fatal("successful empty xref must be [], not nil")
+	}
+	code, report, _ = runCLI(t, "xref", "/bin/ls", "--address", "0xdeadbeef00", "--progress=false", "--json")
+	if code != ExitUsage || report.OK || report.Error == nil || !strings.Contains(report.Error.Message, "E_ADDR_UNMAPPED") {
+		t.Fatalf("unmapped: code=%d report=%+v", code, report)
+	}
+	if bss.Name == "" {
+		return
+	}
+	code, report, _ = runCLI(t, "xref", "/bin/ls", "--address", "0x"+strconv.FormatUint(bss.VirtualAddress, 16), "--progress=false", "--json")
+	if code != ExitUsage || report.Error == nil || !strings.Contains(report.Error.Message, "E_ADDR_OUT_OF_RANGE") {
+		t.Fatalf("bss: code=%d report=%+v", code, report)
+	}
+}
+
+func TestUnknownFlagWarnsAndContinues(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "sections", "/bin/ls", "--bogus", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("code=%d report=%+v stderr=%s", code, report, stderr)
+	}
+	if !strings.Contains(stderr, "unknown flag") || !strings.Contains(stderr, "--bogus") {
+		t.Fatalf("missing warning: %q", stderr)
+	}
+	code, _, _ = runCLI(t, "nosuchcmd")
+	if code == ExitOK {
+		t.Fatal("unknown command must be nonzero")
+	}
+}
+
+func TestStringsTruncated(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, report, stderr := runCLI(t, "strings", "/bin/ls", "--limit", "2", "--json")
+	if code != ExitOK || !report.OK {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if report.Stats == nil || report.Stats.StringsTotal <= len(report.Strings) {
+		t.Fatalf("total=%+v shown=%d", report.Stats, len(report.Strings))
+	}
+	found := false
+	for _, item := range report.Truncated {
+		if item == "strings" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("truncated=%v", report.Truncated)
 	}
 }

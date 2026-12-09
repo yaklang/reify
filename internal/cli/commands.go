@@ -11,13 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yaklang/reify/internal/command"
 	"github.com/yaklang/reify/internal/mcp"
 	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
 )
 
 func runDetect(ctx context.Context, args []string, env Env) int {
-	f := newFlags("detect")
+	f := newFlags("detect", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -50,7 +51,7 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 }
 
 func runStructs(ctx context.Context, args []string, env Env) int {
-	f := newFlags("structs")
+	f := newFlags("structs", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	format := f.Loader()
@@ -92,11 +93,15 @@ func runLift(ctx context.Context, args []string, env Env) int {
 }
 
 func runLiftCommand(ctx context.Context, args []string, env Env, command string) int {
-	f := newFlags(command)
+	f := newFlags(command, env.Stderr)
+	if command == "source" {
+		f.defaultOutputFormat("text")
+	}
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	format := f.Loader()
 	maxSymbols := f.MaxSymbols()
+	f.defaultInt("max-symbols", -1)
 	mode := f.Mode()
 	function := f.Func()
 	address := f.Address()
@@ -132,25 +137,29 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		return usageFail("lift", env, *jsonOut, fmt.Errorf("--data external requires --save"))
 	}
 	report := service.Lift(ctx, positionals[0], service.Options{
-		Timeout:         duration,
-		Format:          *format,
-		MaxSymbols:      *maxSymbols,
-		Mode:            *mode,
-		Func:            *function,
-		Address:         *address,
-		Size:            *size,
-		AsmSyntax:       *asmSyntax,
-		Section:         *section,
-		Callers:         *callers,
-		Callees:         *callees,
-		ClassScope:      *classScope,
-		ClassScopeLimit: *classScopeLimit,
-		StrictBoundary:  *strictBoundary,
-		Fast:            *fast,
-		Workers:         *workers,
-		ExternalData:    *dataMode == "external",
-		Deterministic:   *deterministic,
+		Timeout:            duration,
+		Format:             *format,
+		MaxSymbols:         *maxSymbols,
+		Mode:               *mode,
+		Func:               *function,
+		Address:            *address,
+		Size:               *size,
+		AsmSyntax:          *asmSyntax,
+		Section:            *section,
+		Callers:            *callers,
+		Callees:            *callees,
+		ClassScope:         *classScope,
+		ClassScopeLimit:    *classScopeLimit,
+		StrictBoundary:     *strictBoundary,
+		Fast:               *fast,
+		Workers:            *workers,
+		ExternalData:       *dataMode == "external",
+		Deterministic:      *deterministic,
+		IncludeCallTargets: !*jsonOut && f.OutputFormat() == "text" && *mode == "asm",
 	})
+	if report.OK && command == "source" && *dataMode == "inline" && len(report.Source) > 2<<20 {
+		fmt.Fprintf(env.Stderr, "reify: warning: source is %.1f MiB inline; use --data external --save PATH to keep data out of C\n", float64(len(report.Source))/(1<<20))
+	}
 	if report.OK && *dataMode == "external" {
 		if err := writeDataFiles(report, *save); err != nil {
 			report.Fail(schema.CodeInternal, err.Error())
@@ -162,11 +171,13 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 }
 
 func runDisasm(ctx context.Context, args []string, env Env) int {
-	f := newFlags("disasm")
+	f := newFlags("disasm", env.Stderr)
+	f.defaultOutputFormat("text")
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	format := f.Loader()
 	maxSymbols := f.MaxSymbols()
+	f.defaultInt("max-symbols", -1)
 	function := f.Func()
 	address := f.Address()
 	size := f.Size()
@@ -187,22 +198,23 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 		return usageFail("disasm", env, *jsonOut, err)
 	}
 	report := service.Disasm(ctx, positionals[0], service.Options{
-		Timeout:        duration,
-		Format:         *format,
-		MaxSymbols:     *maxSymbols,
-		Func:           *function,
-		Address:        *address,
-		Size:           *size,
-		AsmSyntax:      *asmSyntax,
-		StrictBoundary: *strictBoundary,
-		Deterministic:  *deterministic,
+		Timeout:            duration,
+		Format:             *format,
+		MaxSymbols:         *maxSymbols,
+		Func:               *function,
+		Address:            *address,
+		Size:               *size,
+		AsmSyntax:          *asmSyntax,
+		StrictBoundary:     *strictBoundary,
+		Deterministic:      *deterministic,
+		IncludeCallTargets: !*jsonOut && f.OutputFormat() == "text",
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout) })
 }
 
 func runExtract(ctx context.Context, args []string, env Env) int {
-	f := newFlags("extract")
+	f := newFlags("extract", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -251,7 +263,7 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 }
 
 func runFunctions(ctx context.Context, args []string, env Env) int {
-	f := newFlags("functions")
+	f := newFlags("functions", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("2m")
@@ -292,7 +304,7 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 }
 
 func runSections(ctx context.Context, args []string, env Env) int {
-	f := newFlags("sections")
+	f := newFlags("sections", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -337,13 +349,16 @@ func runSections(ctx context.Context, args []string, env Env) int {
 }
 
 func runXref(ctx context.Context, args []string, env Env) int {
-	f := newFlags("xref")
+	f := newFlags("xref", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("5m")
 	format := f.Loader()
 	targets := f.Address()
+	addrAlias := f.Addr()
 	maxRefs := f.MaxRefs()
+	sources := f.Sources()
+	progress := f.Progress()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -358,7 +373,15 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("xref", env, *jsonOut, err)
 	}
-	addresses, err := parseAddresses(*targets)
+	rawTargets := *targets
+	if strings.TrimSpace(rawTargets) == "" {
+		rawTargets = *addrAlias
+	}
+	addresses, err := parseAddresses(rawTargets)
+	if err != nil {
+		return usageFail("xref", env, *jsonOut, err)
+	}
+	selected, err := command.ParseXrefSources(*sources)
 	if err != nil {
 		return usageFail("xref", env, *jsonOut, err)
 	}
@@ -367,10 +390,11 @@ func runXref(ctx context.Context, args []string, env Env) int {
 		Format:              *format,
 		Targets:             addresses,
 		MaxRefs:             *maxRefs,
-		IncludeRelocations:  *f.Relocations(),
-		IncludeDataPointers: *f.DataPointers(),
-		IncludeGOT:          *f.GOT(),
-		Progress:            progressReporter("xref", env, *f.Progress()),
+		SkipInstructions:    !selected.Instructions,
+		IncludeRelocations:  selected.Relocations,
+		IncludeDataPointers: selected.DataPointers,
+		IncludeGOT:          selected.GOT,
+		Progress:            progressReporter("xref", env, *progress),
 		Deterministic:       *deterministic,
 	})
 	report = finish(report, *detail, *save)
@@ -378,7 +402,7 @@ func runXref(ctx context.Context, args []string, env Env) int {
 }
 
 func runConstants(ctx context.Context, args []string, env Env) int {
-	f := newFlags("constants")
+	f := newFlags("constants", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -439,52 +463,6 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 	return emit(report, *jsonOut, f, env, func() { renderConstants(report, env.Stdout) })
 }
 
-func runConstrefs(ctx context.Context, args []string, env Env) int {
-	f := newFlags("constrefs")
-	jsonOut := f.JSON()
-	timeout := f.Timeout()
-	f.timeoutDefault("5m")
-	format := f.Loader()
-	targets := f.Address()
-	maxRefs := f.MaxRefs()
-	progress := f.Progress()
-	detail := f.Detail()
-	save := f.Save()
-	deterministic := f.Deterministic()
-	positionals, err := f.parse(args)
-	if err != nil {
-		return usageFail("constrefs", env, *jsonOut, err)
-	}
-	if len(positionals) != 1 {
-		return usageFail("constrefs", env, *jsonOut, fmt.Errorf("constrefs requires exactly one input\nusage: reify constrefs <file> --address 0xADDR"))
-	}
-	duration, err := parseTimeout(*timeout)
-	if err != nil {
-		return usageFail("constrefs", env, *jsonOut, err)
-	}
-	addresses, err := parseAddresses(*targets)
-	if err != nil {
-		return usageFail("constrefs", env, *jsonOut, err)
-	}
-	report := service.Xref(ctx, positionals[0], service.Options{
-		Timeout:             duration,
-		Format:              *format,
-		Targets:             addresses,
-		MaxRefs:             *maxRefs,
-		ValidateTargets:     true,
-		IncludeRelocations:  true,
-		IncludeDataPointers: true,
-		IncludeGOT:          true,
-		Progress:            progressReporter("constrefs", env, *progress),
-		Deterministic:       *deterministic,
-	})
-	if report.Command == "xref" {
-		report.Command = "constrefs"
-	}
-	report = finish(report, *detail, *save)
-	return emit(report, *jsonOut, f, env, func() { renderXref(report, env.Stdout) })
-}
-
 func progressReporter(command string, env Env, enabled bool) func(service.Progress) {
 	if !enabled {
 		return nil
@@ -502,13 +480,13 @@ func progressReporter(command string, env Env, enabled bool) func(service.Progre
 }
 
 func runSymbols(ctx context.Context, args []string, env Env) int {
-	f := newFlags("symbols")
+	f := newFlags("symbols", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
 	format := f.Loader()
 	maxSymbols := f.MaxSymbols()
-	*maxSymbols = -1
+	f.defaultInt("max-symbols", -1)
 	symbolsOffset := f.SymbolsOffset()
 	detail := f.Detail()
 	save := f.Save()
@@ -538,7 +516,7 @@ func runSource(ctx context.Context, args []string, env Env) int {
 }
 
 func runRelocs(ctx context.Context, args []string, env Env) int {
-	f := newFlags("relocs")
+	f := newFlags("relocs", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -563,7 +541,7 @@ func runRelocs(ctx context.Context, args []string, env Env) int {
 }
 
 func runDynamic(ctx context.Context, args []string, env Env) int {
-	f := newFlags("dynamic")
+	f := newFlags("dynamic", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -588,7 +566,7 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 }
 
 func runStrings(ctx context.Context, args []string, env Env) int {
-	f := newFlags("strings")
+	f := newFlags("strings", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -625,7 +603,7 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 }
 
 func runDump(ctx context.Context, args []string, env Env) int {
-	f := newFlags("dump")
+	f := newFlags("dump", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -670,7 +648,7 @@ func runDump(ctx context.Context, args []string, env Env) int {
 }
 
 func runAddr2Line(ctx context.Context, args []string, env Env) int {
-	f := newFlags("addr2line")
+	f := newFlags("addr2line", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -743,7 +721,7 @@ func parseAddresses(raw string) ([]uint64, error) {
 }
 
 func runJava(ctx context.Context, args []string, env Env) int {
-	f := newFlags("java")
+	f := newFlags("java", env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("5m")
@@ -779,7 +757,7 @@ func runJava(ctx context.Context, args []string, env Env) int {
 }
 
 func runMCP(ctx context.Context, args []string, env Env) int {
-	f := newFlags("mcp")
+	f := newFlags("mcp", env.Stderr)
 	positionals, err := f.parse(args)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "reify: %v\n", err)
@@ -858,8 +836,12 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		return ExitUsage
 	}
 	format := "json"
-	if options != nil && options.Format != "" {
-		format = options.Format
+	primary := ""
+	if options != nil {
+		if options.Format != "" {
+			format = options.Format
+		}
+		primary = options.Primary
 	}
 	switch {
 	case jsonOut:
@@ -867,16 +849,15 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 			fmt.Fprintf(env.Stderr, "reify: encode json: %v\n", err)
 			return ExitInternal
 		}
-	case format == "text" && report.OK && render != nil && options.JQ == "" && len(options.Fields) == 0 && len(options.Filters) == 0 &&
-		(report.Dump != nil || report.Line != nil || report.Dynamic != nil):
+	case format == "text" && report.OK && render != nil && (options == nil || (options.JQ == "" && len(options.Fields) == 0 && len(options.Filters) == 0)):
 		render()
 	case format == "table" || format == "text":
-		if err := writeTransformed(env.Stdout, value, format, options.Primary); err != nil {
+		if err := writeTransformed(env.Stdout, value, format, primary); err != nil {
 			fmt.Fprintf(env.Stderr, "reify: encode %s: %v\n", format, err)
 			return ExitInternal
 		}
 	case format == "json":
-		if err := writeTransformed(env.Stdout, value, "json", options.Primary); err != nil {
+		if err := writeTransformed(env.Stdout, value, "json", primary); err != nil {
 			fmt.Fprintf(env.Stderr, "reify: encode json: %v\n", err)
 			return ExitInternal
 		}
@@ -884,7 +865,11 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		render()
 	}
 	if report.Error != nil {
-		fmt.Fprintf(env.Stderr, "reify: %s: %s\n", report.Error.Code, report.Error.Message)
+		if strings.HasPrefix(report.Error.Message, report.Error.Code+":") {
+			fmt.Fprintf(env.Stderr, "reify: %s\n", report.Error.Message)
+		} else {
+			fmt.Fprintf(env.Stderr, "reify: %s: %s\n", report.Error.Code, report.Error.Message)
+		}
 		return exitFor(report.Error.Code)
 	}
 	return ExitOK
@@ -901,7 +886,7 @@ func writeAnyJSON(w io.Writer, value any, indent bool) error {
 
 func exitFor(code string) int {
 	switch code {
-	case schema.CodeUsage:
+	case schema.CodeUsage, schema.CodeAddrUnmapped, schema.CodeAddrOutOfRange:
 		return ExitUsage
 	case schema.CodeInputNotFound:
 		return ExitNotFound

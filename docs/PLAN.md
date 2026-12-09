@@ -43,7 +43,7 @@ reify/
 | `xref <path> --address A` | native 文件 | 引用 A 的指令与所属函数 | 同上 |
 | `extract <path> --addr A --kind K` | native 文件 | 按类型解码一个值 | 同上 |
 | `constants <path> --value V --kind K` | native 文件 | 常量搜索 | 同上 |
-| `constrefs <path> --address A` | native 文件 | 常量引用（复用 xref） | 同上 |
+| `xref <path> --address A` | native 文件 | 常量引用（复用 xref） | 同上 |
 | `relocs <path>` | native 文件 | 重定位表 | 同上 |
 | `dynamic <path>` | native 文件 | 动态依赖与动态符号 | 同上 |
 | `strings <path>` | native 文件 | 字符串池 | 同上 |

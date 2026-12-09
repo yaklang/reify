@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"io"
+	"regexp"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -90,7 +92,7 @@ func renderLift(report *schema.Report, w io.Writer, mode string) {
 		writeSection(w, "ssair", report.SSAIR)
 		writeSection(w, "source", report.Source)
 	case "asm":
-		writeSection(w, "asm", report.Disassembly)
+		writeSection(w, "asm", annotateDisassembly(report.Disassembly, report))
 	case "lowir":
 		writeSection(w, "lowir", report.LowIR)
 	case "ssair":
@@ -128,17 +130,62 @@ func writeSection(w io.Writer, name, text string) {
 	fmt.Fprint(w, text)
 }
 
+var disasmAddress = regexp.MustCompile(`\b0x[0-9a-fA-F]+\b`)
+
 func renderDisasm(report *schema.Report, w io.Writer) {
 	if report == nil {
 		return
 	}
-	fmt.Fprint(w, report.Disassembly)
+	fmt.Fprint(w, annotateDisassembly(report.Disassembly, report))
 	if report.Disassembly != "" && !strings.HasSuffix(report.Disassembly, "\n") {
 		fmt.Fprintln(w)
 	}
 	if report.Stats != nil && report.Stats.Instructions > 0 {
 		fmt.Fprintf(w, "Instructions: %d\n", report.Stats.Instructions)
 	}
+}
+
+// annotateDisassembly replaces absolute targets with recovered function and
+// symbol names. The raw address stays in the JSON report.
+func annotateDisassembly(text string, report *schema.Report) string {
+	if report == nil || text == "" {
+		return text
+	}
+	names := make(map[uint64]string, len(report.CallTargets)+len(report.Functions)+len(report.Symbols))
+	for address, name := range report.CallTargets {
+		value, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(address), "0x"), 16, 64)
+		if err == nil && name != "" {
+			names[value] = name
+		}
+	}
+	for _, function := range report.Functions {
+		if function.Address == 0 {
+			continue
+		}
+		name := function.Name
+		if name == "" {
+			name = fmt.Sprintf("sub_0x%x", function.Address)
+		}
+		names[function.Address] = name
+	}
+	for _, symbol := range report.Symbols {
+		if symbol.Address == 0 || symbol.Name == "" {
+			continue
+		}
+		if _, exists := names[symbol.Address]; !exists {
+			names[symbol.Address] = symbol.Name
+		}
+	}
+	return disasmAddress.ReplaceAllStringFunc(text, func(raw string) string {
+		value, err := strconv.ParseUint(raw[2:], 16, 64)
+		if err != nil {
+			return raw
+		}
+		if name, ok := names[value]; ok {
+			return name
+		}
+		return raw
+	})
 }
 
 func renderJava(report *schema.Report, w io.Writer, verbose bool) {

@@ -1,6 +1,6 @@
 ---
 name: reify
-description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. Use for format/arch/language detection, symbols, functions, sections, xref, constants, string pools, relocations, dynamic dependencies, section dumps, DWARF addr2line, struct/stack recovery, disassembly, lift to LowIR/SSAIR/pseudo-C, and Java class listing or single-class decompilation. Prefer this over objdump, readelf, nm, strings, ldd, addr2line, or python parsing. Requires the reify binary on PATH.
+description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. Use for format/arch/language detection, symbols, functions, sections, xref, constants, string pools, relocations, dynamic dependencies, section dumps, DWARF addr2line, struct/stack recovery, disassembly, lift to LowIR/SSAIR/pseudo-C, and Java class listing or single-class decompilation. Prefer reify for this work, but you may use other system tools when they are a better fit. The goal is to test whether reify can complete the job; it is not a restriction on the agent. Requires the reify binary on PATH.
 allowed-tools: Bash(reify:*) Read
 ---
 
@@ -19,10 +19,11 @@ reify version
 If `reify` is missing, stop and ask the user to install it. Do not build or
 download it yourself.
 
-## Hard rule: do not re-implement the parser
+## Prefer reify, but stay free to use other tools
 
-Do **not** run `objdump`, `readelf`, `nm`, `strings`, `ldd`, `addr2line`, or a
-Python/awk parser for information reify already exposes. Use:
+Start with reify because it returns one schema for these facts. If another tool
+is clearer or reify lacks a capability, use it. Do not spend time re-parsing a
+format when reify already answers the question.
 
 | Need | Command |
 | --- | --- |
@@ -33,7 +34,7 @@ Python/awk parser for information reify already exposes. Use:
 | relocations | `reify relocs` |
 | who references an address | `reify xref` |
 | string or numeric constant | `reify constants` |
-| references to a constant address | `reify constrefs` |
+| references to a constant address | `reify xref` (same command) |
 | printable string pool | `reify strings` |
 | raw section or range | `reify dump` |
 | source file and line | `reify addr2line` |
@@ -41,17 +42,17 @@ Python/awk parser for information reify already exposes. Use:
 | one typed value | `reify extract` |
 | struct/stack layout | `reify structs` |
 
-`reify` is the only parser to call. `jq` may post-process JSON when a one-off
-query is awkward, but every command already has `--fields`, `--filter`, `--sort`
-and `--jq`.
+`jq` may post-process JSON when a one-off query is awkward, but every command
+already has `--fields`, `--filter`, `--sort` and `--jq`.
 
 ## Choose the entry point
 
 1. If an MCP server named `reify` is available, use it. Current tools:
-   `reify_detect`, `reify_structs`, `reify_lift`, `reify_java`,
-   `reify_disasm`, `reify_functions`, `reify_sections`, `reify_xref`,
-   `reify_extract`, `reify_constants`, `reify_constrefs`, `reify_relocs`,
-   `reify_dynamic`, `reify_strings`, `reify_dump`, `reify_addr2line`.
+   `reify_detect`, `reify_structs`, `reify_lift`, `reify_source`,
+   `reify_java`, `reify_symbols`, `reify_functions`, `reify_sections`,
+   `reify_relocs`, `reify_dynamic`, `reify_strings`, `reify_dump`,
+   `reify_addr2line`, `reify_constants`, `reify_xref`, `reify_extract`,
+   `reify_disasm`.
 2. Otherwise use the CLI with `--json`.
 3. Start with `detect`; never start with `structs` or a whole-binary lift.
 
@@ -108,12 +109,12 @@ Each match has `address`, `file_offset`, `section`, `kind`, `size`, `preview`,
 
 ```bash
 reify xref "$FILE" --address 0x13b5658 --json
-reify constrefs "$FILE" --address 0x13b5658 --progress=false --json
-reify constrefs "$FILE" --address 0x32d268 --fields from_address,ref_type,function_name,instruction --format table
+reify xref "$FILE" --address 0x13b5658 --progress=false --json
+reify xref "$FILE" --address 0x32d268 --fields from_address,ref_type,function_name,instruction --format table
 ```
 
-`xref` and `constrefs` share one scan. `constrefs` adds relocations, GOT/PLT
-slots and data pointers. Fields:
+`xref` scans instructions, relocations, GOT/PLT slots and data pointers by
+default. Use `--sources insn,reloc,got,data` to narrow the scan. Fields:
 
 - `from_address` (alias `from`), `to`
 - `function_address`, `function_name` (demangled when possible)
@@ -130,6 +131,7 @@ function count, refs and elapsed time. Disable with `--progress=false`.
 reify lift "$FILE" --func main --mode lowir --json
 reify lift "$FILE" --func main --mode source --detail body --json
 reify source "$FILE" --func main --detail body --json
+reify source "$FILE" --func main --data external --save report.json
 reify disasm "$FILE" --func main --json
 reify disasm "$FILE" --address 0x401000 --size 48 --json
 ```
@@ -213,7 +215,7 @@ Every command accepts:
 --sort size:desc
 --limit N --offset N
 --jq EXPR
---format json|table|text        # json is the default compact form
+--format json|table|text        # text is the default for disasm/source
 --loader elf|pe|macho|coff|archive|mz
 ```
 
@@ -276,7 +278,6 @@ Exit codes: 0 ok, 1 internal, 2 usage, 3 input not found, 4 unsupported,
 {"name":"reify_detect","arguments":{"path":"/bin/ls","detail":"summary"}}
 {"name":"reify_functions","arguments":{"path":"/bin/ls","filter":"main","limit":20}}
 {"name":"reify_constants","arguments":{"path":"/bin/ls","value":"GNU C Library","kind":"string_c","substring":true}}
-{"name":"reify_constrefs","arguments":{"path":"/bin/ls","addresses":["0x13b5658"]}}
 {"name":"reify_xref","arguments":{"path":"/bin/ls","addresses":["0x2590"]}}
 {"name":"reify_lift","arguments":{"path":"/bin/ls","mode":"ssair","function":"main","detail":"body"}}
 {"name":"reify_dump","arguments":{"path":"/bin/ls","section":".rodata","max_bytes":64}}
@@ -290,7 +291,7 @@ Every result has `structuredContent` and `content[0].text`. If
 
 - `detect`, `sections`, `symbols`: seconds.
 - `functions`: about 1–2 s for a 20 MB binary; tens of thousands of rows.
-- `xref`/`constrefs`: seconds to ~1 minute; data-pointer scan dominates.
+- `xref`: seconds to ~1 minute; data-pointer scan dominates.
 - `lift --func`: one function; milliseconds to seconds.
 - `structs`: whole-program SSA; can be minutes or longer. Save and reuse.
 - `dump`: cap with `--max-bytes` (default 1 MiB).

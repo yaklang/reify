@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yaklang/reify"
+	"github.com/yaklang/reify/internal/command"
 	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
 )
@@ -246,6 +247,17 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "body"))
+	case "reify_source":
+		var args liftArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Lift(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), Mode: "source", Func: args.Function,
+			Address: args.Address, Size: args.Size, StrictBoundary: args.StrictBoundary,
+			Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "body"))
 	case "reify_java":
 		var args javaArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -266,6 +278,21 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			StrictBoundary: args.StrictBoundary, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "body"))
+	case "reify_symbols":
+		var args symbolsArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		maxSymbols := args.MaxSymbols
+		if maxSymbols == 0 {
+			maxSymbols = -1
+		}
+		report = service.Detect(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), MaxSymbols: maxSymbols, SymbolsOffset: args.SymbolsOffset,
+			Deterministic: args.Deterministic,
+		})
+		report.Command = "symbols"
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_functions":
 		var args functionsArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -311,25 +338,6 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			ConstantEndian: args.Endian, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
-	case "reify_constrefs":
-		var args constrefsArgs
-		if err := decodeArgs(params.Arguments, &args); err != nil {
-			return nil, &rpcError{Code: -32602, Message: err.Error()}
-		}
-		targets, err := parseMCPAddresses(args.Addresses)
-		if err != nil {
-			return nil, &rpcError{Code: -32602, Message: err.Error()}
-		}
-		report = service.Xref(ctx, args.Path, service.Options{
-			Timeout: args.timeout(), Targets: targets, MaxRefs: args.MaxRefs,
-			ValidateTargets:    true,
-			IncludeRelocations: true, IncludeDataPointers: true, IncludeGOT: true,
-			Deterministic: args.Deterministic,
-		})
-		if report.Command == "xref" {
-			report.Command = "constrefs"
-		}
-		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_relocs":
 		var args simpleArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -349,6 +357,12 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		if args.Limit == 0 {
+			args.Limit = 200
+		}
+		if args.Encoding == "" {
+			args.Encoding = "utf8"
+		}
 		report = service.Strings(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), StringsMinLen: args.MinLen, StringsSections: args.Sections,
 			StringsEncoding: args.Encoding, ListLimit: args.Limit, ListOffset: args.Offset,
@@ -360,9 +374,13 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		address, err := parseMCPAddress(args.Address)
-		if err != nil {
-			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		address := uint64(0)
+		if args.Address != "" {
+			parsed, err := parseMCPAddress(args.Address)
+			if err != nil {
+				return nil, &rpcError{Code: -32602, Message: err.Error()}
+			}
+			address = parsed
 		}
 		report = service.Dump(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), DumpSection: args.Section, DumpAddress: address,
@@ -391,8 +409,15 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		selected, err := command.ParseXrefSources(args.Sources)
+		if err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
 		report = service.Xref(ctx, args.Path, service.Options{
-			Timeout: args.timeout(), Targets: targets, MaxRefs: args.MaxRefs, Deterministic: args.Deterministic,
+			Timeout: args.timeout(), Targets: targets, MaxRefs: args.MaxRefs,
+			SkipInstructions: !selected.Instructions, IncludeRelocations: selected.Relocations,
+			IncludeDataPointers: selected.DataPointers, IncludeGOT: selected.GOT,
+			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_extract":
@@ -495,6 +520,17 @@ type disasmArgs struct {
 	Deterministic  bool    `json:"deterministic"`
 }
 
+type symbolsArgs struct {
+	Path           string  `json:"path"`
+	MaxSymbols     int     `json:"max_symbols"`
+	SymbolsOffset  int     `json:"symbols_offset"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a symbolsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
 type functionsArgs struct {
 	Path           string  `json:"path"`
 	Filter         string  `json:"filter"`
@@ -530,6 +566,7 @@ type extractArgs struct {
 type xrefArgs struct {
 	Path           string   `json:"path"`
 	Addresses      []string `json:"addresses"`
+	Sources        string   `json:"sources"`
 	MaxRefs        int      `json:"max_refs"`
 	TimeoutSeconds float64  `json:"timeout_seconds"`
 	Detail         string   `json:"detail"`
@@ -572,7 +609,6 @@ func (a sectionsArgs) timeout() time.Duration  { return seconds(a.TimeoutSeconds
 func (a xrefArgs) timeout() time.Duration      { return seconds(a.TimeoutSeconds) }
 func (a extractArgs) timeout() time.Duration   { return seconds(a.TimeoutSeconds) }
 func (a constantsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
-func (a constrefsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 
 func detail(value, fallback string) string {
 	if value == "" {
@@ -606,15 +642,6 @@ type constantsArgs struct {
 	TimeoutSeconds  float64  `json:"timeout_seconds"`
 	Detail          string   `json:"detail"`
 	Deterministic   bool     `json:"deterministic"`
-}
-
-type constrefsArgs struct {
-	Path           string   `json:"path"`
-	Addresses      []string `json:"addresses"`
-	MaxRefs        int      `json:"max_refs"`
-	TimeoutSeconds float64  `json:"timeout_seconds"`
-	Detail         string   `json:"detail"`
-	Deterministic  bool     `json:"deterministic"`
 }
 
 type simpleArgs struct {
@@ -717,6 +744,22 @@ func tools() []map[string]any {
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},
 		{
+			"name":        "reify_source",
+			"title":       "Decompile one function to C",
+			"description": "Render one recovered function as pseudo-C. The function name, address or size selects the body; data sections may be external. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"function":        map[string]any{"type": "string", "description": "function name or recovered boundary"},
+				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
+				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
 			"name":        "reify_java",
 			"title":       "Inspect or decompile Java",
 			"description": "List classes, fields and methods in a .class, .jar/.war/.zip or directory. With class and source=true, decompile that one class. Read-only.",
@@ -726,6 +769,21 @@ func tools() []map[string]any {
 				"source":          map[string]any{"type": "boolean", "description": "decompile the selected class"},
 				"max_classes":     map[string]any{"type": "integer", "description": "cap parsed classes; default 200, -1 removes the cap"},
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N classes"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_symbols",
+			"title":       "List symbols",
+			"description": "List symbols with address, size, kind and demangled name. Dynamic symbols are included. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols; -1 returns all, 0 uses the default"},
+				"symbols_offset":  map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -853,27 +911,13 @@ func tools() []map[string]any {
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},
 		{
-			"name":        "reify_constrefs",
-			"title":       "Find constant references",
-			"description": "Find references to a constant address through the same xref scan, with relocations, GOT/PLT slots and data pointers enabled. Output is the xref structure. Read-only.",
-			"inputSchema": objectSchema(map[string]any{
-				"path":            path,
-				"addresses":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "constant addresses such as 0x13b5658"},
-				"max_refs":        map[string]any{"type": "integer", "minimum": 0, "description": "cap the number of hits"},
-				"timeout_seconds": timeout,
-				"detail":          detail,
-				"deterministic":   deterministic,
-			}, []string{"path", "addresses"}),
-			"outputSchema": outputSchema(),
-			"annotations":  map[string]any{"readOnlyHint": true},
-		},
-		{
 			"name":        "reify_xref",
 			"title":       "Find references",
-			"description": "Find direct instructions that reference requested image addresses. Each hit carries the containing function and exact/heuristic confidence. Read-only.",
+			"description": "Find references to requested image addresses from every source: instructions (absolute/rip-relative), relocations, GOT/PLT slots and data pointers. This is also the constant-reference entry point; a constant search followed by xref gives its users. Each hit carries the containing function and exact/heuristic confidence. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"addresses":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "image addresses such as 0x13b5658"},
+				"sources":         map[string]any{"type": "string", "description": "comma-separated sources: insn,reloc,got,data; default all"},
 				"max_refs":        map[string]any{"type": "integer", "minimum": 0, "description": "cap the number of hits"},
 				"timeout_seconds": timeout,
 				"detail":          detail,

@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/yaklang/reify/internal/command"
 )
 
 func TestServerInitializeListAndDetect(t *testing.T) {
@@ -59,8 +61,8 @@ func TestServerInitializeListAndDetect(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Result.Tools) != 16 {
-		t.Fatalf("want 16 tools, got %d", len(list.Result.Tools))
+	if len(list.Result.Tools) != 17 {
+		t.Fatalf("want 17 tools, got %d", len(list.Result.Tools))
 	}
 	var call struct {
 		Result struct {
@@ -94,5 +96,33 @@ func TestUnknownToolIsProtocolError(t *testing.T) {
 	}
 	if response.Error.Code != -32602 {
 		t.Fatalf("code=%d", response.Error.Code)
+	}
+}
+
+func TestToolCatalogueMatchesCommandSpec(t *testing.T) {
+	got := make(map[string]bool)
+	for _, tool := range tools() {
+		name, _ := tool["name"].(string)
+		got[name] = true
+	}
+	want := make(map[string]bool)
+	for _, spec := range command.MCP() {
+		want[spec.MCPName()] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("tool count: got %d want %d (%v vs %v)", len(got), len(want), got, want)
+	}
+	for name := range want {
+		if !got[name] {
+			t.Errorf("missing MCP tool %s", name)
+		}
+	}
+	for name := range got {
+		if !want[name] {
+			t.Errorf("unexpected MCP tool %s", name)
+		}
+	}
+	if got["reify_constrefs"] {
+		t.Error("reify_constrefs must be removed")
 	}
 }

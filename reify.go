@@ -139,8 +139,8 @@ type Options struct {
 	ConstantMaxRawBytes     uint64
 	ConstantMaxPreview      uint64
 	ConstantEndian          string
-	// ValidateTargets rejects an address outside a file-backed section.
-	ValidateTargets bool
+	// SkipInstructions narrows xref to non-instruction sources.
+	SkipInstructions bool
 	// String pool controls.
 	StringsMinLen   uint64
 	StringsEncoding string
@@ -159,6 +159,7 @@ type Options struct {
 	IncludeRelocations  bool
 	IncludeDataPointers bool
 	IncludeGOT          bool
+	IncludeCallTargets  bool
 	Progress            func(service.Progress)
 }
 
@@ -224,10 +225,11 @@ func options(o Options) service.Options {
 		LineAddress:             o.LineAddress,
 		ListLimit:               o.ListLimit,
 		ListOffset:              o.ListOffset,
-		ValidateTargets:         o.ValidateTargets,
+		SkipInstructions:        o.SkipInstructions,
 		IncludeRelocations:      o.IncludeRelocations,
 		IncludeDataPointers:     o.IncludeDataPointers,
 		IncludeGOT:              o.IncludeGOT,
+		IncludeCallTargets:      o.IncludeCallTargets,
 		Progress:                o.Progress,
 	}
 }

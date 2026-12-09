@@ -287,7 +287,7 @@ func primaryKey(command string) string {
 	switch command {
 	case "constants":
 		return "constants"
-	case "xref", "constrefs":
+	case "xref":
 		return "xrefs"
 	case "strings":
 		return "strings"

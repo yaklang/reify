@@ -22,7 +22,7 @@ reify 只负责选择后端、限制请求范围、保证结果可复现。
 
 > **状态：v0.2 入口准备。** 当前可运行 `detect`、`structs`、`lift`、`source`、
 > `java`、`disasm`、`functions`、`symbols`、`sections`、`xref`、`extract`、
-> `constants`、`constrefs`、`relocs`、`dynamic`、`strings`、`dump`、
+> `constants`、`relocs`、`dynamic`、`strings`、`dump`、
 > `addr2line`、`mcp`、`version`。`capabilities`、`index`、`show`、`search`、
 > `evidence`、`program`、`job` 仍是冻结的 v0.2 契约。
 
@@ -95,7 +95,7 @@ reify extract /bin/ls --addr 0x2590 --kind string_c --json
 reify symbols /bin/ls --max-symbols -1 --json
 reify source /bin/ls --func main --json
 reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring --json
-reify constrefs /bin/ls --address 0x1f0000 --progress=false --json
+reify xref /bin/ls --address 0x1f0000 --progress=false --json
 reify relocs /bin/ls --limit 5 --json
 reify dynamic /bin/ls --json
 reify strings /bin/ls --min-len 8 --limit 5 --json
@@ -115,7 +115,7 @@ reify version
 --sort name[:asc|desc]
 --limit N --offset N
 --jq '.sections[] | .name'
---format json|table|text        # json 为默认紧凑格式
+--format json|table|text        # disasm/source 默认 text
 --loader elf|pe|macho|coff|archive|mz
 ```
 
@@ -190,10 +190,11 @@ CLI 与 MCP 共用同一信封：
 reify mcp
 ```
 
-当前工具：`reify_detect`、`reify_structs`、`reify_lift`、`reify_java`、
-`reify_disasm`、`reify_functions`、`reify_sections`、`reify_xref`、
-`reify_extract`、`reify_constants`、`reify_constrefs`、`reify_relocs`、
-`reify_dynamic`、`reify_strings`、`reify_dump`、`reify_addr2line`。v0.2
+当前工具：`reify_detect`、`reify_structs`、`reify_lift`、`reify_source`、
+`reify_java`、`reify_symbols`、`reify_functions`、`reify_sections`、
+`reify_relocs`、`reify_dynamic`、`reify_strings`、`reify_dump`、
+`reify_addr2line`、`reify_constants`、`reify_xref`、`reify_extract`、
+`reify_disasm`。v0.2
 契约新增 `reify_capabilities`、`reify_index`、`reify_show`、`reify_search`、
 `reify_evidence`、`reify_program`，以及控制面工具 `reify_job`。
 

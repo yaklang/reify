@@ -23,7 +23,7 @@ right one, bounds the request, and makes the result reproducible.
 
 > **Status: v0.2 entry preparation.** Runnable today: `detect`, `structs`,
 > `lift`, `source`, `java`, `disasm`, `functions`, `symbols`, `sections`,
-> `xref`, `extract`, `constants`, `constrefs`, `relocs`, `dynamic`, `strings`,
+> `xref`, `extract`, `constants`, `relocs`, `dynamic`, `strings`,
 > `dump`, `addr2line`, `mcp`, and `version`. `capabilities`, `index`, `show`,
 > `search`, `evidence`, `program`, and `job` remain the frozen v0.2 contract.
 
@@ -99,7 +99,7 @@ reify extract /bin/ls --addr 0x2590 --kind string_c --json
 reify symbols /bin/ls --max-symbols -1 --json
 reify source /bin/ls --func main --json
 reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring --json
-reify constrefs /bin/ls --address 0x1f0000 --progress=false --json
+reify xref /bin/ls --address 0x1f0000 --progress=false --json
 reify relocs /bin/ls --limit 5 --json
 reify dynamic /bin/ls --json
 reify strings /bin/ls --min-len 8 --limit 5 --json
@@ -120,7 +120,7 @@ Every command accepts the same flags:
 --sort name[:asc|desc]
 --limit N --offset N
 --jq '.sections[] | .name'
---format json|table|text        # json is the default compact form
+--format json|table|text        # text is the default for disasm/source
 --loader elf|pe|macho|coff|archive|mz
 ```
 
@@ -196,10 +196,11 @@ handle `job:<ULID>`.
 reify mcp
 ```
 
-Current tools: `reify_detect`, `reify_structs`, `reify_lift`, `reify_java`,
-`reify_disasm`, `reify_functions`, `reify_sections`, `reify_xref`,
-`reify_extract`, `reify_constants`, `reify_constrefs`, `reify_relocs`,
-`reify_dynamic`, `reify_strings`, `reify_dump`, `reify_addr2line`. The v0.2
+Current tools: `reify_detect`, `reify_structs`, `reify_lift`, `reify_source`,
+`reify_java`, `reify_symbols`, `reify_functions`, `reify_sections`,
+`reify_relocs`, `reify_dynamic`, `reify_strings`, `reify_dump`,
+`reify_addr2line`, `reify_constants`, `reify_xref`, `reify_extract`,
+`reify_disasm`. The v0.2
 contract adds `reify_capabilities`, `reify_index`, `reify_show`, `reify_search`,
 `reify_evidence`, `reify_program`, and the control-plane tool `reify_job`.
 

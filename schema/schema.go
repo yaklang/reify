@@ -39,6 +39,8 @@ const (
 	CodeTimeout          = "timeout"
 	CodeClassNotFound    = "class_not_found"
 	CodeInternal         = "internal_error"
+	CodeAddrUnmapped     = "E_ADDR_UNMAPPED"
+	CodeAddrOutOfRange   = "E_ADDR_OUT_OF_RANGE"
 )
 
 // Report is the unified answer. Exactly one command fills the relevant
@@ -61,6 +63,7 @@ type Report struct {
 	// ByteOrder is little or big.
 	ByteOrder string `json:"byte_order,omitempty"`
 	Language  string `json:"language,omitempty"`
+	Runtime   string `json:"runtime,omitempty"`
 
 	Symbols   []Symbol   `json:"symbols,omitempty"`
 	Functions []Function `json:"functions,omitempty"`
@@ -70,7 +73,7 @@ type Report struct {
 	Structs          []Struct          `json:"structs,omitempty"`
 	Stack            []StackVar        `json:"stack,omitempty"`
 	Sections         []Section         `json:"sections,omitempty"`
-	Xrefs            []Xref            `json:"xrefs,omitempty"`
+	Xrefs            []Xref            `json:"xrefs"`
 	Constants        []Constant        `json:"constants,omitempty"`
 	Relocations      []Relocation      `json:"relocations,omitempty"`
 	Dynamic          *DynamicInfo      `json:"dynamic,omitempty"`
@@ -92,6 +95,11 @@ type Report struct {
 	// beside the saved report. Bytes are never encoded; the CLI writes them to
 	// Path first.
 	DataFiles []DataFile `json:"data_files,omitempty"`
+
+	// CallTargets maps a text address to the recovered function name that owns
+	// it. It lets renderers name internal call targets that fall outside the
+	// paginated Functions list.
+	CallTargets map[string]string `json:"call_targets,omitempty"`
 
 	// Extract is the typed data extraction result.
 	Extract *ExtractedData `json:"extract,omitempty"`

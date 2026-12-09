@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -33,9 +34,13 @@ func TestFlagsBoolDoesNotEatValue(t *testing.T) {
 	}
 }
 
-func TestFlagsRejectUnknown(t *testing.T) {
-	f := newFlags("detect")
-	if _, err := f.parse([]string{"--nope"}); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+func TestFlagsIgnoreUnknownWithWarning(t *testing.T) {
+	var warnings bytes.Buffer
+	f := newFlags("detect", &warnings)
+	if _, err := f.parse([]string{"--nope"}); err != nil {
 		t.Fatalf("err=%v", err)
+	}
+	if !strings.Contains(warnings.String(), "unknown flag") || !strings.Contains(warnings.String(), "--nope") {
+		t.Fatalf("warnings=%q", warnings.String())
 	}
 }

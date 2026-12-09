@@ -8,9 +8,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 
+	cli "github.com/yaklang/yaklang/common/urfavecli"
+
 	"github.com/yaklang/reify"
+	"github.com/yaklang/reify/internal/command"
 )
 
 // Exit codes are part of the CLI contract.
@@ -46,8 +51,31 @@ func Run(ctx context.Context, args []string, env Env) int {
 		printUsage(env.Stderr)
 		return ExitUsage
 	}
+	// Common flags are advertised as global. Accept them before the command
+	// and move them after it, where the per-command parser sees them.
+	common := make([]string, 0, 2)
+	for len(args) > 0 {
+		switch {
+		case args[0] == "--json":
+			common = append(common, args[0])
+			args = args[1:]
+		case strings.HasPrefix(args[0], "--timeout="):
+			common = append(common, args[0])
+			args = args[1:]
+		case args[0] == "--timeout" && len(args) > 1:
+			common = append(common, args[0], args[1])
+			args = args[2:]
+		default:
+			goto commandReady
+		}
+	}
+commandReady:
+	if len(args) == 0 {
+		printUsage(env.Stderr)
+		return ExitUsage
+	}
 	command := args[0]
-	rest := args[1:]
+	rest := append(common, args[1:]...)
 	if containsHelp(rest) {
 		if text, ok := commandHelp[command]; ok {
 			fmt.Fprint(env.Stdout, text)
@@ -87,8 +115,6 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return runExtract(ctx, rest, env)
 	case "constants":
 		return runConstants(ctx, rest, env)
-	case "constrefs":
-		return runConstrefs(ctx, rest, env)
 	case "java":
 		return runJava(ctx, rest, env)
 	case "relocs":
@@ -156,12 +182,14 @@ symbol table does not carry. --limit -1 prints all.
 List image sections with vaddr, file offset, sizes, flags, executable and
 file_backed facts.
 `,
-	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--max-refs N]
-                    [--relocations] [--data-pointers] [--got] [--progress=false] [--json]
+	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--addr 0xADDR] [--sources insn,reloc,got,data]
+                    [--max-refs N] [--progress=false] [--json]
 
-List direct references to the requested image addresses. Hits carry the
-containing function and a confidence of exact or heuristic. Progress is printed
-to stderr by default.
+List direct references to the requested image addresses. All sources are on by
+default: instructions (absolute/rip-relative), relocations, GOT/PLT slots and
+data pointers. Hits carry the containing function and a confidence of exact or
+heuristic. Use --sources to narrow the scan. Progress is printed to stderr by
+default.
 `,
 	"constants": `usage: reify constants <file> --value VALUE [--kind KIND] [--min-len N] [--max-len N]
                         [--section NAME] [--encoding utf8|ascii|utf16le|utf16be]
@@ -173,13 +201,7 @@ extract: string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32,
 f64, ptr. Matches carry address, file offset, section, preview, raw_hex and a
 same-value group id.
 `,
-	"constrefs": `usage: reify constrefs <file> --address 0xADDR [--max-refs N] [--json]
 
-Find references to a constant address through the same xref scan. Relocations,
-GOT/PLT slots and data pointers are enabled by default. Output is the xref
-structure: from_address, function_address, function_name, instruction, ref_type,
-section and confidence.
-`,
 	"extract": `usage: reify extract <file> --addr 0xADDR [--kind KIND] [--size N] [--max-bytes N]
                      [--endian auto|little|big] [--file-offset] [--json]
 
@@ -215,9 +237,10 @@ E_NO_DEBUG_INFO instead of a fabricated file and line.
 
 List symbols, including dynamic symbols and demangled C++ names.
 `,
-	"source": `usage: reify source <file> --func NAME|--address A --size N [--detail body|summary] [--json]
+	"source": `usage: reify source <file> --func NAME|--address A --size N [--data inline|external --save PATH] [--detail body|summary] [--format text|json] [--json]
 
 Lift one function to pseudo-C reconstructed from SSA. Alias for lift --mode source.
+Use --data external --save to keep data blobs out of the C file.
 `,
 	"java": `usage: reify java <file.class|file.jar|dir> [--class NAME] [--source] [--max-classes N] [--offset N] [--verbose] [--json]
 `,
@@ -240,28 +263,11 @@ Usage:
   reify <command> [flags] <input>
 
 Commands:
-  detect    identify format, architecture, language, symbols and functions
-  structs   recover aggregate layouts from SSA memory facts (native images)
-  lift      lift code to asm, lowir, ssair or source
-  disasm    render assembly (shorthand for lift --mode asm)
-  functions list recovered function boundaries (symbols, .eh_frame, scan)
-  symbols   list symbols with address, size, kind and demangled name
-  sections  list image sections with vaddr, offset, flags and permissions
-  xref      list direct references to an address
-  extract   decode one typed value (string, integer, float, pointer) at an address
-  constants search a string or numeric constant across sections
-  constrefs find references to a constant address (xref with reloc/GOT/data sources)
-  strings   extract printable string runs with addresses
-  relocs    list loader relocations
-  dynamic   list dynamic dependencies and symbols
-  dump      dump a section or range as hex and ASCII
-  addr2line map an address through DWARF line info
-  source    lift one function to pseudo-C (alias: lift --mode source)
-  java      list classes and methods in .class/.jar, or decompile one class
-  mcp       run the MCP server on stdio
-  version   print the version
-  help      print this help
-
+`)
+	for _, spec := range command.CLI() {
+		fmt.Fprintf(w, "  %-9s %s\n", spec.Name, spec.Summary)
+	}
+	fmt.Fprint(w, `
 Common flags:
   --json              print the unified JSON envelope
   --timeout DURATION  per-call deadline (default 10m; detect 60s, java 5m)
@@ -281,6 +287,7 @@ Exit codes:
 type flags struct {
 	command      string
 	set          *flag.FlagSet
+	warn         io.Writer
 	fields       *string
 	filters      stringList
 	outputFormat *string
@@ -290,11 +297,15 @@ type flags struct {
 	offset       *int
 }
 
-func newFlags(name string) *flags {
+func newFlags(name string, stderr ...io.Writer) *flags {
 	set := flag.NewFlagSet(name, flag.ContinueOnError)
 	set.SetOutput(io.Discard)
 	set.Usage = func() {}
-	f := &flags{command: name, set: set}
+	warn := io.Writer(os.Stderr)
+	if len(stderr) > 0 && stderr[0] != nil {
+		warn = stderr[0]
+	}
+	f := &flags{command: name, set: set, warn: warn}
 	f.fields = set.String("fields", "", "comma-separated field projection for list records")
 	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
 	f.outputFormat = set.String("format", "json", "output format: json, table or text")
@@ -303,18 +314,46 @@ func newFlags(name string) *flags {
 	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
 	if name == "detect" || name == "symbols" {
 		*f.limit = -1
+		if definition := set.Lookup("limit"); definition != nil {
+			definition.DefValue = "-1"
+		}
 	}
 	f.offset = set.Int("offset", 0, "skip the first N records of the primary list")
 	return f
 }
 
-func (f *flags) JSON() *bool      { return f.set.Bool("json", false, "print the unified JSON envelope") }
+func (f *flags) JSON() *bool { return f.set.Bool("json", false, "print the unified JSON envelope") }
+
+// defaultOutputFormat changes the --format default before parsing. An explicit
+// --format on the command line still wins.
+func (f *flags) OutputFormat() string {
+	if f.outputFormat == nil {
+		return ""
+	}
+	return *f.outputFormat
+}
+
+func (f *flags) defaultOutputFormat(value string) {
+	if f.outputFormat != nil {
+		*f.outputFormat = value
+	}
+	if definition := f.set.Lookup("format"); definition != nil {
+		definition.DefValue = value
+	}
+}
 func (f *flags) Timeout() *string { return f.set.String("timeout", "10m", "per-call deadline") }
 func (f *flags) Loader() *string {
 	return f.set.String("loader", "", "force a native loader: elf, pe, macho, coff, archive, mz")
 }
 func (f *flags) MaxSymbols() *int {
 	return f.set.Int("max-symbols", 500, "maximum symbols in the report; 0 keeps the default, -1 removes the cap")
+}
+
+func (f *flags) defaultInt(name string, value int) {
+	if definition := f.set.Lookup(name); definition != nil {
+		definition.DefValue = strconv.Itoa(value)
+		_ = definition.Value.Set(strconv.Itoa(value))
+	}
 }
 func (f *flags) SymbolsOffset() *int {
 	return f.set.Int("symbols-offset", 0, "skip the first N symbols before the cap applies")
@@ -416,16 +455,8 @@ func (f *flags) Progress() *bool {
 	return f.set.Bool("progress", true, "print scan progress to stderr")
 }
 
-func (f *flags) Relocations() *bool {
-	return f.set.Bool("relocations", false, "include relocation-table references in xref")
-}
-
-func (f *flags) DataPointers() *bool {
-	return f.set.Bool("data-pointers", false, "include pointer-sized data references in xref")
-}
-
-func (f *flags) GOT() *bool {
-	return f.set.Bool("got", false, "include GOT/PLT slot references in xref")
+func (f *flags) Sources() *string {
+	return f.set.String("sources", "", "xref sources: insn,reloc,got,data; default all")
 }
 
 // stringList is a repeatable string flag.
@@ -482,7 +513,9 @@ func (f *flags) Deterministic() *bool {
 	return f.set.Bool("deterministic", false, "clear timing fields for byte-identical repeat runs")
 }
 
-// parse parses arguments with flags interleaved with positionals.
+// parse parses arguments with flags interleaved with positionals. Flag
+// parsing is delegated to the shared yaklang urfavecli library; unknown flags
+// are ignored with a warning so an agent cannot turn a typo into a panic.
 func (f *flags) parse(args []string) ([]string, error) {
 	flagArgs := make([]string, 0, len(args))
 	positionals := make([]string, 0, len(args))
@@ -499,7 +532,10 @@ func (f *flags) parse(args []string) ([]string, error) {
 			}
 			definition := f.set.Lookup(name)
 			if definition == nil {
-				return nil, fmt.Errorf("unknown flag %q", arg)
+				if f.warn != nil {
+					fmt.Fprintf(f.warn, "reify: warning: unknown flag %q (ignored)\n", arg)
+				}
+				continue
 			}
 			flagArgs = append(flagArgs, arg)
 			if !isBoolFlag(definition) && !strings.Contains(arg, "=") {
@@ -513,10 +549,93 @@ func (f *flags) parse(args []string) ([]string, error) {
 		}
 		positionals = append(positionals, arg)
 	}
-	if err := f.set.Parse(flagArgs); err != nil {
+	if err := f.parseShared(flagArgs); err != nil {
 		return nil, err
 	}
 	return positionals, nil
+}
+
+func (f *flags) parseShared(args []string) error {
+	command := cli.Command{
+		Name:   f.command,
+		Flags:  f.sharedFlags(),
+		Action: func(c *cli.Context) error { f.applyShared(c); return nil },
+	}
+	app := cli.NewApp()
+	app.Name = "reify"
+	app.HideHelp = true
+	app.HideVersion = true
+	app.IgnoreUnknownFlags = true
+	app.Writer = io.Discard
+	app.ErrWriter = io.Discard
+	app.Commands = []cli.Command{command}
+	argv := append([]string{"reify", f.command}, args...)
+	if err := app.Run(argv); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (f *flags) sharedFlags() []cli.Flag {
+	flags := make([]cli.Flag, 0)
+	f.set.VisitAll(func(definition *flag.Flag) {
+		switch value := definition.Value.(type) {
+		case *stringList:
+			flags = append(flags, cli.StringSliceFlag{Name: definition.Name, Usage: definition.Usage})
+		case interface{ IsBoolFlag() bool }:
+			flags = append(flags, cli.BoolFlag{Name: definition.Name, Usage: definition.Usage})
+		case flag.Getter:
+			switch value.Get().(type) {
+			case int:
+				fallback := 0
+				if parsed, err := strconv.Atoi(definition.DefValue); err == nil {
+					fallback = parsed
+				}
+				flags = append(flags, cli.IntFlag{Name: definition.Name, Usage: definition.Usage, Value: fallback})
+			case uint64:
+				fallback := uint64(0)
+				if parsed, err := strconv.ParseUint(definition.DefValue, 0, 64); err == nil {
+					fallback = parsed
+				}
+				flags = append(flags, cli.Uint64Flag{Name: definition.Name, Usage: definition.Usage, Value: fallback})
+			default:
+				flags = append(flags, cli.StringFlag{Name: definition.Name, Usage: definition.Usage, Value: definition.DefValue})
+			}
+		default:
+			flags = append(flags, cli.StringFlag{Name: definition.Name, Usage: definition.Usage, Value: definition.DefValue})
+		}
+	})
+	return flags
+}
+
+func (f *flags) applyShared(c *cli.Context) {
+	f.set.VisitAll(func(definition *flag.Flag) {
+		name := definition.Name
+		switch value := definition.Value.(type) {
+		case *stringList:
+			*value = nil
+			for _, item := range c.StringSlice(name) {
+				_ = value.Set(item)
+			}
+		case interface{ IsBoolFlag() bool }:
+			selected := c.Bool(name)
+			if !c.IsSet(name) {
+				selected = definition.DefValue == "true"
+			}
+			_ = f.set.Set(name, strconv.FormatBool(selected))
+		case flag.Getter:
+			switch value.Get().(type) {
+			case int:
+				_ = f.set.Set(name, strconv.Itoa(c.Int(name)))
+			case uint64:
+				_ = f.set.Set(name, strconv.FormatUint(c.Uint64(name), 10))
+			default:
+				_ = f.set.Set(name, c.String(name))
+			}
+		default:
+			_ = f.set.Set(name, c.String(name))
+		}
+	})
 }
 
 func isBoolFlag(definition *flag.Flag) bool {

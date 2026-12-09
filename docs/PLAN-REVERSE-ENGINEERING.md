@@ -390,7 +390,7 @@ reify strings <path> --section .rodata --min-len 8 --limit 100
 1. 修 `--detail summary` 的错误建议。现文档把它写成“token-friendly”，对 `lift` 会得到空 `source`。
 2. 补命令：`--func sub_0x<addr>`、`--save`、`--detail body`、`--section`、`--callers/--callees/--class-scope`、`--max-symbols -1`。
 3. 加侦察顺序：`detect` → `functions` → `strings --grep` → `xref --to` → `lift --func/--address`。
-4. 加输出预算：单次进入上下文 ≤ 200 KB；超过 `--save`；禁止全量 objdump。
+4. 加输出预算：单次进入上下文 ≤ 200 KB；超过 `--save`。可以优先用 reify，也允许按需使用其它工具交叉验证。
 5. 加回退矩阵：只允许 `objdump --start-address/--stop-address` 的限定扫描。
 6. 加伪 C 阅读规则：`sub_0xADDR`、`functions[].source`、`__reify_data_N`、`recovered_*`、`slot_*`。
 7. 加容器识别：Bun `.bun`、Node SEA、Go buildinfo。Bun 不做 native 深挖。
@@ -694,7 +694,7 @@ MCP 工具 `reify_extract` 参数：`path`、`address`、`kind`、`size`、
 
 ### 10.3 常量引用
 
-`reify constrefs <file> --address 0xADDR [--max-refs N]`
+`reify xref <file> --address 0xADDR [--max-refs N]`
 
 实现方式是参数转换：调用与 `reify xref` 相同的 `core/xref.Scan`，只把
 `IncludeRelocations`、`IncludeDataPointers`、`IncludeGOT` 打开，并校验目标
@@ -724,12 +724,12 @@ ARM64：本轮未实现 ADRP+ADD/LDR 扫描。ARM64 只会有通用立即数匹�
 | --- | --- |
 | sunshine 搜 `Basic realm="Sunshine Gamestream Host", charset="UTF-8"` | 1 条，`0x13b5658`，`.rodata`，size 55 |
 | sunshine 搜 u32 `0x69736142` | 4 条：`0x1380e30`、`0x13b5658`、`0x13eefbc`、`0x1ee036` |
-| sunshine constrefs `0x13b5658` | 1 条：`0x1ed8ac`，`rip_relative`，函数 `sub_0x1ed600` |
+| sunshine xref `0x13b5658` | 1 条：`0x1ed8ac`，`rip_relative`，函数 `sub_0x1ed600` |
 | opencode 搜 `opencode-ai`（substring） | 5 条，约 0.98 s；首条 `0x11f12ac`，`.rodata` |
-| opencode constrefs `0x32d268` | 1 条：`0x4aaba2e`，`absolute`，`mov edi, 0x32d268`，约 41 s |
+| opencode xref `0x32d268` | 1 条：`0x4aaba2e`，`absolute`，`mov edi, 0x32d268`，约 41 s |
 | 未知 kind | 退出 2，`E_UNKNOWN_KIND` |
-| `constrefs 0xdeadbeef00` | 退出 2，`E_ADDR_UNMAPPED` |
-| `constrefs 0x1691e40`（.bss） | 退出 2，`E_ADDR_OUT_OF_RANGE` |
+| `xref 0xdeadbeef00` | 退出 2，`E_ADDR_UNMAPPED` |
+| `xref 0x1691e40`（.bss） | 退出 2，`E_ADDR_OUT_OF_RANGE` |
 
 ## 11. 单函数解析语义与引用进度（2026-12-09 19:58 需求）
 
@@ -773,21 +773,21 @@ ARM64：本轮未实现 ADRP+ADD/LDR 扫描。ARM64 只会有通用立即数匹�
   `data_pointers`、`done`。
 - 每条包含阶段、已处理/总数、引用数、已用时间。
 
-CLI `xref`、`constrefs` 默认把进度写到 stderr（`--progress=false` 关闭）。
+CLI `xref`、`xref` 默认把进度写到 stderr（`--progress=false` 关闭）。
 结束时引擎给出 `stats.boundaries`（函数边界总数）、`stats.xrefs_total`、
 `stats.elapsed_ms`；CLI 文本输出最后一行是 `Xrefs: N`。
 
-sunshine constrefs 实测片段：
+sunshine xref 实测片段：
 
 ```text
-[constrefs] boundaries 1/1 (100.0%) functions=19682 refs=0 elapsed=1.5s
-[constrefs] exec 4067523/20123507 (20.2%) functions=19682 refs=0 elapsed=3.5s
-[constrefs] exec 10490051/20123507 (52.1%) functions=19682 refs=0 elapsed=6.1s
-[constrefs] relocations 2068/2068 (100.0%) functions=19682 refs=1 elapsed=9.6s
-[constrefs] done 1/1 (100.0%) functions=19682 refs=1 elapsed=9.6s
+[xref] boundaries 1/1 (100.0%) functions=19682 refs=0 elapsed=1.5s
+[xref] exec 4067523/20123507 (20.2%) functions=19682 refs=0 elapsed=3.5s
+[xref] exec 10490051/20123507 (52.1%) functions=19682 refs=0 elapsed=6.1s
+[xref] relocations 2068/2068 (100.0%) functions=19682 refs=1 elapsed=9.6s
+[xref] done 1/1 (100.0%) functions=19682 refs=1 elapsed=9.6s
 ```
 
-opencode constrefs 约 41 秒，`data_pointers` 阶段扫描 20,550,999 个指针槽。
+opencode xref 约 41 秒，`data_pointers` 阶段扫描 20,550,999 个指针槽。
 
 ## 12. 增补：替掉 bash/objdump/python 的工具面（2026-12-09 20:05 需求）
 
@@ -917,12 +917,12 @@ examples: --jq '.sections[] | .name' | --jq 'map(select(.size > 4096))' | --jq '
 | sunshine 字符串池 | 37,351 条（`--min-len 8`） | 无逐条对照，抽样一致 |
 | opencode 字符串池 | 2.38 s，前 3 条来自 `.comment` | `strings` 同前缀 |
 
-「只用 reify」查询示例：
+「优先用 reify」查询示例：
 
 ```bash
 ADDR=$(reify constants /usr/bin/sunshine --value 'Basic realm' --kind string_c --substring \
   --jq '.[0].address')
-reify constrefs /usr/bin/sunshine --address "$ADDR" --progress=false \
+reify xref /usr/bin/sunshine --address "$ADDR" --progress=false \
   --fields from_address,ref_type,function_name,instruction --format table
 ```
 

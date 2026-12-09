@@ -111,13 +111,14 @@ type Options struct {
 	// ListLimit and ListOffset page the strings pool.
 	ListLimit  int
 	ListOffset int
-	// ValidateTargets rejects an address outside a file-backed section.
-	ValidateTargets bool
-	// IncludeRelocations, IncludeDataPointers and IncludeGOT widen an xref
-	// scan. Constrefs turns them on; plain xref keeps them off.
+	// SkipInstructions, IncludeRelocations, IncludeDataPointers and IncludeGOT
+	// select xref sources. All are off only when the caller explicitly asks
+	// for a narrower source set.
+	SkipInstructions    bool
 	IncludeRelocations  bool
 	IncludeDataPointers bool
 	IncludeGOT          bool
+	IncludeCallTargets  bool
 	// Progress receives throttled scan ticks.
 	Progress func(Progress)
 }
@@ -293,22 +294,23 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 	defer cancel()
 
 	output, backendErr := native.Lift(runCtx, path, o.Mode, native.Options{
-		Format:          o.Format,
-		MaxSymbols:      o.MaxSymbols,
-		SymbolsOffset:   o.SymbolsOffset,
-		Function:        o.Func,
-		Address:         o.Address,
-		Size:            o.Size,
-		AsmSyntax:       o.AsmSyntax,
-		Section:         o.Section,
-		Callers:         o.Callers,
-		Callees:         o.Callees,
-		ClassScope:      o.ClassScope,
-		ClassScopeLimit: o.ClassScopeLimit,
-		Fast:            o.Fast,
-		Workers:         o.Workers,
-		ExternalData:    o.ExternalData,
-		StrictBoundary:  o.StrictBoundary,
+		Format:             o.Format,
+		MaxSymbols:         o.MaxSymbols,
+		SymbolsOffset:      o.SymbolsOffset,
+		Function:           o.Func,
+		Address:            o.Address,
+		Size:               o.Size,
+		AsmSyntax:          o.AsmSyntax,
+		Section:            o.Section,
+		Callers:            o.Callers,
+		Callees:            o.Callees,
+		ClassScope:         o.ClassScope,
+		ClassScopeLimit:    o.ClassScopeLimit,
+		Fast:               o.Fast,
+		Workers:            o.Workers,
+		ExternalData:       o.ExternalData,
+		StrictBoundary:     o.StrictBoundary,
+		IncludeCallTargets: o.IncludeCallTargets,
 	})
 	if output != nil {
 		output.Input = input
@@ -354,21 +356,22 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 	defer cancel()
 
 	output, backendErr := native.Disasm(runCtx, path, native.Options{
-		Format:          o.Format,
-		MaxSymbols:      o.MaxSymbols,
-		SymbolsOffset:   o.SymbolsOffset,
-		Function:        o.Func,
-		Address:         o.Address,
-		Size:            o.Size,
-		AsmSyntax:       o.AsmSyntax,
-		Section:         o.Section,
-		Callers:         o.Callers,
-		Callees:         o.Callees,
-		ClassScope:      o.ClassScope,
-		ClassScopeLimit: o.ClassScopeLimit,
-		Fast:            o.Fast,
-		Workers:         o.Workers,
-		StrictBoundary:  o.StrictBoundary,
+		Format:             o.Format,
+		MaxSymbols:         o.MaxSymbols,
+		SymbolsOffset:      o.SymbolsOffset,
+		Function:           o.Func,
+		Address:            o.Address,
+		Size:               o.Size,
+		AsmSyntax:          o.AsmSyntax,
+		Section:            o.Section,
+		Callers:            o.Callers,
+		Callees:            o.Callees,
+		ClassScope:         o.ClassScope,
+		ClassScopeLimit:    o.ClassScopeLimit,
+		Fast:               o.Fast,
+		Workers:            o.Workers,
+		StrictBoundary:     o.StrictBoundary,
+		IncludeCallTargets: o.IncludeCallTargets,
 	})
 	if output != nil {
 		output.Input = input
@@ -547,7 +550,7 @@ func Xref(ctx context.Context, path string, o Options) *schema.Report {
 		Format:              o.Format,
 		Targets:             o.Targets,
 		MaxRefs:             o.MaxRefs,
-		ValidateTargets:     o.ValidateTargets,
+		SkipInstructions:    o.SkipInstructions,
 		IncludeRelocations:  o.IncludeRelocations,
 		IncludeDataPointers: o.IncludeDataPointers,
 		IncludeGOT:          o.IncludeGOT,

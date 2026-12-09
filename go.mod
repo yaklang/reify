@@ -19,6 +19,7 @@ require (
 	github.com/andybalholm/brotli v1.0.6 // indirect
 	github.com/antchfx/xpath v1.3.6 // indirect
 	github.com/cloudflare/circl v1.5.0 // indirect
+	github.com/cpuguy83/go-md2man/v2 v2.0.4 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/denisbrodbeck/machineid v1.0.1 // indirect
 	github.com/ebitengine/purego v0.9.1 // indirect
@@ -52,6 +53,7 @@ require (
 	github.com/pkg/sftp v1.11.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c // indirect
 	github.com/rivo/uniseg v0.2.0 // indirect
+	github.com/russross/blackfriday/v2 v2.1.0 // indirect
 	github.com/saintfish/chardet v0.0.0-20120816061221-3af4cd4741ca // indirect
 	github.com/samber/lo v1.38.1 // indirect
 	github.com/segmentio/ksuid v1.0.4 // indirect
