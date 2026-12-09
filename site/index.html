@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>reify — reverse engineering, as a surface</title>
-  <meta name="description" content="reify is a backend-backed, AI-native reverse-engineering entry point for native binaries and Java bytecode.">
+  <meta name="description" content="Backend-backed reverse-engineering entry point for native and Java binaries. Host builds: linux/amd64, linux/arm64, windows/amd64; linux/amd64 verified. Target status is explicit.">
   <meta property="og:title" content="reify — reverse engineering, as a surface">
-  <meta property="og:description" content="Native and Java binaries. One agent-ready contract.">
+  <meta property="og:description" content="Native and Java binaries. Host build matrix. Explicit target status. One agent-ready contract.">
   <meta property="og:type" content="website">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/style.css">
@@ -46,6 +46,14 @@
     </symbol>
   </svg>
 
+  <div class="provenance">
+    <div class="provenance-inner">
+      <span class="provenance-tag">REIFY</span>
+      <span class="provenance-copy">orchestration / native + Java / MCP</span>
+      <span class="provenance-license">MIT licensed</span>
+    </div>
+  </div>
+
   <header class="site-header" data-header>
     <div class="nav-wrap">
       <a class="brand" href="#top" aria-label="reify home">
@@ -53,6 +61,7 @@
         <span class="brand-name">reify</span>
         <span class="brand-rule" aria-hidden="true"></span>
         <span class="brand-meta">entry layer</span>
+        <span class="version-chip">preview</span>
       </a>
 
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" data-nav-toggle>
@@ -63,6 +72,7 @@
 
       <nav class="nav-links" id="nav-links" aria-label="Primary">
         <a href="#workflow" data-i18n="nav.workflow">Workflow</a>
+        <a href="#platforms" data-i18n="nav.platforms">Platforms</a>
         <a href="#surface" data-i18n="nav.surface">Surface</a>
         <a href="#backends" data-i18n="nav.backends">Backends</a>
         <a href="#install" data-i18n="nav.install">Install</a>
@@ -92,12 +102,15 @@
             <a class="button button-primary" href="#install" data-i18n="hero.cta1">Build from source</a>
             <a class="text-link" href="https://github.com/yaklang/reify/blob/main/docs/AI-RE-DESIGN.md" data-i18n="hero.cta2">Read the design <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </div>
-          <p class="hero-note" data-i18n="hero.note">Backend-backed. No parser in this repo. Public preview.</p>
-          <ul class="tag-row" aria-label="Properties">
-            <li>native + Java</li>
-            <li>MCP first</li>
-            <li>schema v1</li>
-            <li>MIT</li>
+          <p class="hero-note">
+            <span data-i18n="hero.note1">Backend-backed. No parser in this repo.</span>
+            <span data-i18n="hero.note2">Host and target status are separate.</span>
+          </p>
+          <ul class="tag-row" aria-label="Coverage">
+            <li>linux · windows builds</li>
+            <li>amd64 verified</li>
+            <li>13 target loaders</li>
+            <li>Java · JVM</li>
           </ul>
         </div>
 
@@ -155,24 +168,97 @@
       </div>
     </section>
 
-    <div class="signal-strip" aria-label="Capability summary">
+    <div class="signal-strip" aria-label="Coverage summary">
       <div class="signal-cell">
-        <span class="signal-label">Native</span>
-        <strong>ELF · PE · Mach-O · COFF · ar · MZ</strong>
+        <span class="signal-label" data-i18n="signal.host">Host builds</span>
+        <strong>linux/amd64 · linux/arm64 · windows/amd64</strong>
       </div>
       <div class="signal-cell">
-        <span class="signal-label">Java</span>
-        <strong>class · jar · war · zip</strong>
+        <span class="signal-label" data-i18n="signal.target">Targets</span>
+        <strong>13 loaders · amd64 verified</strong>
       </div>
       <div class="signal-cell">
-        <span class="signal-label">Interface</span>
-        <strong>CLI · MCP · skill</strong>
+        <span class="signal-label" data-i18n="signal.formats">Formats</span>
+        <strong>ELF64 · jar/class verified</strong>
       </div>
       <div class="signal-cell">
-        <span class="signal-label">Contract</span>
-        <strong>JSON envelope · stable IDs</strong>
+        <span class="signal-label" data-i18n="signal.interface">Interface</span>
+        <strong>CLI · MCP · skill · schema v1</strong>
       </div>
     </div>
+
+    <section class="section section-platforms" id="platforms">
+      <div class="section-intro">
+        <h2 data-i18n="platforms.title">Host and target are different promises.</h2>
+        <p data-i18n="platforms.sub">A verified host build does not prove a verified input format. A backend loader does not prove end-to-end recovery. This matrix keeps those claims separate.</p>
+      </div>
+
+      <div class="platform-board">
+        <article class="platform-group">
+          <div class="platform-head">
+            <h3 data-i18n="platforms.host">Host</h3>
+            <span>reify binary</span>
+          </div>
+          <ul class="platform-list">
+            <li><code>linux/amd64</code><span class="state state-verified">verified</span><small>static</small></li>
+            <li><code>linux/arm64</code><span class="state state-built">built</span><small>static</small></li>
+            <li><code>windows/amd64</code><span class="state state-built">built</span><small>static</small></li>
+            <li><code>darwin/amd64</code><span class="state state-unverified">unverified</span><small>build</small></li>
+            <li><code>darwin/arm64</code><span class="state state-unverified">unverified</span><small>build</small></li>
+            <li><code>windows/arm64</code><span class="state state-unverified">unverified</span><small>build</small></li>
+          </ul>
+          <p class="platform-note" data-i18n="platforms.hostNote">Verified means the build matrix produced this target and the binary was exercised locally. Cross-compiled linux/arm64 and windows/amd64 binaries are marked built, not run. macOS has no local run yet.</p>
+        </article>
+
+        <article class="platform-group platform-target">
+          <div class="platform-head">
+            <h3 data-i18n="platforms.target">Target architecture</h3>
+            <span>13 loaders</span>
+          </div>
+          <p class="platform-note" data-i18n="platforms.targetNote">The native backend contains decoders for these architectures. Only amd64 has end-to-end reify verification; the rest are loader-present, not supported claims.</p>
+          <div class="arch-matrix">
+            <span class="arch arch-verified">amd64<small>e2e</small></span>
+            <span class="arch">arm64<small>loader</small></span>
+            <span class="arch">arm<small>loader</small></span>
+            <span class="arch">x86<small>loader</small></span>
+            <span class="arch">x86_16<small>loader</small></span>
+            <span class="arch">riscv32<small>loader</small></span>
+            <span class="arch">riscv64<small>loader</small></span>
+            <span class="arch">mips<small>loader</small></span>
+            <span class="arch">mips64<small>loader</small></span>
+            <span class="arch">ppc<small>loader</small></span>
+            <span class="arch">ppc64<small>loader</small></span>
+            <span class="arch">s390x<small>loader</small></span>
+            <span class="arch">loong64<small>loader</small></span>
+          </div>
+          <p class="platform-note" data-i18n="platforms.javaNote">Java is architecture-neutral at the container level: <code>.class</code>, <code>.jar</code>, <code>.war</code> and <code>.zip</code> are verified.</p>
+        </article>
+
+        <article class="platform-group">
+          <div class="platform-head">
+            <h3 data-i18n="platforms.container">Container</h3>
+            <span>input format</span>
+          </div>
+          <ul class="platform-list">
+            <li><code>ELF64</code><span class="state state-verified">verified</span><small>linux</small></li>
+            <li><code>jar / class</code><span class="state state-verified">verified</span><small>JVM</small></li>
+            <li><code>ELF32</code><span class="state state-unverified">unverified</span><small>32-bit</small></li>
+            <li><code>PE / PE32+</code><span class="state state-unverified">unverified</span><small>windows</small></li>
+            <li><code>Mach-O / fat</code><span class="state state-unverified">unverified</span><small>darwin</small></li>
+            <li><code>COFF / ar</code><span class="state state-unverified">unverified</span><small>objects</small></li>
+            <li><code>APK / DEX / CIL</code><span class="state state-unsupported">unsupported</span><small>backend</small></li>
+          </ul>
+          <p class="platform-note" data-i18n="platforms.containerNote">PE, Mach-O and ELF32 have backend loaders but no reify end-to-end sample. APK/DEX and CIL have no backend.</p>
+        </article>
+      </div>
+
+      <div class="platform-legend">
+        <span><span class="state state-verified">verified</span> <span data-i18n="platforms.legendVerified">tested through this entry layer</span></span>
+        <span><span class="state state-built">built</span> <span data-i18n="platforms.legendBuilt">binary produced, not run</span></span>
+        <span><span class="state state-unverified">unverified</span> <span data-i18n="platforms.legendUnverified">path exists, no local run</span></span>
+        <span><span class="state state-unsupported">unsupported</span> <span data-i18n="platforms.legendUnsupported">no backend</span></span>
+      </div>
+    </section>
 
     <section class="section section-workflow" id="workflow">
       <div class="section-intro">
