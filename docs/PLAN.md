@@ -36,12 +36,20 @@ reify/
 | `structs <path>` | native 文件 | `STRUCT SIZE FIELDS MEMBERS HITS CONFIDENCE` 表；JSON 含 `structs`/`stack` | 同上 |
 | `lift <path> --mode X` | native 文件 | asm/lowir/ssair/source/all 文本；JSON 分段 | 同上 |
 | `disasm <path>` | native 文件 | 汇编 | 同上 |
+| `functions <path>` | native 文件 | 函数边界表（symbol/eh_frame/scan） | 同上 |
+| `sections <path>` | native 文件 | 段表（vaddr/offset/flags/executable） | 同上 |
+| `xref <path> --address A` | native 文件 | 引用 A 的指令与所属函数 | 同上 |
+| `extract <path> --addr A --kind K` | native 文件 | 按类型解码一个值 | 同上 |
 | `java <jar|class|dir>` | Java 输入 | 类/方法表；`--source` 单类源码 | 同上 + `class_not_found` |
 | `mcp` | stdio | JSON-RPC | 0/1/2/5 |
 
 公共参数：`--json`、`--detail`、`--save`、`--deterministic`、`--timeout`。
-native 参数：`--format`、`--max-symbols`、`--func`、`--address`、`--size`、
-`--asm-syntax`。结构参数：`--min-fields`、`--max-structs`、`--struct`、`--offset`。
+native 参数：`--format`、`--max-symbols`、`--symbols-offset`、`--func`、
+`--address`、`--size`、`--asm-syntax`、`--section`、`--callers`、`--callees`、
+`--class-scope`、`--class-scope-limit`、`--strict-boundary`、`--data`。
+functions：`--filter`、`--limit`、`--offset`。sections：`--name`、`--exec`。
+extract：`--addr`、`--kind`、`--size`、`--max-bytes`、`--endian`、
+`--file-offset`。结构参数：`--min-fields`、`--max-structs`、`--struct`、`--offset`。
 Java 参数：`--class`、`--source`、`--max-classes`、`--offset`、`--verbose`。
 
 ## 复用方式
@@ -76,7 +84,9 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 - 不实现 ELF/PE/Mach-O/COFF/ar 解析器、反汇编器、SSA、结构恢复或伪 C。
 - 不把 `core/structrecover`、`core/lowir2ssa`、`core/ssa2source` 迁入本仓库。
 - 不修恢复准确性、语言支持深度或 Java 反编译质量；这些问题属于后端。
-- 不补 xref、调用图、PDB、CIL 或 diff；上游没有的能力不在本仓库造。
+- xref 由 yaklang `core/xref` 实现，本仓库只做入口转发；不补完整调用图、
+  PDB、CIL 或 diff；上游没有的能力不在本仓库造。
+- 数据提取由 yaklang `reify.Extract` 实现，本仓库只做入口与 MCP schema。
 - 本仓库只做入口、schema、数据、安装与分发。
 
 ## 与 yaklang CLI 的兼容
@@ -89,7 +99,7 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
   `STRUCT SIZE FIELDS MEMBERS HITS CONFIDENCE`。
 - `disasm` 等价于上游 `lift --mode asm`。
 - 上游的 `loaders`、`parsers`、`check`、`strings`、`save`、`audit` 不在本仓库
-  封装范围；本仓库不再新增子命令。
+  封装范围；`strings --at` 的能力由 `extract --kind string_c` 覆盖。
 
 ## 已交付
 

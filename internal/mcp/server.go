@@ -186,8 +186,11 @@ func (s *Server) initializeResult(params json.RawMessage) map[string]any {
 		},
 		"instructions": "Classify a binary or Java artifact with reify_detect, recover native" +
 			" layouts with reify_structs, lift code with reify_lift, list or decompile Java" +
-			" classes with reify_java, and render assembly with reify_disasm. Every result" +
-			" carries the same JSON envelope and a stable error code.",
+			" classes with reify_java, render assembly with reify_disasm, extract typed" +
+			" data with reify_extract, list function" +
+			" boundaries with reify_functions, list sections with reify_sections, and find" +
+			" references with reify_xref. Every result carries the same JSON envelope and a" +
+			" stable error code.",
 	}
 }
 
@@ -220,7 +223,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
 		report = service.Detect(ctx, args.Path, service.Options{Timeout: args.timeout(), Deterministic: args.Deterministic})
-		report = service.ApplyDetail(report, detail(args.Detail))
+		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
 	case "reify_structs":
 		var args structsArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -230,7 +233,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			Timeout: args.timeout(), MinFields: args.MinFields, MaxStructs: args.MaxStructs,
 			Struct: args.Struct, Offset: args.Offset, Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail))
+		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
 	case "reify_lift":
 		var args liftArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -238,9 +241,11 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		}
 		report = service.Lift(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Mode: args.Mode, Func: args.Function,
-			Address: args.Address, Size: args.Size, Deterministic: args.Deterministic,
+			Address: args.Address, Size: args.Size, Section: args.Section,
+			Callers: args.Callers, Callees: args.Callees, StrictBoundary: args.StrictBoundary,
+			Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail))
+		report = service.ApplyDetail(report, detail(args.Detail, "body"))
 	case "reify_java":
 		var args javaArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -250,7 +255,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			Timeout: args.timeout(), Class: args.Class, Source: args.Source, MaxClasses: args.MaxClasses,
 			Offset: args.Offset, Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail))
+		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
 	case "reify_disasm":
 		var args disasmArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -258,9 +263,64 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		}
 		report = service.Disasm(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Func: args.Function, Address: args.Address, Size: args.Size,
-			Deterministic: args.Deterministic,
+			StrictBoundary: args.StrictBoundary, Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail))
+		report = service.ApplyDetail(report, detail(args.Detail, "body"))
+	case "reify_functions":
+		var args functionsArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Functions(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), Filter: args.Filter, FunctionLimit: args.Limit,
+			FunctionOffset: args.Offset, Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_sections":
+		var args sectionsArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Sections(ctx, args.Path, service.Options{Timeout: args.timeout(), Deterministic: args.Deterministic})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+		if report.OK && (args.Name != "" || args.Exec) {
+			filtered := report.Sections[:0]
+			for _, section := range report.Sections {
+				if args.Name != "" && section.Name != args.Name {
+					continue
+				}
+				if args.Exec && !section.Executable {
+					continue
+				}
+				filtered = append(filtered, section)
+			}
+			report.Sections = filtered
+			report.Stats.Sections = len(filtered)
+		}
+	case "reify_xref":
+		var args xrefArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		targets, err := parseMCPAddresses(args.Addresses)
+		if err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Xref(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), Targets: targets, MaxRefs: args.MaxRefs, Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_extract":
+		var args extractArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Extract(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), Addr: args.Address, ExtractKind: args.Kind,
+			ExtractSize: args.Size, MaxBytes: args.MaxBytes, Endian: args.Endian,
+			FileOffset: args.FileOffset, Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	default:
 		return nil, &rpcError{Code: -32602, Message: "unknown tool: " + params.Name}
 	}
@@ -319,6 +379,10 @@ type liftArgs struct {
 	Function       string  `json:"function"`
 	Address        string  `json:"address"`
 	Size           string  `json:"size"`
+	Section        string  `json:"section"`
+	Callers        bool    `json:"callers"`
+	Callees        bool    `json:"callees"`
+	StrictBoundary bool    `json:"strict_boundary"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -340,20 +404,81 @@ type disasmArgs struct {
 	Function       string  `json:"function"`
 	Address        string  `json:"address"`
 	Size           string  `json:"size"`
+	StrictBoundary bool    `json:"strict_boundary"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
 }
 
-func (a detectArgs) timeout() time.Duration  { return seconds(a.TimeoutSeconds) }
-func (a structsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
-func (a liftArgs) timeout() time.Duration    { return seconds(a.TimeoutSeconds) }
-func (a javaArgs) timeout() time.Duration    { return seconds(a.TimeoutSeconds) }
-func (a disasmArgs) timeout() time.Duration  { return seconds(a.TimeoutSeconds) }
+type functionsArgs struct {
+	Path           string  `json:"path"`
+	Filter         string  `json:"filter"`
+	Limit          int     `json:"limit"`
+	Offset         int     `json:"offset"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
 
-func detail(value string) string {
+type sectionsArgs struct {
+	Path           string  `json:"path"`
+	Name           string  `json:"name"`
+	Exec           bool    `json:"exec"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+type extractArgs struct {
+	Path           string  `json:"path"`
+	Address        string  `json:"address"`
+	Kind           string  `json:"kind"`
+	Size           uint64  `json:"size"`
+	MaxBytes       uint64  `json:"max_bytes"`
+	Endian         string  `json:"endian"`
+	FileOffset     bool    `json:"file_offset"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+type xrefArgs struct {
+	Path           string   `json:"path"`
+	Addresses      []string `json:"addresses"`
+	MaxRefs        int      `json:"max_refs"`
+	TimeoutSeconds float64  `json:"timeout_seconds"`
+	Detail         string   `json:"detail"`
+	Deterministic  bool     `json:"deterministic"`
+}
+
+func parseMCPAddresses(raw []string) ([]uint64, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("addresses is required")
+	}
+	result := make([]uint64, 0, len(raw))
+	for _, item := range raw {
+		value, err := strconv.ParseUint(strings.TrimSpace(item), 0, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid address %q", item)
+		}
+		result = append(result, value)
+	}
+	return result, nil
+}
+
+func (a detectArgs) timeout() time.Duration    { return seconds(a.TimeoutSeconds) }
+func (a structsArgs) timeout() time.Duration   { return seconds(a.TimeoutSeconds) }
+func (a liftArgs) timeout() time.Duration      { return seconds(a.TimeoutSeconds) }
+func (a javaArgs) timeout() time.Duration      { return seconds(a.TimeoutSeconds) }
+func (a disasmArgs) timeout() time.Duration    { return seconds(a.TimeoutSeconds) }
+func (a functionsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+func (a sectionsArgs) timeout() time.Duration  { return seconds(a.TimeoutSeconds) }
+func (a xrefArgs) timeout() time.Duration      { return seconds(a.TimeoutSeconds) }
+func (a extractArgs) timeout() time.Duration   { return seconds(a.TimeoutSeconds) }
+
+func detail(value, fallback string) string {
 	if value == "" {
-		return "summary"
+		return fallback
 	}
 	return value
 }
@@ -368,7 +493,7 @@ func seconds(value float64) time.Duration {
 func tools() []map[string]any {
 	path := map[string]any{"type": "string", "description": "absolute or relative path to the input file or directory"}
 	timeout := map[string]any{"type": "number", "description": "deadline in seconds; the per-tool default applies when omitted"}
-	detail := map[string]any{"type": "string", "enum": []string{"summary", "full"}, "description": "summary drops lists and rendered text; full keeps everything. Default summary."}
+	detail := map[string]any{"type": "string", "enum": []string{"summary", "body", "full"}, "description": "summary drops lists and rendered text; body keeps rendered payload but drops indexes; full keeps everything. Default summary, or body for lift/disasm."}
 	deterministic := map[string]any{"type": "boolean", "description": "clear timing fields so repeat runs are byte-identical"}
 	return []map[string]any{
 		{
@@ -436,6 +561,71 @@ func tools() []map[string]any {
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},
 		{
+			"name":        "reify_functions",
+			"title":       "List recovered functions",
+			"description": "List function boundaries recovered from symbols, .eh_frame, function starts and scan. A stripped image can report thousands; use filter, limit and offset. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"filter":          map[string]any{"type": "string", "description": "keep functions whose name or address contains the text"},
+				"limit":           map[string]any{"type": "integer", "description": "cap the returned functions; default 500, -1 removes the cap"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N functions"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_sections",
+			"title":       "List sections",
+			"description": "List image sections with virtual address, file offset, file/memory size, flags, executable, writable and file_backed. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"name":            map[string]any{"type": "string", "description": "keep only the named section"},
+				"exec":            map[string]any{"type": "boolean", "description": "keep only executable sections"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_xref",
+			"title":       "Find references",
+			"description": "Find direct instructions that reference requested image addresses. Each hit carries the containing function and exact/heuristic confidence. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"addresses":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "image addresses such as 0x13b5658"},
+				"max_refs":        map[string]any{"type": "integer", "minimum": 0, "description": "cap the number of hits"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path", "addresses"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_extract",
+			"title":       "Extract typed data",
+			"description": "Decode one typed value at a virtual address or file offset: C/fixed string, bytes, integers, floats, pointer or char pointer. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"address":         map[string]any{"type": "string", "description": "virtual address or file offset, such as 0x13b5658"},
+				"kind":            map[string]any{"type": "string", "enum": []string{"string_c", "string_fixed", "bytes", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "ptr", "cstr_ptr"}, "description": "decoder; default string_c"},
+				"size":            map[string]any{"type": "integer", "minimum": 0, "description": "byte count for string_fixed and bytes"},
+				"max_bytes":       map[string]any{"type": "integer", "minimum": 0, "description": "bound a string read; default 256"},
+				"endian":          map[string]any{"type": "string", "enum": []string{"auto", "little", "big"}, "description": "numeric byte order; default auto (target order)"},
+				"file_offset":     map[string]any{"type": "boolean", "description": "read address as a file offset"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path", "address"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
 			"name":        "reify_disasm",
 			"title":       "Disassemble",
 			"description": "Render assembly for a whole native image, one function, or an address range. Read-only.",
@@ -484,6 +674,11 @@ func outputSchema() map[string]any {
 			"structs":     map[string]any{"type": "array"},
 			"functions":   map[string]any{"type": "array"},
 			"symbols":     map[string]any{"type": "array"},
+			"sections":    map[string]any{"type": "array"},
+			"xrefs":       map[string]any{"type": "array"},
+			"incomplete":  map[string]any{"type": "array"},
+			"data_files":  map[string]any{"type": "array"},
+			"extract":     map[string]any{"type": "object"},
 			"diagnostics": map[string]any{"type": "array"},
 		},
 		"required": []string{"schema_version", "ok", "command", "kind", "format", "diagnostics"},

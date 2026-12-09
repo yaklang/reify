@@ -219,3 +219,113 @@ cmp a.json b.json   # 相同
 - darwin/amd64、darwin/arm64、windows/arm64 没有本地 C 工具链，记为未验证。
 - 32 位、PE、Mach-O、ar 真实样本未跑；只有上游测试依据。
 - 大二进制的结构恢复性能优化（增量/缓存）未开始。
+
+## 逆向能力补齐（2026-12-09）
+
+样本：`/usr/bin/sunshine`（23,669,320 B）、`/usr/bin/opencode`（273,500,336 B）。
+产物：`/mnt/data/scan-outputs/reify-login-20261209/`。构建与测试使用
+`GOCACHE=/mnt/work/cache/go-build`、`GOMODCACHE=/mnt/work/cache/go-mod`，
+`-p 2`。
+
+### 构建与测试
+
+```bash
+cd /home/wlz/Developer/yaklang-workspace/feat-reify-lazy-binary-store
+go test -count=1 -p 2 ./common/yak/reify/...
+cd /home/wlz/Developer/work/reify
+go test -count=1 -p 2 ./...
+```
+
+```text
+ok  github.com/yaklang/yaklang/common/yak/reify
+ok  github.com/yaklang/yaklang/common/yak/reify/core
+ok  github.com/yaklang/yaklang/common/yak/reify/core/xref
+ok  github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir
+ok  github.com/yaklang/yaklang/common/yak/reify/cmd/reify
+ok  github.com/yaklang/yaklang/common/yak/reify/test
+ok  github.com/yaklang/reify/internal/backend/native
+ok  github.com/yaklang/reify/internal/cli
+ok  github.com/yaklang/reify/internal/mcp
+ok  github.com/yaklang/reify/internal/service
+```
+
+### 函数表
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify functions /usr/bin/sunshine --limit -1 --json` | 19,682 条 / 1.19 s；`eh_frame=18,964`、`symbol=11`、`scan=143` |
+| `reify functions /usr/bin/opencode --limit -1 --json` | 9,761 条 / 1.33 s；`symbol=685`、`call_target=4,623`、`scan=4,064` |
+| `reify functions /usr/bin/opencode --limit 2 --json` | 2 条，`truncated=['functions']`，`truncated_functions=9759` |
+
+### 段表
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify sections /usr/bin/sunshine --json` | 38 段，5 个可执行 |
+| `reify sections /usr/bin/opencode --json` | 37 段；`.bun` `vaddr=0x6a22000`、`offset=0x6819000`、`file_size=0x9cae4af`、`executable=false` |
+
+### symbols 与 demangle
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify detect /usr/bin/sunshine --max-symbols -1 --json` | 3,480 条，无 `truncated_symbols`，1,635 条 `demangled` |
+| `reify detect /usr/bin/sunshine --max-symbols 5 --symbols-offset 3478 --json` | 2 条，无截断标记 |
+| `reify detect /usr/bin/opencode --detail summary --json` | `truncated=['symbols','functions']`，`truncated_symbols=1405`、`truncated_functions=185` |
+
+### 地址校验
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify disasm /usr/bin/sunshine --address 0x13b5658 --size 16 --json` | 退出 2，`usage_error`，消息含 `.rodata`、`0x1350000`、`flags=0x2`，`disassembly` 为空 |
+| `reify disasm /usr/bin/opencode --address 0x115e080 --size 160 --json` | 退出 2，`usage_error`，消息含 `.rodata`、`0x213000`、`flags=0x32`，`disassembly` 为空 |
+
+### xref
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify xref /usr/bin/sunshine --address 0x13b5658 --json` | 1 条：`from=0x1ed8ac`、`function=0x1ed600`、`kind=absolute`、`confidence=heuristic`；6.0 s |
+| `reify xref /usr/bin/opencode --address 0x1a4af70 --json` | 1 条：`from=0x1a40d21`、`function=0x1a40d00`、`kind=absolute`；27.4 s |
+
+### 全量反汇编容错
+
+`reify disasm /usr/bin/sunshine --json`：18.5 s，`ok=true`，
+3,636,327 条指令，`incomplete` 3 条（`0xa2a928`、`0xa33ad0`、`0xab5580`）。
+旧行为在 `0xa2a928` 整体 `backend_failed`。
+
+### 函数边界
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify disasm /usr/bin/opencode --func sub_0x1a4af70 --json` | 1,080 条指令；`boundary-extension-capped`：0x20 → 0x1000 字节 |
+| 同命令 `--strict-boundary` | 8 条指令 |
+| `reify disasm /usr/bin/opencode --address 0x1a4af70 --size 0x400 --json` | 273 条指令 |
+
+### source 单函数与数据外置
+
+```bash
+reify lift /usr/bin/sunshine --func main --mode source --detail body \
+  --data external --save src-main-ext.json --json
+```
+
+结果：`source` 493,546 字节；stdout JSON 511,147 字节；`data_files` 10 个，
+写入 `src-main-ext.json.data/*.bin`；源码中是
+`extern uint8_t __reify_data_N[]; /* base ... section ... */`。
+
+### extract
+
+| 命令 | 结果 |
+| --- | --- |
+| `reify extract /usr/bin/sunshine --addr 0x13b5658 --kind string_c --json` | `Basic realm="Sunshine Gamestream Host", charset="UTF-8"`，`section=.rodata` |
+| 同地址 `--kind u32` | `uint_value=1769169218`（0x69736142） |
+| 同地址 `--kind f64` | `float_value=4.701016506801724e+180` |
+| `--addr 0x1620440 --kind cstr_ptr` | `pointer_value=0x13a9390`，`string_value=/usr/src/debug/sunshine/...` |
+| `--addr 0xdeadbeef00 --kind u8` | 退出 2，`extract.error.code=E_ADDR_UNMAPPED` |
+| `--addr 0x1691e40 --kind u8` | 退出 2，`extract.error.code=E_ADDR_OUT_OF_RANGE`，段 `.bss` |
+| `--addr 0x14ca6e0 --kind bytes --size 0x100` | `truncated=true`，`E_TRUNCATED`，读到 4 字节 |
+
+### MCP
+
+`tools/list` 返回 9 个工具：`reify_detect`、`reify_structs`、`reify_lift`、
+`reify_java`、`reify_functions`、`reify_sections`、`reify_xref`、
+`reify_extract`、`reify_disasm`。`reify_extract` 实测返回同一
+`extract` 结构；`reify_sections` 与 `reify_functions` 实测 `ok=true`。

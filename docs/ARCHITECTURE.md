@@ -102,6 +102,10 @@ minor/major（major 45–100），否则看 fat header 的架构数（1–64）�
   "functions": [],
   "structs": [],
   "stack": [],
+  "sections": [],
+  "xrefs": [],
+  "incomplete": [],
+  "data_files": [],
   "disassembly": "",
   "lowir": "",
   "ssair": "",
@@ -125,6 +129,12 @@ minor/major（major 45–100），否则看 fat header 的架构数（1–64）�
 - `ok=false` 时 `error` 必填，`error.code` 是稳定字符串。
 - `truncated` 列出被 `--detail=summary` 或 limit 裁掉的段。
 - 计数放 `stats`，即使对应数组被裁掉也保留。
+- `functions[]` 的 `source` 是发现通道，`trusted` 只对
+  `symbol`/`eh_frame`/`function_start` 为真。
+- `sections[].executable` 由 loader 的可执行区间判定，不靠格式 flag 猜测。
+- `xrefs[]` 的 `confidence` 取 `exact`（直接 call/jump）或
+  `heuristic`（RIP 相对、立即数）。
+- `extract` 是单个类型化解码结果；地址错误码在 `extract.error.code`。
 - 空数组用 `[]`，不省略必需字段；可选段用 `omitempty`。
 
 ### 稳定 ID

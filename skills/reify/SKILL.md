@@ -18,7 +18,8 @@ release binary or put a local build on `PATH`; do not build or download.
 
 1. If an MCP server named `reify` is available, use it. Tool names:
    `reify_detect`, `reify_structs`, `reify_lift`, `reify_java`,
-   `reify_disasm`.
+   `reify_disasm`, `reify_functions`, `reify_sections`, `reify_xref`,
+   `reify_extract`.
 2. Otherwise run the CLI with `--json`.
 3. Do not call `objdump`, `readelf`, `javap`, or `jd-cli` first; reify already
    wraps the relevant parsers and returns stable fields.
@@ -40,7 +41,38 @@ Read:
 
 `detect` is cheap. Do not start with `structs` or a full `lift`.
 
-## Native binaries
+### Recon order
+
+1. `detect` — format, symbols, sections count.
+2. `functions` — recovered boundaries, including `.eh_frame` on stripped ELF.
+3. `sections` — vaddr to file offset, executable permission.
+4. `xref` — who references a string or a function.
+5. `lift --func` or `disasm --func` — one function.
+6. `extract` — decode a typed value at one address.
+
+```bash
+reify functions "$FILE" --filter main --json
+reify functions "$FILE" --limit 0 --json          # every boundary
+reify sections "$FILE" --exec --json
+reify xref "$FILE" --address 0x13b5658 --json
+reify extract "$FILE" --addr 0x13b5658 --kind string_c --json
+```
+
+- `functions[]` carries `address`, `size`, `source` (`symbol`, `eh_frame`,
+  `function_start`, `init_array`, `plt`, `entry`, `call_target`, `scan`) and
+  `trusted`. A stripped ELF can report tens of thousands; use `--filter`,
+  `--limit` (default 200, `0`/`-1` means all) and `--offset`.
+- `sections[]` fields: `name`, `vaddr`, `offset`, `file_size`, `memory_size`,
+  `flags`, `executable`, `writable`, `file_backed`. Use `executable` instead of
+  guessing from flags.
+- `xrefs[]` fields: `from`, `to`, `kind`, `instruction`, `function`,
+  `function_name`, `confidence`. `confidence=exact` only for direct call/jump;
+  RIP-relative data references are `heuristic`.
+- `extract.extract` (JSON key `extract`) has `address`, `file_offset`, `kind`,
+  `size`, `section`, `source`, `encoding`, `raw_bytes`, `string_value`,
+  `uint_value`, `int_value`, `float_value`, `pointer_value`,
+  `resolved_address`, `truncated`, `error`. Address errors use `E_ADDR_UNMAPPED`,
+  `E_ADDR_OUT_OF_RANGE`, `E_TRUNCATED`, `E_SIZE_REQUIRED`, `E_UNKNOWN_KIND`.
 
 ### Layouts
 
@@ -72,8 +104,20 @@ reify disasm "$FILE" --address 0x2590 --size 48 --json
   MCP default is `ssair`.
 - `--func` and `--address` are mutually exclusive; `--address` requires
   `--size`.
-- Use `detect` first to get names/addresses. `functions[].id` is `fn:0x...:name`.
-- `source` is pseudo-C reconstructed from SSA, not original source.
+- Use `detect`/`functions` first to get names/addresses. `functions[].id` is
+  `fn:0x...:name`.
+- A `--func sub_0x...` hit can come from a scan hint. By default its range is
+  extended to the next trusted boundary, capped at 4 KiB, and a
+  `boundary-extension-capped` diagnostic is written. Use `--strict-boundary` to
+  keep the scanned size, or `--address --size` for an explicit range.
+- `--section NAME` selects one executable section.
+- `--callers`, `--callees`, `--class-scope`, `--class-scope-limit` widen a
+  function lift.
+- `source` is pseudo-C reconstructed from SSA, not original source. Data
+  sections are inlined by default; `--data external --save report.json` writes
+  `<save>.data/*.bin` and leaves `extern uint8_t ...` declarations.
+- `--detail body` keeps rendered text and drops indexes. Use it for `lift` and
+  `disasm`; `summary` drops the text too.
 
 ### Save large output
 
@@ -105,9 +149,13 @@ reify java "$CLASS_FILE" --json
 - `truncated[]` lists sections removed by `summary` or limits. `stats` keeps the
   counts. Do not treat a truncated array as empty.
 - IDs are stable handles: `sym:`, `fn:`, `struct:`, `stack:`, `class:`.
-- `--detail summary` is the token-friendly choice. MCP defaults to it. It drops
-  `symbols`, `functions`, `stack`, rendered text and Java members; it keeps
-  formats, counts, struct layouts, diagnostics and errors.
+- MCP defaults: `detect`/`structs` use `summary`; `lift`/`disasm` use `body`;
+  `functions`/`sections`/`xref`/`extract` use `full`.
+- `--detail body` keeps `disassembly`/`lowir`/`ssair`/`source` and drops
+  `symbols`, `functions`, `structs`, `stack`, `sections`.
+- `--detail summary` also drops rendered text. Do not use it when you need the
+  pseudo-C body.
+- `--max-symbols -1` removes the symbol cap; `--symbols-offset` pages.
 - `--deterministic` clears timing fields so two runs can be compared byte for
   byte. Without it, `stats.elapsed_ms` varies.
 
@@ -134,6 +182,10 @@ If your client exposes tools, call them directly with JSON arguments:
 {"name":"reify_structs","arguments":{"path":"/bin/ls","max_structs":5,"detail":"summary","timeout_seconds":900}}
 {"name":"reify_lift","arguments":{"path":"/bin/ls","mode":"ssair","function":"main","detail":"full"}}
 {"name":"reify_java","arguments":{"path":"/app.jar","class":"a.b.C","source":true,"detail":"full"}}
+{"name":"reify_functions","arguments":{"path":"/bin/ls","filter":"main","limit":20}}
+{"name":"reify_sections","arguments":{"path":"/bin/ls","exec":true}}
+{"name":"reify_xref","arguments":{"path":"/bin/ls","addresses":["0x2590"]}}
+{"name":"reify_extract","arguments":{"path":"/bin/ls","address":"0x2590","kind":"string_c"}}
 ```
 
 Every result has `structuredContent` (the object) and `content[0].text` (the
@@ -152,7 +204,8 @@ read it before giving up.
 ## What reify does not do
 
 - No PDB, CIL/.NET, APK/DEX.
-- No call graph or xref yet.
+- No full call graph; `--callers`/`--callees` expand one level only. `xref`
+  reports direct references, not indirect jumps or GOT-mediated calls.
 - No diff.
 - No persistent index/cache yet; `structs` always re-lifts.
 - No deobfuscation or unpacking.

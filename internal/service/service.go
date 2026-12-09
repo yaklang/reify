@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,30 @@ type Options struct {
 	// MaxSymbols caps the symbol list. 0 keeps the default of 500; -1 means no
 	// cap.
 	MaxSymbols int
+	// SymbolsOffset skips that many symbols before the cap applies.
+	SymbolsOffset int
+	// FunctionLimit caps the recovered function list. 0 keeps 500; -1 means no
+	// cap. FunctionOffset skips that many entries.
+	FunctionLimit  int
+	FunctionOffset int
+	// Filter keeps functions whose name or address contains the text.
+	Filter string
+	// Targets are the image addresses an xref command searches for.
+	Targets []uint64
+	// MaxRefs caps an xref scan.
+	MaxRefs int
+	// StrictBoundary disables extension of heuristic function boundaries.
+	StrictBoundary bool
+	// ExternalData moves source data blobs out of the JSON answer.
+	ExternalData bool
+	// Addr, ExtractKind, ExtractSize, MaxBytes, Endian and FileOffset select
+	// one typed data extraction.
+	Addr        string
+	ExtractKind string
+	ExtractSize uint64
+	MaxBytes    uint64
+	Endian      string
+	FileOffset  bool
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
 	// default of 2.
 	MinFields int
@@ -37,6 +62,14 @@ type Options struct {
 	Size      string
 	Mode      string
 	AsmSyntax string
+	// Section and the call-graph switches select a larger lift scope.
+	Section         string
+	Callers         bool
+	Callees         bool
+	ClassScope      bool
+	ClassScopeLimit int
+	Fast            bool
+	Workers         int
 	// Class, Source and MaxClasses control the Java backend.
 	Class      string
 	Source     bool
@@ -77,7 +110,7 @@ func Detect(ctx context.Context, path string, o Options) *schema.Report {
 	case schema.KindNative:
 		report.Backend = schema.BackendYaklangReify
 		output, backendErr := native.Detect(runCtx, path, native.Options{
-			Format: o.Format, MaxSymbols: o.MaxSymbols,
+			Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		})
 		if output != nil {
 			output.Input = input
@@ -211,12 +244,22 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 	defer cancel()
 
 	output, backendErr := native.Lift(runCtx, path, o.Mode, native.Options{
-		Format:     o.Format,
-		MaxSymbols: o.MaxSymbols,
-		Function:   o.Func,
-		Address:    o.Address,
-		Size:       o.Size,
-		AsmSyntax:  o.AsmSyntax,
+		Format:          o.Format,
+		MaxSymbols:      o.MaxSymbols,
+		SymbolsOffset:   o.SymbolsOffset,
+		Function:        o.Func,
+		Address:         o.Address,
+		Size:            o.Size,
+		AsmSyntax:       o.AsmSyntax,
+		Section:         o.Section,
+		Callers:         o.Callers,
+		Callees:         o.Callees,
+		ClassScope:      o.ClassScope,
+		ClassScopeLimit: o.ClassScopeLimit,
+		Fast:            o.Fast,
+		Workers:         o.Workers,
+		ExternalData:    o.ExternalData,
+		StrictBoundary:  o.StrictBoundary,
 	})
 	if output != nil {
 		output.Input = input
@@ -262,12 +305,192 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 	defer cancel()
 
 	output, backendErr := native.Disasm(runCtx, path, native.Options{
-		Format:     o.Format,
-		MaxSymbols: o.MaxSymbols,
-		Function:   o.Func,
-		Address:    o.Address,
-		Size:       o.Size,
-		AsmSyntax:  o.AsmSyntax,
+		Format:          o.Format,
+		MaxSymbols:      o.MaxSymbols,
+		SymbolsOffset:   o.SymbolsOffset,
+		Function:        o.Func,
+		Address:         o.Address,
+		Size:            o.Size,
+		AsmSyntax:       o.AsmSyntax,
+		Section:         o.Section,
+		Callers:         o.Callers,
+		Callees:         o.Callees,
+		ClassScope:      o.ClassScope,
+		ClassScopeLimit: o.ClassScopeLimit,
+		Fast:            o.Fast,
+		Workers:         o.Workers,
+		StrictBoundary:  o.StrictBoundary,
+	})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Extract decodes one typed value from a file address. Default timeout: 60s.
+func Extract(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("extract")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput,
+			fmt.Errorf("extract needs a native image, got kind=%s format=%s", info.Kind, info.Format))
+	}
+	address, err := parseExtractAddress(o.Addr)
+	if err != nil {
+		return fail(report, schema.CodeUsage, err)
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
+	defer cancel()
+	output, backendErr := native.Extract(runCtx, path, native.Options{
+		Format:            o.Format,
+		ExtractAddress:    address,
+		ExtractFileOffset: o.FileOffset,
+		ExtractKind:       o.ExtractKind,
+		ExtractSize:       o.ExtractSize,
+		ExtractMaxBytes:   o.MaxBytes,
+		ExtractEndian:     o.Endian,
+	})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+func parseExtractAddress(raw string) (uint64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, fmt.Errorf("--addr is required")
+	}
+	value, err := strconv.ParseUint(raw, 0, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid --addr %q: use a decimal or 0x-prefixed value", raw)
+	}
+	return value, nil
+}
+
+// Functions lists recovered function boundaries without decoding bodies.
+// Default timeout: 2m.
+func Functions(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("functions")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput,
+			fmt.Errorf("functions needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 2*time.Minute)
+	defer cancel()
+	output, backendErr := native.Functions(runCtx, path, native.Options{
+		Format:         o.Format,
+		MaxSymbols:     o.MaxSymbols,
+		SymbolsOffset:  o.SymbolsOffset,
+		FunctionLimit:  o.FunctionLimit,
+		FunctionOffset: o.FunctionOffset,
+		FuncFilter:     o.Filter,
+	})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Sections lists image sections. Default timeout: 60s.
+func Sections(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("sections")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput,
+			fmt.Errorf("sections needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
+	defer cancel()
+	output, backendErr := native.Sections(runCtx, path, native.Options{Format: o.Format})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Xref finds direct references to one or more addresses. Default timeout: 5m.
+func Xref(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("xref")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput,
+			fmt.Errorf("xref needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
+	}
+	if len(o.Targets) == 0 {
+		return fail(report, schema.CodeUsage, fmt.Errorf("xref requires --address"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 5*time.Minute)
+	defer cancel()
+	output, backendErr := native.Xref(runCtx, path, native.Options{
+		Format:  o.Format,
+		Targets: o.Targets,
+		MaxRefs: o.MaxRefs,
 	})
 	if output != nil {
 		output.Input = input
@@ -369,6 +592,31 @@ func ApplyDetail(report *schema.Report, detail string) *schema.Report {
 	case "", "full":
 		report.Detail = "full"
 		return report
+	case "body":
+		// body keeps the rendered payload and drops the indexes. A single-function
+		// source lift then carries only what a reader needs.
+		report.Detail = "body"
+		if len(report.Symbols) > 0 {
+			report.Symbols = nil
+			report.MarkTruncated("symbols")
+		}
+		if len(report.Functions) > 0 {
+			report.Functions = nil
+			report.MarkTruncated("functions")
+		}
+		if len(report.Structs) > 0 {
+			report.Structs = nil
+			report.MarkTruncated("structs")
+		}
+		if len(report.Stack) > 0 {
+			report.Stack = nil
+			report.MarkTruncated("stack")
+		}
+		if len(report.Sections) > 0 {
+			report.Sections = nil
+			report.MarkTruncated("sections")
+		}
+		return report
 	case "summary":
 		report.Detail = "summary"
 		if len(report.Symbols) > 0 {
@@ -455,7 +703,7 @@ func classify(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return schema.CodeTimeout
 	}
-	if errors.Is(err, errUsage) {
+	if errors.Is(err, errUsage) || errors.Is(err, native.ErrUsage) {
 		return schema.CodeUsage
 	}
 	return schema.CodeBackendFailed

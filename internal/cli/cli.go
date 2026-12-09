@@ -48,6 +48,12 @@ func Run(ctx context.Context, args []string, env Env) int {
 	}
 	command := args[0]
 	rest := args[1:]
+	if containsHelp(rest) {
+		if text, ok := commandHelp[command]; ok {
+			fmt.Fprint(env.Stdout, text)
+			return ExitOK
+		}
+	}
 	switch command {
 	case "help", "-h", "--help":
 		printUsage(env.Stdout)
@@ -71,6 +77,14 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return runLift(ctx, rest, env)
 	case "disasm":
 		return runDisasm(ctx, rest, env)
+	case "functions":
+		return runFunctions(ctx, rest, env)
+	case "sections":
+		return runSections(ctx, rest, env)
+	case "xref":
+		return runXref(ctx, rest, env)
+	case "extract":
+		return runExtract(ctx, rest, env)
 	case "java":
 		return runJava(ctx, rest, env)
 	case "mcp":
@@ -80,6 +94,67 @@ func Run(ctx context.Context, args []string, env Env) int {
 		printUsage(env.Stderr)
 		return ExitUsage
 	}
+}
+
+func containsHelp(args []string) bool {
+	for _, arg := range args {
+		if arg == "-h" || arg == "--help" {
+			return true
+		}
+	}
+	return false
+}
+
+var commandHelp = map[string]string{
+	"detect": `usage: reify detect <file> [--json] [--format F] [--max-symbols N] [--symbols-offset N] [--detail full|body|summary]
+
+Identify a native image and report format, architecture, language, symbols,
+sections and the recovered function table.
+`,
+	"structs": `usage: reify structs <file> [--json] [--min-fields N] [--max-structs N] [--struct NAME] [--offset N]
+
+Recover aggregate layouts from SSA memory facts.
+`,
+	"lift": `usage: reify lift <file> [--mode asm|lowir|ssair|source|all] [--func NAME|--address A --size N]
+                   [--section NAME] [--callees] [--callers] [--class-scope [--class-scope-limit N]]
+                   [--strict-boundary] [--detail full|body|summary] [--json]
+
+Render one representation layer. With --func, a heuristic boundary is extended
+to the next trusted start unless --strict-boundary is set.
+`,
+	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N] [--strict-boundary] [--detail full|body|summary] [--json]
+
+Render assembly. --func sub_0x<addr> selects a recovered boundary.
+`,
+	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N] [--json]
+
+List recovered function boundaries, including .eh_frame entries a stripped
+symbol table does not carry. --limit -1 prints all.
+`,
+	"sections": `usage: reify sections <file> [--name NAME] [--exec] [--json]
+
+List image sections with vaddr, file offset, sizes, flags, executable and
+file_backed facts.
+`,
+	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--max-refs N] [--json]
+
+List direct references to the requested image addresses. Hits carry the
+containing function and a confidence of exact or heuristic.
+`,
+	"extract": `usage: reify extract <file> --addr 0xADDR [--kind KIND] [--size N] [--max-bytes N]
+                     [--endian auto|little|big] [--file-offset] [--json]
+
+Decode one typed value at a virtual address or file offset. Kinds:
+string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64,
+ptr, cstr_ptr. Address errors are reported as E_ADDR_UNMAPPED,
+E_ADDR_OUT_OF_RANGE or E_TRUNCATED.
+`,
+	"java": `usage: reify java <file.class|file.jar|dir> [--class NAME] [--source] [--max-classes N] [--offset N] [--verbose] [--json]
+`,
+	"mcp": `usage: reify mcp
+
+Run the MCP stdio server.
+`,
 }
 
 func printVersion(w io.Writer) {
@@ -99,6 +174,10 @@ Commands:
   structs   recover aggregate layouts from SSA memory facts (native images)
   lift      lift code to asm, lowir, ssair or source
   disasm    render assembly (shorthand for lift --mode asm)
+  functions list recovered function boundaries (symbols, .eh_frame, scan)
+  sections  list image sections with vaddr, offset, flags and permissions
+  xref      list direct references to an address
+  extract   decode one typed value (string, integer, float, pointer) at an address
   java      list classes and methods in .class/.jar, or decompile one class
   mcp       run the MCP server on stdio
   version   print the version
@@ -138,6 +217,66 @@ func (f *flags) Format() *string {
 }
 func (f *flags) MaxSymbols() *int {
 	return f.set.Int("max-symbols", 500, "maximum symbols in the report; 0 keeps the default, -1 removes the cap")
+}
+func (f *flags) SymbolsOffset() *int {
+	return f.set.Int("symbols-offset", 0, "skip the first N symbols before the cap applies")
+}
+func (f *flags) Limit() *int {
+	return f.set.Int("limit", 200, "maximum functions in the report; 0 or -1 means all")
+}
+func (f *flags) Filter() *string {
+	return f.set.String("filter", "", "keep functions whose name or address contains this text")
+}
+func (f *flags) Addr() *string {
+	return f.set.String("addr", "", "virtual address or file offset to decode")
+}
+func (f *flags) Kind() *string {
+	return f.set.String("kind", "string_c", "extract kind: string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64, ptr, cstr_ptr")
+}
+func (f *flags) MaxBytes() *uint64 {
+	return f.set.Uint64("max-bytes", 0, "bound a string read; 0 uses 256")
+}
+func (f *flags) Endian() *string {
+	return f.set.String("endian", "auto", "numeric byte order: auto, little or big")
+}
+func (f *flags) FileOffset() *bool {
+	return f.set.Bool("file-offset", false, "read --addr as a file offset instead of a virtual address")
+}
+func (f *flags) Data() *string {
+	return f.set.String("data", "inline", "data sections: inline or external (external requires --save)")
+}
+func (f *flags) StrictBoundary() *bool {
+	return f.set.Bool("strict-boundary", false, "keep a heuristic boundary size instead of extending it")
+}
+func (f *flags) Section() *string {
+	return f.set.String("section", "", "decode one named executable section")
+}
+func (f *flags) Callers() *bool {
+	return f.set.Bool("callers", false, "append the direct callers of --func")
+}
+func (f *flags) Callees() *bool {
+	return f.set.Bool("callees", false, "append the direct callees of --func")
+}
+func (f *flags) ClassScope() *bool {
+	return f.set.Bool("class-scope", false, "append every method of the selected C++ class")
+}
+func (f *flags) ClassScopeLimit() *int {
+	return f.set.Int("class-scope-limit", 0, "bound the methods --class-scope appends")
+}
+func (f *flags) Fast() *bool {
+	return f.set.Bool("fast", false, "skip the whole-program pre-pass")
+}
+func (f *flags) Workers() *int {
+	return f.set.Int("workers", 0, "bound parallel batch workers")
+}
+func (f *flags) SectionName() *string {
+	return f.set.String("name", "", "keep only the named section")
+}
+func (f *flags) ExecOnly() *bool {
+	return f.set.Bool("exec", false, "keep only executable sections")
+}
+func (f *flags) MaxRefs() *int {
+	return f.set.Int("max-refs", 0, "cap the number of xref hits")
 }
 func (f *flags) MinFields() *int {
 	return f.set.Int("min-fields", 0, "minimum recovered field count; 0 keeps the backend default of 2")

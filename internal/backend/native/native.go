@@ -5,16 +5,19 @@ package native
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/yaklang/yaklang/common/yak/reify"
+	"github.com/yaklang/yaklang/common/yak/reify/core"
+	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
+	"github.com/yaklang/yaklang/common/yak/reify/core/lowirtext"
+	"github.com/yaklang/yaklang/common/yak/reify/core/ssa2source/csource"
+	"github.com/yaklang/yaklang/common/yak/reify/core/structrecover"
+	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
+	corexref "github.com/yaklang/yaklang/common/yak/reify/core/xref"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/yaklang/yaklang/common/yak/reify"
-	"github.com/yaklang/yaklang/common/yak/reify/core"
-	"github.com/yaklang/yaklang/common/yak/reify/core/lowirtext"
-	"github.com/yaklang/yaklang/common/yak/reify/core/structrecover"
-	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -24,8 +27,22 @@ type Options struct {
 	// Format forces a loader, as in the yaklang CLI. Empty means magic.
 	Format string
 	// MaxSymbols caps the symbol list copied into the report. 0 keeps the
-	// default of 500.
+	// default of 500; -1 removes the cap.
 	MaxSymbols int
+	// SymbolsOffset skips the first N symbols before applying MaxSymbols.
+	SymbolsOffset int
+	// FunctionLimit caps the functions list. 0 keeps the default of 500; -1
+	// removes the cap. FunctionOffset skips the first N entries.
+	FunctionLimit  int
+	FunctionOffset int
+	// FuncFilter keeps only functions whose name or address contains the text.
+	FuncFilter string
+	// Targets are image addresses for xref.
+	Targets []uint64
+	// MaxRefs caps an xref scan. 0 keeps the backend default.
+	MaxRefs int
+	// StrictBoundary disables extension of a heuristic function boundary.
+	StrictBoundary bool
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
 	// default of 2.
 	MinFields int
@@ -33,18 +50,39 @@ type Options struct {
 	Function string
 	Address  string
 	Size     string
+	// Section selects one named executable section.
+	Section string
+	// Callers, Callees and ClassScope widen a function lift.
+	Callers         bool
+	Callees         bool
+	ClassScope      bool
+	ClassScopeLimit int
+	// Fast and Workers control the streaming lift.
+	Fast    bool
+	Workers int
+	// ExternalData moves data sections out of a source render.
+	ExternalData bool
+	// ExtractAddress, ExtractKind and the size fields select one typed data read.
+	ExtractAddress    uint64
+	ExtractFileOffset bool
+	ExtractKind       string
+	ExtractSize       uint64
+	ExtractMaxBytes   uint64
+	ExtractEndian     string
 	// AsmSyntax is intel or att.
 	AsmSyntax string
 }
 
 func (o Options) maxSymbols() int {
-	if o.MaxSymbols < 0 {
-		return 0
-	}
 	if o.MaxSymbols == 0 {
 		return 500
 	}
 	return o.MaxSymbols
+}
+
+func (o Options) functionLimit() int {
+	// 0 means no cap for the function table; the CLI supplies its own default.
+	return o.FunctionLimit
 }
 
 func liftOptions(o Options) []reify.Option {
@@ -57,6 +95,33 @@ func liftOptions(o Options) []reify.Option {
 	}
 	if o.Address != "" {
 		options = append(options, reify.WithAddress(o.Address, o.Size))
+	}
+	if o.Section != "" {
+		options = append(options, reify.WithSection(o.Section))
+	}
+	if o.Callers {
+		options = append(options, reify.WithCallers(true))
+	}
+	if o.Callees {
+		options = append(options, reify.WithCallees(true))
+	}
+	if o.ClassScope {
+		options = append(options, reify.WithClassScope(true))
+		if o.ClassScopeLimit > 0 {
+			options = append(options, reify.WithClassScopeLimit(o.ClassScopeLimit))
+		}
+	}
+	if o.Fast {
+		options = append(options, reify.WithFast())
+	}
+	if o.Workers > 0 {
+		options = append(options, reify.WithWorkers(o.Workers))
+	}
+	if o.ExternalData {
+		options = append(options, reify.WithExternalData())
+	}
+	if o.StrictBoundary {
+		options = append(options, reify.WithStrictBoundary())
 	}
 	return options
 }
@@ -150,7 +215,7 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
-		return report, err
+		return report, mapBackendError(err)
 	}
 	defer result.Close()
 
@@ -168,6 +233,8 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	report.Stats.LowIRValues = result.Values
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
+	fillIncomplete(report, result.Incomplete)
+	fillDataFiles(report, result.Data)
 	return report, nil
 }
 
@@ -187,7 +254,7 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
-		return report, err
+		return report, mapBackendError(err)
 	}
 	defer result.Close()
 
@@ -196,10 +263,262 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	report.Stats.Instructions = result.Instructions
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
+	fillIncomplete(report, result.Incomplete)
 	return report, nil
 }
 
+// ErrUsage marks a backend error caused by the request, not the image. The
+// service maps it to usage_error so the CLI exits 2.
+var ErrUsage = errors.New("usage")
+
+// usageFailure keeps the backend message and matches ErrUsage without adding a
+// visible "usage:" prefix.
+type usageFailure struct{ err error }
+
+func (u usageFailure) Error() string { return u.err.Error() }
+func (u usageFailure) Unwrap() error { return u.err }
+func (u usageFailure) Is(target error) bool {
+	return target == ErrUsage
+}
+
+func mapBackendError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, core.ErrNotExecutable) {
+		return usageFailure{err: err}
+	}
+	return err
+}
+
+// Functions lists the recovered function table, including .eh_frame and other
+// metadata boundaries that the symbol table does not carry.
+func Functions(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	started := time.Now()
+	report := schema.New("functions")
+	report.Backend = schema.BackendYaklangReify
+
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer artifact.Close()
+	fillArtifactMeta(report, artifact)
+
+	boundaries, stats, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	filter := strings.ToLower(strings.TrimSpace(o.FuncFilter))
+	functions := make([]schema.Function, 0, len(boundaries))
+	for _, boundary := range boundaries {
+		name := boundary.Name
+		if name == "" {
+			name = fmt.Sprintf("sub_0x%x", boundary.Address)
+		}
+		if filter != "" {
+			haystack := strings.ToLower(name)
+			if !strings.Contains(haystack, filter) && !strings.Contains(fmt.Sprintf("0x%x", boundary.Address), filter) {
+				continue
+			}
+		}
+		functions = append(functions, schema.Function{
+			ID:              functionID(boundary.Address, name),
+			Name:            name,
+			Address:         boundary.Address,
+			Size:            boundary.Size,
+			Source:          string(boundary.Source),
+			Trusted:         boundary.Confidence == core.BoundaryTrusted,
+			Mode:            boundary.Mode,
+			Extended:        boundary.Extended,
+			ExtensionCapped: boundary.ExtensionCapped,
+			OriginalSize:    boundary.OriginalSize,
+		})
+	}
+	sort.SliceStable(functions, func(i, j int) bool {
+		if functions[i].Address != functions[j].Address {
+			return functions[i].Address < functions[j].Address
+		}
+		return functions[i].Name < functions[j].Name
+	})
+	total := len(functions)
+	offset := o.FunctionOffset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(functions) {
+		offset = len(functions)
+	}
+	functions = functions[offset:]
+	if limit := o.functionLimit(); limit > 0 && len(functions) > limit {
+		functions = functions[:limit]
+	}
+	report.Functions = functions
+	report.Stats.FunctionsTotal = total
+	report.Stats.TruncatedFunctions = total - offset - len(functions)
+	if report.Stats.TruncatedFunctions > 0 {
+		report.MarkTruncated("functions")
+	}
+	report.Stats.Boundaries = boundaryStats(stats)
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	return report, nil
+}
+
+// Sections lists every image section with the derived executable and file-backed
+// facts.
+func Sections(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	started := time.Now()
+	report := schema.New("sections")
+	report.Backend = schema.BackendYaklangReify
+
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer artifact.Close()
+	fillArtifactMeta(report, artifact)
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	return report, nil
+}
+
+// Xref finds direct references to the requested addresses in the executable
+// sections.
+func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	started := time.Now()
+	report := schema.New("xref")
+	report.Backend = schema.BackendYaklangReify
+
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer artifact.Close()
+	fillArtifactMeta(report, artifact)
+
+	result, err := corexref.Scan(ctx, artifact, corexref.Options{Targets: o.Targets, MaxRefs: o.MaxRefs, Discover: true})
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	for _, ref := range result.Refs {
+		report.Xrefs = append(report.Xrefs, schema.Xref{
+			From:           ref.From,
+			To:             ref.To,
+			Kind:           string(ref.Kind),
+			Instruction:    ref.Instruction,
+			Function:       ref.FuncAddress,
+			FunctionName:   ref.FuncName,
+			BoundarySource: string(ref.BoundarySource),
+			Confidence:     ref.Confidence,
+		})
+	}
+	report.Stats.XrefsTotal = len(result.Refs)
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	addCoreDiagnostics(report, result.Diagnostics)
+	return report, nil
+}
+
+// Extract decodes one typed value from a file address.
+func Extract(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	started := time.Now()
+	report := schema.New("extract")
+	report.Backend = schema.BackendYaklangReify
+
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer artifact.Close()
+	fillArtifactMeta(report, artifact)
+
+	kindName := o.ExtractKind
+	if kindName == "" {
+		kindName = "string_c"
+	}
+	kind, err := reify.ParseExtractKind(kindName)
+	if err != nil {
+		report.Fail(schema.CodeUsage, err.Error())
+		return report, nil
+	}
+	endian, err := reify.ParseExtractEndian(o.ExtractEndian)
+	if err != nil {
+		report.Fail(schema.CodeUsage, err.Error())
+		return report, nil
+	}
+	data := reify.ExtractFromArtifact(artifact, reify.ExtractRequest{
+		Address:    o.ExtractAddress,
+		FileOffset: o.ExtractFileOffset,
+		Kind:       kind,
+		Size:       o.ExtractSize,
+		MaxBytes:   o.ExtractMaxBytes,
+		Endian:     endian,
+	})
+	report.Extract = &schema.ExtractedData{
+		Address: data.Address, FileOffset: data.FileOffset, Kind: data.Kind, Size: data.Size,
+		Truncated: data.Truncated, Section: data.Section, Source: data.Source, Encoding: data.Encoding,
+		RawBytes: data.RawBytes, StringValue: data.StringValue,
+		UintValue: data.UintValue, IntValue: data.IntValue, FloatValue: data.FloatValue,
+		PointerValue: data.PointerValue, ResolvedAddress: data.ResolvedAddress,
+	}
+	if data.Error != nil {
+		report.Extract.Error = &schema.ExtractError{Code: data.Error.Code, Message: data.Error.Message}
+		switch data.Error.Code {
+		case reify.ExtractErrTruncated:
+			report.AddDiagnostic("warning", data.Error.Code, data.Error.Message)
+		case reify.ExtractErrAddrUnmapped, reify.ExtractErrAddrOutOfRange, reify.ExtractErrSizeRequired, reify.ExtractErrUnknownKind:
+			report.Fail(schema.CodeUsage, data.Error.Message)
+		default:
+			report.Fail(schema.CodeBackendFailed, data.Error.Message)
+		}
+	}
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	return report, nil
+}
+
+func boundaryStats(stats core.BoundaryStats) *schema.BoundaryStats {
+	return &schema.BoundaryStats{
+		Symbol: stats.Symbol, EHFrame: stats.EHFrame, FunctionStart: stats.FunctionStart,
+		InitArray: stats.InitArray, PLT: stats.PLT, Entry: stats.Entry,
+		Call: stats.Call, Scan: stats.Scan, Duplicates: stats.Duplicates,
+	}
+}
+
+func trustedBoundary(source string) bool {
+	switch core.BoundarySource(source) {
+	case core.BoundarySymbol, core.BoundaryEHFrame, core.BoundaryFunctionStart:
+		return true
+	default:
+		return false
+	}
+}
+
+func fillDataFiles(report *schema.Report, data []csource.DataBlobOutput) {
+	for _, blob := range data {
+		report.DataFiles = append(report.DataFiles, schema.DataFile{
+			Name: blob.Name, Base: blob.Base, Size: blob.Size, Section: blob.Section, Bytes: blob.Bytes,
+		})
+	}
+}
+
+func fillIncomplete(report *schema.Report, incomplete []core.IncompleteFunction) {
+	for _, item := range incomplete {
+		report.Incomplete = append(report.Incomplete, schema.Incomplete{
+			Address: item.Address, Name: item.Name, Error: item.Error,
+		})
+	}
+}
+
 func fillArtifact(report *schema.Report, artifact *core.Artifact, o Options) {
+	fillArtifactMeta(report, artifact)
+	if artifact == nil || artifact.Image == nil {
+		return
+	}
+	report.Stats.SymbolsTotal = len(artifact.Image.Symbols)
+	fillSymbols(report, artifact, o.maxSymbols(), o.SymbolsOffset)
+}
+
+// fillArtifactMeta fills everything that does not depend on the symbol list.
+// Commands that never return symbols use it so truncated_symbols stays absent.
+func fillArtifactMeta(report *schema.Report, artifact *core.Artifact) {
 	if artifact == nil {
 		return
 	}
@@ -218,33 +537,65 @@ func fillArtifact(report *schema.Report, artifact *core.Artifact, o Options) {
 	if artifact.Image != nil {
 		report.Stats.Sections = len(artifact.Image.Sections)
 	}
+	fillSections(report, artifact)
 	addCoreDiagnostics(report, artifact.Diagnostics)
-	fillSymbols(report, artifact, o.maxSymbols())
 }
 
-func fillSymbols(report *schema.Report, artifact *core.Artifact, limit int) {
+func fillSections(report *schema.Report, artifact *core.Artifact) {
+	for _, section := range artifact.SectionInfos() {
+		report.Sections = append(report.Sections, schema.Section{
+			Name:           section.Name,
+			VirtualAddress: section.VirtualAddress,
+			FileOffset:     section.FileOffset,
+			FileSize:       section.FileSize,
+			MemorySize:     section.MemorySize,
+			Flags:          section.Flags,
+			Executable:     section.Executable,
+			Writable:       section.Writable,
+			FileBacked:     section.FileBacked,
+		})
+	}
+}
+
+func fillSymbols(report *schema.Report, artifact *core.Artifact, limit, offset int) {
 	if artifact == nil || artifact.Image == nil {
 		return
 	}
 	all := artifact.Image.Symbols
 	report.Stats.SymbolsTotal = len(all)
-	for index := range all {
-		if len(report.Symbols) >= limit {
-			report.Stats.TruncatedSymbols = len(all) - len(report.Symbols)
-			report.MarkTruncated("symbols")
-			break
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(all) {
+		offset = len(all)
+	}
+	page := all[offset:]
+	if limit >= 0 && len(page) > limit {
+		page = page[:limit]
+	}
+	report.Stats.TruncatedSymbols = len(all) - offset - len(page)
+	if report.Stats.TruncatedSymbols > 0 {
+		report.MarkTruncated("symbols")
+	}
+	for index := range page {
+		item := page[index]
+		demangled := ""
+		if item.Mangled == "" {
+			if text, ok := symbol.DemangledName(item.Name); ok {
+				demangled = text
+			}
 		}
-		item := all[index]
 		report.Symbols = append(report.Symbols, schema.Symbol{
-			ID:       symbolID(item),
-			Name:     item.Name,
-			Mangled:  item.Mangled,
-			Address:  item.Address,
-			Size:     item.Size,
-			Kind:     string(item.Kind),
-			Imported: item.Imported,
-			Library:  item.Library,
-			Source:   item.Source,
+			ID:        symbolID(item),
+			Name:      item.Name,
+			Mangled:   item.Mangled,
+			Demangled: demangled,
+			Address:   item.Address,
+			Size:      item.Size,
+			Kind:      string(item.Kind),
+			Imported:  item.Imported,
+			Library:   item.Library,
+			Source:    item.Source,
 		})
 	}
 	totalFunctions := 0
@@ -255,10 +606,14 @@ func fillSymbols(report *schema.Report, artifact *core.Artifact, limit int) {
 		}
 	}
 	report.Stats.FunctionsTotal = totalFunctions
-	report.Functions = functionSymbols(all, limit)
+	report.Functions = functionSymbols(all, limit, offset)
+	if limit >= 0 && totalFunctions > offset+len(report.Functions) {
+		report.Stats.TruncatedFunctions = totalFunctions - offset - len(report.Functions)
+		report.MarkTruncated("functions")
+	}
 }
 
-func functionSymbols(all []symbol.Symbol, limit int) []schema.Function {
+func functionSymbols(all []symbol.Symbol, limit, offset int) []schema.Function {
 	functions := make([]schema.Function, 0, len(all))
 	for index := range all {
 		item := all[index]
@@ -271,6 +626,7 @@ func functionSymbols(all []symbol.Symbol, limit int) []schema.Function {
 			Address: item.Address,
 			Size:    item.Size,
 			Source:  item.Source,
+			Trusted: true,
 		})
 	}
 	sort.SliceStable(functions, func(i, j int) bool {
@@ -279,7 +635,14 @@ func functionSymbols(all []symbol.Symbol, limit int) []schema.Function {
 		}
 		return functions[i].Name < functions[j].Name
 	})
-	if limit > 0 && len(functions) > limit {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(functions) {
+		offset = len(functions)
+	}
+	functions = functions[offset:]
+	if limit >= 0 && len(functions) > limit {
 		functions = functions[:limit]
 	}
 	return functions
@@ -297,6 +660,7 @@ func fillFunctionsFromIR(report *schema.Report, ir *core.LowIR) {
 			Address: fn.Address,
 			Size:    fn.Size,
 			Source:  string(fn.Boundary),
+			Trusted: trustedBoundary(string(fn.Boundary)),
 		})
 	}
 	sort.SliceStable(functions, func(i, j int) bool {

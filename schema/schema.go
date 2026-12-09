@@ -66,6 +66,20 @@ type Report struct {
 	Functions []Function `json:"functions,omitempty"`
 	Structs   []Struct   `json:"structs,omitempty"`
 	Stack     []StackVar `json:"stack,omitempty"`
+	Sections  []Section  `json:"sections,omitempty"`
+	Xrefs     []Xref     `json:"xrefs,omitempty"`
+
+	// Incomplete lists functions that could not be decoded in a multi-function
+	// request. The rest of the answer stays valid.
+	Incomplete []Incomplete `json:"incomplete,omitempty"`
+
+	// DataFiles lists the data blobs a --data external source render wrote
+	// beside the saved report. Bytes are never encoded; the CLI writes them to
+	// Path first.
+	DataFiles []DataFile `json:"data_files,omitempty"`
+
+	// Extract is the typed data extraction result.
+	Extract *ExtractedData `json:"extract,omitempty"`
 
 	// Disassembly, LowIR, SSAIR and Source carry rendered text. A mode fills
 	// only the layer it was asked for.
@@ -92,24 +106,102 @@ type Input struct {
 
 // Symbol is one named address.
 type Symbol struct {
-	ID       string `json:"id,omitempty"`
-	Name     string `json:"name"`
-	Mangled  string `json:"mangled,omitempty"`
-	Address  uint64 `json:"address,omitempty"`
-	Size     uint64 `json:"size,omitempty"`
-	Kind     string `json:"kind,omitempty"`
-	Imported bool   `json:"imported,omitempty"`
-	Library  string `json:"library,omitempty"`
-	Source   string `json:"source,omitempty"`
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name"`
+	Mangled   string `json:"mangled,omitempty"`
+	Demangled string `json:"demangled,omitempty"`
+	Address   uint64 `json:"address,omitempty"`
+	Size      uint64 `json:"size,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Imported  bool   `json:"imported,omitempty"`
+	Library   string `json:"library,omitempty"`
+	Source    string `json:"source,omitempty"`
 }
 
-// Function is one recovered code unit.
+// Function is one recovered code unit. Source names the discovery channel:
+// symbol, eh_frame, function_start, init_array, plt, entry, call_target or
+// scan. Trusted is true only for metadata-backed starts.
 type Function struct {
-	ID      string `json:"id,omitempty"`
+	ID              string `json:"id,omitempty"`
+	Name            string `json:"name"`
+	Address         uint64 `json:"address,omitempty"`
+	Size            uint64 `json:"size,omitempty"`
+	Source          string `json:"source,omitempty"`
+	Trusted         bool   `json:"trusted"`
+	Mode            string `json:"mode,omitempty"`
+	Extended        bool   `json:"extended,omitempty"`
+	ExtensionCapped bool   `json:"extension_capped,omitempty"`
+	OriginalSize    uint64 `json:"original_size,omitempty"`
+}
+
+// Section is one image section. Executable comes from the loader's executable
+// ranges, not from format-specific flags. FileBacked is false for a zero-fill
+// section.
+type Section struct {
+	Name           string `json:"name"`
+	VirtualAddress uint64 `json:"vaddr"`
+	FileOffset     uint64 `json:"offset"`
+	FileSize       uint64 `json:"file_size"`
+	MemorySize     uint64 `json:"memory_size"`
+	Flags          uint64 `json:"flags,omitempty"`
+	Executable     bool   `json:"executable"`
+	Writable       bool   `json:"writable"`
+	FileBacked     bool   `json:"file_backed"`
+}
+
+// Xref is one direct reference to the requested address.
+type Xref struct {
+	From           uint64 `json:"from"`
+	To             uint64 `json:"to"`
+	Kind           string `json:"kind"`
+	Instruction    string `json:"instruction,omitempty"`
+	Function       uint64 `json:"function,omitempty"`
+	FunctionName   string `json:"function_name,omitempty"`
+	BoundarySource string `json:"boundary_source,omitempty"`
+	Confidence     string `json:"confidence"`
+}
+
+// ExtractedData is one value decoded from a file address.
+type ExtractedData struct {
+	Address         uint64        `json:"address"`
+	FileOffset      uint64        `json:"file_offset"`
+	Kind            string        `json:"kind"`
+	Size            uint64        `json:"size"`
+	Truncated       bool          `json:"truncated"`
+	Section         string        `json:"section,omitempty"`
+	Source          string        `json:"source,omitempty"`
+	Encoding        string        `json:"encoding,omitempty"`
+	RawBytes        []byte        `json:"raw_bytes,omitempty"`
+	StringValue     string        `json:"string_value,omitempty"`
+	UintValue       *uint64       `json:"uint_value,omitempty"`
+	IntValue        *int64        `json:"int_value,omitempty"`
+	FloatValue      *float64      `json:"float_value,omitempty"`
+	PointerValue    *uint64       `json:"pointer_value,omitempty"`
+	ResolvedAddress uint64        `json:"resolved_address,omitempty"`
+	Error           *ExtractError `json:"error,omitempty"`
+}
+
+// ExtractError is one extraction failure.
+type ExtractError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// DataFile is one external data blob.
+type DataFile struct {
 	Name    string `json:"name"`
-	Address uint64 `json:"address,omitempty"`
-	Size    uint64 `json:"size,omitempty"`
-	Source  string `json:"source,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Base    uint64 `json:"base"`
+	Size    uint64 `json:"size"`
+	Section string `json:"section,omitempty"`
+	Bytes   []byte `json:"-"`
+}
+
+// Incomplete is one function a batch decode could not handle.
+type Incomplete struct {
+	Address uint64 `json:"address"`
+	Name    string `json:"name,omitempty"`
+	Error   string `json:"error"`
 }
 
 // Struct mirrors core/structrecover.Struct. The JSON field names match the
@@ -209,19 +301,36 @@ type Diagnostic struct {
 
 // Stats records counts and timing.
 type Stats struct {
-	SymbolsTotal     int   `json:"symbols_total,omitempty"`
-	FunctionsTotal   int   `json:"functions_total,omitempty"`
-	StructsTotal     int   `json:"structs_total,omitempty"`
-	ClassesTotal     int   `json:"classes_total,omitempty"`
-	Instructions     int   `json:"instructions,omitempty"`
-	LowIRFunctions   int   `json:"lowir_functions,omitempty"`
-	LowIRBlocks      int   `json:"lowir_blocks,omitempty"`
-	LowIRValues      int   `json:"lowir_values,omitempty"`
-	Sections         int   `json:"sections,omitempty"`
-	ElapsedMS        int64 `json:"elapsed_ms,omitempty"`
-	LiftMS           int64 `json:"lift_ms,omitempty"`
-	RecoverMS        int64 `json:"recover_ms,omitempty"`
-	TruncatedSymbols int   `json:"truncated_symbols,omitempty"`
+	SymbolsTotal       int            `json:"symbols_total,omitempty"`
+	FunctionsTotal     int            `json:"functions_total,omitempty"`
+	StructsTotal       int            `json:"structs_total,omitempty"`
+	ClassesTotal       int            `json:"classes_total,omitempty"`
+	Instructions       int            `json:"instructions,omitempty"`
+	LowIRFunctions     int            `json:"lowir_functions,omitempty"`
+	LowIRBlocks        int            `json:"lowir_blocks,omitempty"`
+	LowIRValues        int            `json:"lowir_values,omitempty"`
+	Sections           int            `json:"sections,omitempty"`
+	XrefsTotal         int            `json:"xrefs_total,omitempty"`
+	ElapsedMS          int64          `json:"elapsed_ms,omitempty"`
+	LiftMS             int64          `json:"lift_ms,omitempty"`
+	RecoverMS          int64          `json:"recover_ms,omitempty"`
+	TruncatedSymbols   int            `json:"truncated_symbols,omitempty"`
+	TruncatedFunctions int            `json:"truncated_functions,omitempty"`
+	Boundaries         *BoundaryStats `json:"boundaries,omitempty"`
+}
+
+// BoundaryStats mirrors core.BoundaryStats so a caller can see which channel
+// produced each function.
+type BoundaryStats struct {
+	Symbol        int `json:"symbol"`
+	EHFrame       int `json:"eh_frame"`
+	FunctionStart int `json:"function_start"`
+	InitArray     int `json:"init_array"`
+	PLT           int `json:"plt"`
+	Entry         int `json:"entry"`
+	Call          int `json:"call_target"`
+	Scan          int `json:"scan"`
+	Duplicates    int `json:"duplicates"`
 }
 
 // Error is the machine-readable failure. A non-nil Error always pairs with

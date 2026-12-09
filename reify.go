@@ -66,6 +66,30 @@ type Options struct {
 	Format string
 	// MaxSymbols caps the symbol list. 0 keeps 500; -1 removes the cap.
 	MaxSymbols int
+	// SymbolsOffset skips that many symbols before the cap applies.
+	SymbolsOffset int
+	// FunctionLimit caps the recovered function list. 0 keeps 500; -1 removes
+	// the cap. FunctionOffset skips entries.
+	FunctionLimit  int
+	FunctionOffset int
+	// Filter keeps functions whose name or address contains the text.
+	Filter string
+	// Targets are the addresses an xref call searches for.
+	Targets []uint64
+	// MaxRefs caps an xref scan.
+	MaxRefs int
+	// StrictBoundary disables extension of heuristic function boundaries.
+	StrictBoundary bool
+	// ExternalData moves data-section bytes out of a source render.
+	ExternalData bool
+	// Addr, Kind, ExtractSize, MaxBytes, Endian and FileOffset select one
+	// typed data extraction.
+	Addr        string
+	Kind        string
+	ExtractSize uint64
+	MaxBytes    uint64
+	Endian      string
+	FileOffset  bool
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
 	// default of 2.
 	MinFields int
@@ -75,6 +99,16 @@ type Options struct {
 	Function string
 	Address  string
 	Size     string
+	// Section selects one executable section for lift/disasm.
+	Section string
+	// Callers, Callees and ClassScope widen a function lift.
+	Callers         bool
+	Callees         bool
+	ClassScope      bool
+	ClassScopeLimit int
+	// Fast and Workers control a streaming lift.
+	Fast    bool
+	Workers int
 	// Mode is asm, lowir, ssair, source or all. Empty means ssair.
 	Mode string
 	// AsmSyntax is intel or att.
@@ -87,7 +121,7 @@ type Options struct {
 	Struct string
 	// Offset skips the first N structures or classes.
 	Offset int
-	// Detail is summary or full. Empty means full.
+	// Detail is summary, body or full. Empty means full.
 	Detail string
 	// Deterministic clears timing fields so equal inputs give equal JSON.
 	Deterministic bool
@@ -95,22 +129,43 @@ type Options struct {
 
 func options(o Options) service.Options {
 	return service.Options{
-		Timeout:       o.Timeout,
-		Format:        o.Format,
-		MaxSymbols:    o.MaxSymbols,
-		MinFields:     o.MinFields,
-		MaxStructs:    o.MaxStructs,
-		Func:          o.Function,
-		Address:       o.Address,
-		Size:          o.Size,
-		Mode:          o.Mode,
-		AsmSyntax:     o.AsmSyntax,
-		Class:         o.Class,
-		Source:        o.Source,
-		MaxClasses:    o.MaxClasses,
-		Struct:        o.Struct,
-		Offset:        o.Offset,
-		Deterministic: o.Deterministic,
+		Timeout:         o.Timeout,
+		Format:          o.Format,
+		MaxSymbols:      o.MaxSymbols,
+		SymbolsOffset:   o.SymbolsOffset,
+		FunctionLimit:   o.FunctionLimit,
+		FunctionOffset:  o.FunctionOffset,
+		Filter:          o.Filter,
+		Targets:         o.Targets,
+		MaxRefs:         o.MaxRefs,
+		StrictBoundary:  o.StrictBoundary,
+		ExternalData:    o.ExternalData,
+		Addr:            o.Addr,
+		ExtractKind:     o.Kind,
+		ExtractSize:     o.ExtractSize,
+		MaxBytes:        o.MaxBytes,
+		Endian:          o.Endian,
+		FileOffset:      o.FileOffset,
+		MinFields:       o.MinFields,
+		MaxStructs:      o.MaxStructs,
+		Func:            o.Function,
+		Address:         o.Address,
+		Size:            o.Size,
+		Mode:            o.Mode,
+		AsmSyntax:       o.AsmSyntax,
+		Section:         o.Section,
+		Callers:         o.Callers,
+		Callees:         o.Callees,
+		ClassScope:      o.ClassScope,
+		ClassScopeLimit: o.ClassScopeLimit,
+		Fast:            o.Fast,
+		Workers:         o.Workers,
+		Class:           o.Class,
+		Source:          o.Source,
+		MaxClasses:      o.MaxClasses,
+		Struct:          o.Struct,
+		Offset:          o.Offset,
+		Deterministic:   o.Deterministic,
 	}
 }
 
@@ -137,6 +192,27 @@ func Lift(ctx context.Context, path string, o Options) (*Report, error) {
 // Disasm renders assembly for a whole image, one function or an address range.
 func Disasm(ctx context.Context, path string, o Options) (*Report, error) {
 	return result(detail(service.Disasm(ctx, path, options(o)), o))
+}
+
+// Functions lists recovered function boundaries, including .eh_frame entries a
+// stripped binary's symbol table does not carry.
+func Functions(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Functions(ctx, path, options(o)), o))
+}
+
+// Sections lists image sections and the derived executable/file-backed facts.
+func Sections(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Sections(ctx, path, options(o)), o))
+}
+
+// Extract decodes one typed value at a virtual address or file offset.
+func Extract(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Extract(ctx, path, options(o)), o))
+}
+
+// Xref lists direct references to the requested addresses.
+func Xref(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Xref(ctx, path, options(o)), o))
 }
 
 // Java lists classes in a .class, archive or directory, and optionally

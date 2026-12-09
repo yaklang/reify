@@ -191,3 +191,101 @@ func classKind(class schema.JavaClass) string {
 	}
 	return "class"
 }
+
+func renderFunctions(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ADDRESS\tSIZE\tSOURCE\tTRUSTED\tNAME")
+	for _, function := range report.Functions {
+		name := function.Name
+		if name == "" {
+			name = fmt.Sprintf("sub_0x%x", function.Address)
+		}
+		fmt.Fprintf(tw, "0x%x\t0x%x\t%s\t%v\t%s\n", function.Address, function.Size, function.Source, function.Trusted, name)
+	}
+	_ = tw.Flush()
+	if report.Stats != nil {
+		fmt.Fprintf(w, "Functions: %d", report.Stats.FunctionsTotal)
+		if report.Stats.TruncatedFunctions > 0 {
+			fmt.Fprintf(w, " (%d shown)", len(report.Functions))
+		}
+		fmt.Fprintln(w)
+		if report.Stats.Boundaries != nil {
+			stats := report.Stats.Boundaries
+			fmt.Fprintf(w, "Boundaries: symbol=%d eh_frame=%d function_start=%d init_array=%d plt=%d entry=%d call_target=%d scan=%d duplicates=%d\n",
+				stats.Symbol, stats.EHFrame, stats.FunctionStart, stats.InitArray, stats.PLT, stats.Entry, stats.Call, stats.Scan, stats.Duplicates)
+		}
+	}
+}
+
+func renderSections(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tVADDR\tOFFSET\tFILE_SIZE\tMEM_SIZE\tFLAGS\tEXEC\tWRITE")
+	for _, section := range report.Sections {
+		fmt.Fprintf(tw, "%s\t0x%x\t0x%x\t0x%x\t0x%x\t0x%x\t%v\t%v\n",
+			section.Name, section.VirtualAddress, section.FileOffset, section.FileSize,
+			section.MemorySize, section.Flags, section.Executable, section.Writable)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Sections: %d\n", len(report.Sections))
+}
+
+func renderXref(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "FROM\tTO\tKIND\tFUNCTION\tCONFIDENCE\tINSTRUCTION")
+	for _, ref := range report.Xrefs {
+		name := ref.FunctionName
+		if name == "" {
+			name = fmt.Sprintf("0x%x", ref.Function)
+		}
+		fmt.Fprintf(tw, "0x%x\t0x%x\t%s\t%s\t%s\t%s\n",
+			ref.From, ref.To, ref.Kind, name, ref.Confidence, ref.Instruction)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Xrefs: %d\n", len(report.Xrefs))
+}
+
+func renderExtract(report *schema.Report, w io.Writer) {
+	if report == nil || report.Extract == nil {
+		return
+	}
+	data := report.Extract
+	fmt.Fprintf(w, "Address: 0x%x\n", data.Address)
+	fmt.Fprintf(w, "FileOffset: 0x%x\n", data.FileOffset)
+	fmt.Fprintf(w, "Kind: %s\n", data.Kind)
+	fmt.Fprintf(w, "Size: %d\n", data.Size)
+	fmt.Fprintf(w, "Section: %s (%s)\n", data.Section, data.Source)
+	fmt.Fprintf(w, "Encoding: %s\n", data.Encoding)
+	if data.Truncated {
+		fmt.Fprintln(w, "Truncated: true")
+	}
+	if data.StringValue != "" {
+		fmt.Fprintf(w, "String: %q\n", data.StringValue)
+	}
+	if data.UintValue != nil {
+		fmt.Fprintf(w, "Uint: %d (0x%x)\n", *data.UintValue, *data.UintValue)
+	}
+	if data.IntValue != nil {
+		fmt.Fprintf(w, "Int: %d\n", *data.IntValue)
+	}
+	if data.FloatValue != nil {
+		fmt.Fprintf(w, "Float: %v\n", *data.FloatValue)
+	}
+	if data.PointerValue != nil {
+		fmt.Fprintf(w, "Pointer: 0x%x\n", *data.PointerValue)
+	}
+	if data.ResolvedAddress != 0 {
+		fmt.Fprintf(w, "Resolved: 0x%x\n", data.ResolvedAddress)
+	}
+	if data.Error != nil {
+		fmt.Fprintf(w, "Error [%s]: %s\n", data.Error.Code, data.Error.Message)
+	}
+}

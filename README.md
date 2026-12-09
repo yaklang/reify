@@ -91,6 +91,10 @@ reify structs /bin/ls --json
 reify lift /bin/ls --func error_at_line --mode lowir --json
 reify java app.jar --class com.example.App --source --json
 reify disasm /bin/ls --func error_at_line --json
+reify functions /bin/ls --filter main --json
+reify sections /bin/ls --exec --json
+reify xref /bin/ls --address 0x2590 --json
+reify extract /bin/ls --addr 0x2590 --kind string_c --json
 reify mcp
 reify version
 ```
