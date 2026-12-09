@@ -86,9 +86,18 @@ type Options struct {
 	ResolveTargets bool
 	// WithFunction fills the owning function on every instruction.
 	WithFunction bool
-	// CallDirection and CallDepth select the calls command.
+	// CallDirection and CallDepth select the calls command. CallAll ignores the
+	// focus; CallReverse walks callers instead of callees.
 	CallDirection string
 	CallDepth     int
+	CallAll       bool
+	CallReverse   bool
+	// DynamicReachability joins dynamic imports to decoded call sites.
+	DynamicReachability bool
+	// FunctionsCheckBoundary adds boundary_issues; FunctionsCheckAddress keeps
+	// only the issue starting at that address.
+	FunctionsCheckBoundary bool
+	FunctionsCheckAddress  string
 	// JumpTables asks the disassembler to recover switch dispatch tables.
 	JumpTables bool
 	// TableAddress, TableStride, TableCount and TableFields select a table decode.
@@ -116,8 +125,10 @@ type Options struct {
 	// Fast and Workers control the streaming lift.
 	Fast    bool
 	Workers int
-	// ExternalData moves data sections out of a source render.
+	// ExternalData moves data sections out of a source render. CodeOnly drops
+	// the inline data initializers and keeps the C bodies.
 	ExternalData bool
+	CodeOnly     bool
 	// ExtractAddress, ExtractKind and the size fields select one typed data read.
 	ExtractAddress    uint64
 	ExtractAddresses  []uint64
@@ -232,6 +243,9 @@ func liftOptions(o Options) []reify.Option {
 	}
 	if o.ExternalData {
 		options = append(options, reify.WithExternalData())
+	}
+	if o.CodeOnly {
+		options = append(options, reify.WithCodeOnly())
 	}
 	if o.StrictBoundary {
 		options = append(options, reify.WithStrictBoundary())
@@ -649,6 +663,40 @@ func Dynamic(ctx context.Context, path string, o Options) (*schema.Report, error
 	if total > offset+len(report.Dynamic.Symbols) {
 		report.MarkTruncated("dynamic_symbols")
 	}
+	if o.DynamicReachability {
+		entries, reachErr := reify.DynamicReachability(ctx, artifact)
+		if reachErr != nil {
+			return report, mapBackendError(reachErr)
+		}
+		reachTotal := len(entries)
+		reachOffset := o.ListOffset
+		if reachOffset < 0 {
+			reachOffset = 0
+		}
+		if reachOffset > reachTotal {
+			reachOffset = reachTotal
+		}
+		reachPage := entries[reachOffset:]
+		if o.ListLimit > 0 && len(reachPage) > o.ListLimit {
+			reachPage = reachPage[:o.ListLimit]
+		}
+		report.Reachability = make([]schema.ImportReachability, 0, len(reachPage))
+		for _, entry := range reachPage {
+			report.Reachability = append(report.Reachability, schema.ImportReachability{
+				Name: entry.Name, Library: entry.Library, Address: entry.Address,
+				PLT: entry.PLT, Reachable: entry.Reachable, Caller: entry.Caller,
+				CallerName: entry.CallerName, Site: entry.Site, CallSites: entry.CallSites,
+				Indirect: entry.Indirect, Slot: entry.Slot,
+			})
+		}
+		report.Stats.ReachabilityTotal = reachTotal
+		report.Stats.Total = reachTotal
+		report.Stats.Returned = len(report.Reachability)
+		report.Stats.Limit = o.ListLimit
+		if reachTotal > reachOffset+len(report.Reachability) {
+			report.MarkTruncated("reachability")
+		}
+	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
 }
@@ -1031,18 +1079,22 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 		report.CountOnly = true
 	}
 
-	fillFunctionBoundaries(report, artifact, o)
+	boundaries := fillFunctionBoundaries(report, artifact, o)
+	if o.FunctionsCheckBoundary {
+		applyBoundaryCheck(report, boundaries, o.FunctionsCheckAddress)
+	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
 }
 
 // fillFunctionBoundaries maps the recovered function table, applies the
 // requested filter/page and records the matching totals. It is shared by
-// functions and detect so the same binary reports one functions_total.
-func fillFunctionBoundaries(report *schema.Report, artifact *core.Artifact, o Options) {
+// functions and detect so the same binary reports one functions_total. The
+// full discovered list is returned for boundary checks.
+func fillFunctionBoundaries(report *schema.Report, artifact *core.Artifact, o Options) []core.FunctionBoundary {
 	boundaries, stats, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
 	if err != nil {
-		return
+		return nil
 	}
 	filter := strings.ToLower(strings.TrimSpace(o.FuncFilter))
 	functions := make([]schema.Function, 0, len(boundaries))
@@ -1096,6 +1148,35 @@ func fillFunctionBoundaries(report *schema.Report, artifact *core.Artifact, o Op
 		report.MarkTruncated("functions")
 	}
 	report.Stats.Boundaries = boundaryStats(stats)
+	return boundaries
+}
+
+// applyBoundaryCheck turns CheckBoundaries issues into the envelope list. An
+// address filter keeps only the issue whose own boundary starts there.
+func applyBoundaryCheck(report *schema.Report, boundaries []core.FunctionBoundary, address string) {
+	issues := reify.CheckBoundaries(boundaries)
+	filter := uint64(0)
+	filtered := strings.TrimSpace(address) != ""
+	if filtered {
+		value, err := strconv.ParseUint(strings.TrimSpace(address), 0, 64)
+		if err != nil {
+			report.Fail(schema.CodeUsage, fmt.Sprintf("invalid --addr %q", address))
+			return
+		}
+		filter = value
+	}
+	report.BoundaryIssues = make([]schema.BoundaryIssue, 0, len(issues))
+	for _, issue := range issues {
+		if filtered && issue.Address != filter {
+			continue
+		}
+		report.BoundaryIssues = append(report.BoundaryIssues, schema.BoundaryIssue{
+			Kind: string(issue.Kind), Address: issue.Address, Name: issue.Name,
+			Size: issue.Size, Source: string(issue.Source),
+			Confidence: string(issue.Confidence), ConflictsWith: issue.ConflictsWith,
+		})
+	}
+	report.Stats.BoundaryIssuesTotal = len(report.BoundaryIssues)
 }
 
 // Sections lists every image section with the derived executable and file-backed

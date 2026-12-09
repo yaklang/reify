@@ -252,9 +252,14 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		depth := 1
+		if args.Depth != nil {
+			depth = *args.Depth
+		}
 		report = service.Calls(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Func: args.Function, Address: args.Address,
-			CallDirection: args.Direction, CallDepth: args.Depth, DebugFile: args.DebugFile,
+			CallDirection: args.Direction, CallDepth: depth, DebugFile: args.DebugFile,
+			CallAll: args.All, CallReverse: args.Reverse,
 			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
@@ -302,10 +307,15 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		maxSymbols := args.MaxSymbols
+		if maxSymbols == 0 {
+			maxSymbols = -1
+		}
 		report = service.Lift(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Mode: args.Mode, Func: args.Function,
 			Address: args.Address, Size: args.Size, Section: args.Section,
 			Callers: args.Callers, Callees: args.Callees, StrictBoundary: args.StrictBoundary,
+			CodeOnly: args.CodeOnly, MaxSymbols: maxSymbols,
 			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "body"))
@@ -314,11 +324,17 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		maxSymbols := args.MaxSymbols
+		if maxSymbols == 0 {
+			maxSymbols = -1
+		}
 		report = service.Lift(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Mode: "source", Func: args.Function,
 			Address: args.Address, Size: args.Size, StrictBoundary: args.StrictBoundary,
+			CodeOnly: args.CodeOnly, MaxSymbols: maxSymbols,
 			Deterministic: args.Deterministic,
 		})
+		report.Command = "source"
 		report = service.ApplyDetail(report, detail(args.Detail, "body"))
 	case "reify_java":
 		var args javaArgs
@@ -389,6 +405,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		report = service.Functions(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Filter: args.Filter, FunctionLimit: limit,
 			FunctionOffset: args.Offset, FunctionsView: args.View, FunctionsCount: args.Count,
+			FunctionsCheckBoundary: args.CheckBoundary, FunctionsCheckAddress: args.Address,
 			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
@@ -466,7 +483,8 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		}
 		report = service.Dynamic(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), ListLimit: limit, ListOffset: args.Offset,
-			Deterministic: args.Deterministic,
+			DynamicReachability: args.Reachability,
+			Deterministic:       args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_imports":
@@ -702,7 +720,9 @@ type callsArgs struct {
 	Function       string  `json:"function"`
 	Address        string  `json:"address"`
 	Direction      string  `json:"direction"`
-	Depth          int     `json:"depth"`
+	Depth          *int    `json:"depth"`
+	All            bool    `json:"all"`
+	Reverse        bool    `json:"reverse"`
 	DebugFile      string  `json:"debug_file"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -751,12 +771,14 @@ type structsArgs struct {
 type liftArgs struct {
 	Path           string  `json:"path"`
 	Mode           string  `json:"mode"`
+	MaxSymbols     int     `json:"max_symbols"`
 	Function       string  `json:"function"`
 	Address        string  `json:"address"`
 	Size           string  `json:"size"`
 	Section        string  `json:"section"`
 	Callers        bool    `json:"callers"`
 	Callees        bool    `json:"callees"`
+	CodeOnly       bool    `json:"code_only"`
 	StrictBoundary bool    `json:"strict_boundary"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -815,6 +837,8 @@ type functionsArgs struct {
 	Offset         int     `json:"offset"`
 	View           string  `json:"view"`
 	Count          bool    `json:"count"`
+	CheckBoundary  bool    `json:"check_boundary"`
+	Address        string  `json:"address"`
 	DebugFile      string  `json:"debug_file"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -964,6 +988,7 @@ type dynamicArgs struct {
 	Path           string  `json:"path"`
 	Limit          int     `json:"limit"`
 	Offset         int     `json:"offset"`
+	Reachability   bool    `json:"reachability"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -1083,10 +1108,12 @@ func tools() []map[string]any {
 			"description": "List direct callers and callees around one function, including the call site, caller/callee names and unresolved edges. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
-				"function":        map[string]any{"type": "string", "description": "function name"},
+				"function":        map[string]any{"type": "string", "description": "function name, 0xADDR or @0xADDR"},
 				"address":         map[string]any{"type": "string", "description": "function address"},
 				"direction":       map[string]any{"type": "string", "enum": []string{"callers", "callees", "both"}, "description": "edge direction; default both"},
-				"depth":           map[string]any{"type": "integer", "minimum": 1, "description": "call graph depth; currently 1"},
+				"depth":           map[string]any{"type": "integer", "minimum": 0, "description": "hops from the focus; default 1, 0 walks every hop"},
+				"all":             map[string]any{"type": "boolean", "description": "return every decoded call edge; ignores function and address"},
+				"reverse":         map[string]any{"type": "boolean", "description": "walk callers instead of callees"},
 				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
@@ -1153,9 +1180,11 @@ func tools() []map[string]any {
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"mode":            map[string]any{"type": "string", "enum": []string{"asm", "lowir", "ssair", "source", "all"}, "description": "deepest layer to render; default ssair"},
+				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols copied into the report; default -1 returns all"},
 				"function":        map[string]any{"type": "string", "description": "function name or symbol"},
 				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
 				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
+				"code_only":       map[string]any{"type": "boolean", "description": "source: replace every data initializer with a one-line note"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -1170,8 +1199,10 @@ func tools() []map[string]any {
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"function":        map[string]any{"type": "string", "description": "function name or recovered boundary"},
+				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols copied into the report; default -1 returns all"},
 				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
 				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
+				"code_only":       map[string]any{"type": "boolean", "description": "replace every data initializer with a one-line note"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -1227,6 +1258,8 @@ func tools() []map[string]any {
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N functions"},
 				"view":            map[string]any{"type": "string", "enum": []string{"functions", "fde"}, "description": "functions list or raw FDE list"},
 				"count":           map[string]any{"type": "boolean", "description": "print only the FDE count"},
+				"check_boundary":  map[string]any{"type": "boolean", "description": "add boundary_issues for overlap, zero size and duplicates"},
+				"address":         map[string]any{"type": "string", "description": "with check_boundary, keep only the issue at this boundary address"},
 				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
@@ -1271,8 +1304,9 @@ func tools() []map[string]any {
 			"description": "List dynamic dependencies (DT_NEEDED) and dynamic symbols. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
-				"limit":           map[string]any{"type": "integer", "description": "cap dynamic symbols; default 200, -1 returns all"},
-				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N dynamic symbols"},
+				"limit":           map[string]any{"type": "integer", "description": "cap symbols and imports; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols and imports"},
+				"reachability":    map[string]any{"type": "boolean", "description": "join imports with decoded call sites into reachability[]"},
 				"timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
 			}, []string{"path"}),
 			"outputSchema": outputSchema(),

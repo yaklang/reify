@@ -79,6 +79,19 @@ try:
         raise SystemExit(f"reify_debuglink failed: {report.get('error')}")
     print("debuglink:", report.get("debuglink"))
 
+    is_error, report = call(8, "reify_dynamic", {
+        "path": "/bin/ls", "reachability": True, "limit": 5, "deterministic": True})
+    if is_error or not report.get("ok"):
+        raise SystemExit(f"reify_dynamic failed: {report.get('error')}")
+    print("reachability:", len(report.get("reachability") or []), "returned",
+          report.get("stats", {}).get("reachability_total", 0), "total")
+
+    is_error, report = call(9, "reify_functions", {
+        "path": "/bin/ls", "check_boundary": True, "deterministic": True})
+    if is_error or not report.get("ok"):
+        raise SystemExit(f"reify_functions failed: {report.get('error')}")
+    print("boundary issues:", len(report.get("boundary_issues") or []))
+
     structs_sample = os.environ.get("REIFY_STRUCTS_SAMPLE", "")
     if structs_sample:
         is_error, report = call(5, "reify_structs", {

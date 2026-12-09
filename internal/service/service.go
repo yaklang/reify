@@ -55,8 +55,10 @@ type Options struct {
 	ImportsWithPLT  bool
 	// StrictBoundary disables extension of heuristic function boundaries.
 	StrictBoundary bool
-	// ExternalData moves source data blobs out of the JSON answer.
+	// ExternalData moves source data blobs out of the JSON answer. CodeOnly
+	// drops the inline data initializers and keeps the C bodies.
 	ExternalData bool
+	CodeOnly     bool
 	// Addr, ExtractKind, ExtractSize, MaxBytes, Endian and FileOffset select
 	// one typed data extraction.
 	Addr             string
@@ -84,6 +86,11 @@ type Options struct {
 	WithFunction            bool
 	CallDirection           string
 	CallDepth               int
+	CallAll                 bool
+	CallReverse             bool
+	DynamicReachability     bool
+	FunctionsCheckBoundary  bool
+	FunctionsCheckAddress   string
 	JumpTables              bool
 	TableAddress            uint64
 	TableStride             uint64
@@ -365,6 +372,7 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 		Fast:               o.Fast,
 		Workers:            o.Workers,
 		ExternalData:       o.ExternalData,
+		CodeOnly:           o.CodeOnly,
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
 		DebugFile:          o.DebugFile,
@@ -585,15 +593,17 @@ func Functions(ctx context.Context, path string, o Options) *schema.Report {
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 2*time.Minute)
 	defer cancel()
 	output, backendErr := native.Functions(runCtx, path, native.Options{
-		Format:         o.Format,
-		MaxSymbols:     o.MaxSymbols,
-		SymbolsOffset:  o.SymbolsOffset,
-		FunctionLimit:  o.FunctionLimit,
-		FunctionOffset: o.FunctionOffset,
-		FuncFilter:     o.Filter,
-		FunctionsView:  o.FunctionsView,
-		FunctionsCount: o.FunctionsCount,
-		DebugFile:      o.DebugFile,
+		Format:                 o.Format,
+		MaxSymbols:             o.MaxSymbols,
+		SymbolsOffset:          o.SymbolsOffset,
+		FunctionLimit:          o.FunctionLimit,
+		FunctionOffset:         o.FunctionOffset,
+		FuncFilter:             o.Filter,
+		FunctionsView:          o.FunctionsView,
+		FunctionsCount:         o.FunctionsCount,
+		FunctionsCheckBoundary: o.FunctionsCheckBoundary,
+		FunctionsCheckAddress:  o.FunctionsCheckAddress,
+		DebugFile:              o.DebugFile,
 	})
 	if output != nil {
 		output.Input = input
@@ -863,6 +873,7 @@ func Dynamic(ctx context.Context, path string, o Options) *schema.Report {
 	defer cancel()
 	output, backendErr := native.Dynamic(runCtx, path, native.Options{
 		Format: o.Format, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
+		DynamicReachability: o.DynamicReachability,
 	})
 	if output != nil {
 		output.Input = input
@@ -1225,6 +1236,7 @@ func Calls(ctx context.Context, path string, o Options) *schema.Report {
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		Function: o.Func, Address: o.Address, DebugFile: o.DebugFile, Debuglink: o.Debuglink,
 		CallDirection: o.CallDirection, CallDepth: o.CallDepth,
+		CallAll: o.CallAll, CallReverse: o.CallReverse,
 	})
 	if output != nil {
 		output.Input = input

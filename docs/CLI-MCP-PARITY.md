@@ -78,6 +78,14 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `functions --count` | `count` | 只返回计数 |
 | `imports --with-plt` | `with_plt` | 与 PLT 名连接 |
 | `debuglink --verify` | `verify` | 校验目标文件与 CRC32 |
+| `calls --all` | `all` | 返回全量调用边 |
+| `calls --reverse` | `reverse` | 反向遍历调用者 |
+| `calls --depth N` | `depth` | 多跳深度；0 为全部可达跳 |
+| `calls --func @0xADDR` | `function` | 地址焦点，共用 engine 解析 |
+| `dynamic --reachability` | `reachability` | 导入符号与调用点连接 |
+| `functions --check-boundary` | `check_boundary` | 输出 `boundary_issues[]` |
+| `functions --addr` | `address` | 只保留该边界起点的 issue |
+| `source --code-only` | `code_only` | 去掉内联数据初始化 |
 | `constants --with-refs` | `with_refs` | 每条常量带引用 |
 | `strings --with-refs` | `with_refs` | 每条字符串带引用 |
 | `strings --match-regex` | `match_regex` | 正则过滤 |

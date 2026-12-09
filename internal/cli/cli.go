@@ -169,9 +169,11 @@ var commandHelp = map[string]string{
 Recover the process entry stub, the resolved __libc_start_main call, the main
 candidate and the argument registers at the call site.
 `,
-	"calls": `usage: reify calls <file> [--func NAME|--addr 0xADDR] [--direction callers|callees|both] [--depth N] [--json]
+	"calls": `usage: reify calls <file> [--func NAME|@0xADDR|--addr 0xADDR | --all] [--reverse]
+                     [--direction callers|callees|both] [--depth N] [--json]
 
-List direct call edges around one function. Each edge carries the call site,
+List decoded call edges. --depth counts hops and 0 walks every hop; --reverse
+walks callers; --all returns the whole graph. Each edge carries the call site,
 caller and callee names, and whether the target was resolved.
 `,
 	"table": `usage: reify table <file> --addr 0xADDR --stride N --count N --field NAME:TYPE@OFFSET [--field ...] [--resolve-relocations] [--json]
@@ -195,12 +197,13 @@ Recover aggregate layouts from SSA memory facts.
 `,
 	"lift": `usage: reify lift <file> [--mode asm|lowir|ssair|source|all] [--func NAME|--address A --size N]
                    [--section NAME] [--callees] [--callers] [--class-scope [--class-scope-limit N]]
-                   [--strict-boundary] [--detail full|body|summary] [--json]
+                   [--code-only] [--strict-boundary] [--detail full|body|summary] [--json]
 
 Render one representation layer. With --func only that function body is parsed;
 --callees, --callers and --class-scope add metadata to related_functions and do
-not parse another body. A heuristic boundary is extended to the next trusted
-start unless --strict-boundary is set.
+not parse another body. --code-only drops inline data initializers from source.
+A heuristic boundary is extended to the next trusted start unless
+--strict-boundary is set.
 `,
 	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N | --range A-B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]
@@ -213,11 +216,14 @@ START:END or START-END and clamps at the containing section end. --annotate
 resolves direct calls, relocation-backed imports and string targets.
 --annotate-only emits annotation rows without unannotated instructions.
 `,
-	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N] [--json]
+	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N]
+                          [--check-boundary [--addr 0xADDR]] [--json]
 
 List recovered function boundaries, including .eh_frame entries a stripped
 symbol table does not carry. Default --limit is 200; 0 also means 200; -1 prints
 all. The output sets stats.truncated_functions when the list is cut.
+--check-boundary adds boundary_issues for overlap, zero size and duplicates;
+--addr keeps only the issue starting at that boundary.
 `,
 	"sections": `usage: reify sections <file> [--name NAME] [--exec] [--json]
 
@@ -271,9 +277,11 @@ List loader relocations: address, type, symbol, value and section.
 Default --limit is 200; use --limit -1 for all. The answer sets stats.returned,
 stats.limit and truncated when the page is cut.
 `,
-	"dynamic": `usage: reify dynamic <file> [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+	"dynamic": `usage: reify dynamic <file> [--reachability] [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
-List dynamic dependencies (DT_NEEDED) and dynamic symbols.
+List dynamic dependencies (DT_NEEDED) and dynamic symbols. --reachability joins
+every import with decoded call sites in reachability[]; --limit and --offset
+page both lists.
 `,
 	"strings": `usage: reify strings <file> [--min-len N] [--section NAME ...] [--encoding ascii|utf8|utf16le|utf16be]
                        [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
@@ -306,10 +314,11 @@ E_NO_DEBUG_INFO instead of a fabricated file and line.
 
 List symbols, including dynamic symbols and demangled C++ names.
 `,
-	"source": `usage: reify source <file> --func NAME|--address A --size N [--data inline|external --save PATH] [--detail body|summary] [--format text|json] [--json]
+	"source": `usage: reify source <file> --func NAME|--address A --size N [--data inline|external --save PATH] [--code-only] [--detail body|summary] [--format text|json] [--json]
 
 Lift one function to pseudo-C reconstructed from SSA. Alias for lift --mode source.
-Use --data external --save to keep data blobs out of the C file.
+Use --data external --save to keep data blobs out of the C file. --code-only
+replaces every inline data initializer with a one-line note.
 `,
 	"java": `usage: reify java <file.class|file.jar|dir> [--class NAME] [--source] [--max-classes N] [--offset N] [--verbose] [--json]
 `,
@@ -682,7 +691,22 @@ func (f *flags) Sites() *bool {
 	return f.set.Bool("sites", true, "include the call-site address on every edge")
 }
 func (f *flags) CallDepth() *int {
-	return f.set.Int("depth", 1, "call graph depth; 1 is one hop")
+	return f.set.Int("depth", 1, "call graph depth in hops; 0 walks every hop")
+}
+func (f *flags) CallAll() *bool {
+	return f.set.Bool("all", false, "return every decoded call edge instead of a focus")
+}
+func (f *flags) Reverse() *bool {
+	return f.set.Bool("reverse", false, "walk callers instead of callees")
+}
+func (f *flags) CheckBoundary() *bool {
+	return f.set.Bool("check-boundary", false, "report overlap, zero-size and duplicate boundary issues")
+}
+func (f *flags) Reachability() *bool {
+	return f.set.Bool("reachability", false, "join dynamic imports with decoded call sites")
+}
+func (f *flags) CodeOnly() *bool {
+	return f.set.Bool("code-only", false, "source: replace every data initializer with a one-line note")
 }
 func (f *flags) WithFunction() *bool {
 	return f.set.Bool("with-function", true, "fill the owning function on each disassembled instruction")

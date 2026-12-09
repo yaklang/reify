@@ -121,6 +121,10 @@ reify xref "$FILE" --addrs-file /tmp/addrs.txt --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
 reify verify "$FILE" --addr 0x3040 --debug-file auto --json
 reify calls "$FILE" --func main --direction both --depth 1 --sites --json
+reify calls "$FILE" --func @0x3040 --depth 2 --reverse --json
+reify calls "$FILE" --all --json
+reify dynamic "$FILE" --reachability --limit 20 --json
+reify functions "$FILE" --check-boundary --json
 reify table "$FILE" --addr 0x4ad0a0 --stride 32 --count 2 --field name:ptr@0 --field value:u32@8 --json
 
 # 代码与布局
@@ -133,6 +137,7 @@ reify disasm "$FILE" --range 0x3040:0x30c0 --resolve-targets --format text
 reify disasm "$FILE" --all --out /tmp/all.dis
 reify source "$FILE" --func main --detail body
 reify source "$FILE" --func main --data external --save /tmp/source.json
+reify source "$FILE" --func main --code-only --detail body
 reify lift "$FILE" --func main --mode ssair --json
 reify structs "$FILE" --min-fields 2 --max-structs 20 --json
 
@@ -172,6 +177,15 @@ reify --help
 | `addr2line` | `--debug-file`、`--inline` | 外部 DWARF 行号与内联栈 |
 | `verify` | `--debug-file` | 地址多路径核验，含行号表 |
 | `table` | `--field NAME:TYPE@OFFSET`、`--resolve-relocations` | 固定步长对象表解码 |
+
+### 第五轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `calls` | `--all`、`--reverse`、`--depth N`、`--func @0xADDR` | 全量边表、调用者方向、多跳深度与地址焦点 |
+| `dynamic` | `--reachability`、`reachability[]`、`stats.reachability_total` | 哪些导入符号被调用、来自哪里 |
+| `functions` | `--check-boundary`、`--addr`、`boundary_issues[]` | 重叠、零长度与重复边界证据 |
+| `source`、`lift` | `--code-only` | 把内联数据初始化替换成一行说明 |
 
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。

@@ -84,15 +84,20 @@ resolution."
 ```bash
 FILE=/usr/bin/sunshine
 reify calls "$FILE" --func main --direction both --depth 1 --sites --limit -1 --json
+reify calls "$FILE" --func @0xADDR --depth 2 --reverse --json
+reify calls "$FILE" --all --json
 ```
 
 **Read:** `calls[].site`, `calls[].caller_name`, `calls[].callee_name`,
-`calls[].kind`, `calls[].resolved` and `calls[].instruction`.
+`calls[].kind`, `calls[].resolved`, `calls[].depth`, `calls[].indirect` and
+`calls[].instruction`. `--depth 0` walks every reachable hop; `--reverse` walks
+callers; `--all` returns the whole decoded graph.
 
 **Next:** When `callee_name` is `0x...`, run
 `reify xref "$FILE" --addr 0xADDR --sources insn --fields from_address,function_name,instruction --format table`.
 When an import edge is unresolved, read `reify dynamic "$FILE" --json` for the
-library and symbol name.
+library and symbol name, or `reify dynamic "$FILE" --reachability --json` to see
+which imports are called and from which function.
 
 ### 4. Disassemble one function and resolve every target
 
@@ -338,10 +343,14 @@ FILE=/usr/bin/git
 reify functions "$FILE" --view fde --count --json
 reify functions "$FILE" --view fde --limit 10 --json
 reify functions "$FILE" --limit 10 --json
+reify functions "$FILE" --check-boundary --json
+reify functions "$FILE" --check-boundary --addr 0xADDR --json
 ```
 
 **Read:** `count`, `stats.fde_total`, `fdes[].pc_begin`, `fdes[].pc_range`,
-`functions[].has_fde`, `functions[].source` and `stats.boundaries`.
+`functions[].has_fde`, `functions[].source`, `stats.boundaries` and
+`boundary_issues[].kind`/`conflicts_with`. An overlap means a boundary starts
+inside an earlier one; `--addr` keeps only the issue at that start.
 
 **Next:** Match `fdes[].pc_begin` against `functions[].address`; the difference
 is the set of symbols and scan-only stubs without an FDE. For one function,
@@ -453,6 +462,24 @@ reify debuglink "$FILE" --verify --json
 **Next:** For a table that overruns a section, `--count` stops at the usable
 rows and sets `truncated: ["table_rows"]`; do not retry with a smaller count
 before reading `table.available_bytes`.
+
+### 20. Decompile one function without data noise
+
+**Problem:** "The pseudo-C is dominated by inline data arrays; I only want the
+code."
+
+**Command:**
+
+```bash
+reify source "$FILE" --func main --code-only --detail body
+reify source "$FILE" --func main --code-only --detail full --json
+```
+
+**Read:** `source`, `truncated`, `stats.instructions`. Every data initializer
+becomes a one-line `data omitted` note, so function bodies stay visible.
+
+**Next:** When the data bytes are still needed, rerun without `--code-only`, or
+use `--data external --save PATH` to keep them out of the C file.
 
 ## MCP
 

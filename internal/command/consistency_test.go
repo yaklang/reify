@@ -137,6 +137,20 @@ func TestCLIAndMCPAreEquivalent(t *testing.T) {
 	if textAddress == 0 {
 		t.Fatal("no .text section")
 	}
+	allCalls := runCLI(t, "calls", path, "--all", "--json", "--deterministic")
+	reverseFocus := ""
+	for _, raw := range allCalls["calls"].([]any) {
+		edge := raw.(map[string]any)
+		callee, ok := edge["callee"].(float64)
+		if !ok || callee == 0 {
+			continue
+		}
+		reverseFocus = "0x" + strconv.FormatUint(uint64(callee), 16)
+		break
+	}
+	if reverseFocus == "" {
+		t.Fatal("no direct call edge in /bin/ls")
+	}
 	cases := []struct {
 		name string
 		cli  []string
@@ -165,6 +179,12 @@ func TestCLIAndMCPAreEquivalent(t *testing.T) {
 		{"imports", []string{"imports", path, "--limit", "10", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 10, "deterministic": true}, ""},
 		{"imports-plt", []string{"imports", path, "--with-plt", "--json", "--deterministic"}, map[string]any{"path": path, "with_plt": true, "deterministic": true}, "reify_imports"},
 		{"debuglink", []string{"debuglink", path, "--verify", "--json", "--deterministic"}, map[string]any{"path": path, "verify": true, "deterministic": true}, ""},
+		{"calls-all", []string{"calls", path, "--all", "--json", "--deterministic"}, map[string]any{"path": path, "all": true, "deterministic": true}, "reify_calls"},
+		{"calls-reverse", []string{"calls", path, "--func", "@" + reverseFocus, "--depth", "2", "--reverse", "--json", "--deterministic"}, map[string]any{"path": path, "function": "@" + reverseFocus, "depth": 2, "reverse": true, "deterministic": true}, "reify_calls"},
+		{"dynamic-reachability", []string{"dynamic", path, "--reachability", "--limit", "20", "--json", "--deterministic"}, map[string]any{"path": path, "reachability": true, "limit": 20, "deterministic": true}, "reify_dynamic"},
+		{"functions-check-boundary", []string{"functions", path, "--check-boundary", "--json", "--deterministic"}, map[string]any{"path": path, "check_boundary": true, "deterministic": true}, "reify_functions"},
+		{"functions-check-boundary-addr", []string{"functions", path, "--check-boundary", "--addr", "0x" + strconv.FormatUint(textAddress, 16), "--json", "--deterministic"}, map[string]any{"path": path, "check_boundary": true, "address": "0x" + strconv.FormatUint(textAddress, 16), "deterministic": true}, "reify_functions"},
+		{"source-code-only", []string{"source", path, "--func", "sub_0x" + strconv.FormatUint(textAddress, 16), "--code-only", "--detail", "full", "--json", "--deterministic"}, map[string]any{"path": path, "function": "sub_0x" + strconv.FormatUint(textAddress, 16), "code_only": true, "detail": "full", "deterministic": true}, "reify_source"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

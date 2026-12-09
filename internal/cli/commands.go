@@ -133,6 +133,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	classScope := f.ClassScope()
 	classScopeLimit := f.ClassScopeLimit()
 	strictBoundary := f.StrictBoundary()
+	codeOnly := f.CodeOnly()
 	dataMode := f.Data()
 	fast := f.Fast()
 	workers := f.Workers()
@@ -176,6 +177,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		Workers:            *workers,
 		DebugFile:          *debugFile,
 		ExternalData:       *dataMode == "external",
+		CodeOnly:           *codeOnly,
 		Deterministic:      *deterministic,
 		IncludeCallTargets: !*jsonOut && f.OutputFormat() == "text" && *mode == "asm",
 	})
@@ -503,6 +505,8 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	offset := f.Offset()
 	view := f.View()
 	count := f.Count()
+	checkBoundary := f.CheckBoundary()
+	checkAddress := f.Addr()
 	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
@@ -513,6 +517,9 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	}
 	if len(positionals) != 1 {
 		return usageFail("functions", env, *jsonOut, fmt.Errorf("functions requires exactly one input\nusage: reify functions <file>"))
+	}
+	if *checkAddress != "" && !*checkBoundary {
+		return usageFail("functions", env, *jsonOut, fmt.Errorf("--addr requires --check-boundary"))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
@@ -530,15 +537,17 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 		functionLimit = 200
 	}
 	report := service.Functions(ctx, positionals[0], service.Options{
-		Timeout:        duration,
-		Format:         *format,
-		Filter:         filterText,
-		FunctionLimit:  functionLimit,
-		FunctionOffset: *offset,
-		FunctionsView:  *view,
-		FunctionsCount: *count,
-		DebugFile:      *debugFile,
-		Deterministic:  *deterministic,
+		Timeout:                duration,
+		Format:                 *format,
+		Filter:                 filterText,
+		FunctionLimit:          functionLimit,
+		FunctionOffset:         *offset,
+		FunctionsView:          *view,
+		FunctionsCount:         *count,
+		FunctionsCheckBoundary: *checkBoundary,
+		FunctionsCheckAddress:  *checkAddress,
+		DebugFile:              *debugFile,
+		Deterministic:          *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderFunctions(report, env.Stdout) })
@@ -884,6 +893,7 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 	format := f.Loader()
 	limit := f.Limit()
 	offset := f.Offset()
+	reachability := f.Reachability()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -904,7 +914,8 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 	}
 	report := service.Dynamic(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, ListLimit: limitValue, ListOffset: *offset,
-		Deterministic: *deterministic,
+		DynamicReachability: *reachability,
+		Deterministic:       *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDynamic(report, env.Stdout) })
@@ -1523,6 +1534,8 @@ func runCalls(ctx context.Context, args []string, env Env) int {
 	address := f.Addr()
 	direction := f.CallDirection()
 	depth := f.CallDepth()
+	all := f.CallAll()
+	reverse := f.Reverse()
 	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
@@ -1534,8 +1547,14 @@ func runCalls(ctx context.Context, args []string, env Env) int {
 	if len(positionals) != 1 {
 		return usageFail("calls", env, *jsonOut, fmt.Errorf("calls requires exactly one input"))
 	}
-	if *depth != 1 {
-		return usageFail("calls", env, *jsonOut, fmt.Errorf("--depth currently supports 1; multi-hop traversal is not implemented"))
+	if *depth < 0 {
+		return usageFail("calls", env, *jsonOut, fmt.Errorf("calls: --depth must not be negative"))
+	}
+	if *all && (*function != "" || *address != "") {
+		return usageFail("calls", env, *jsonOut, fmt.Errorf("calls accepts --all or a focus, not both"))
+	}
+	if !*all && *function == "" && *address == "" {
+		return usageFail("calls", env, *jsonOut, fmt.Errorf("calls requires --func, --addr or --all"))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
@@ -1544,6 +1563,7 @@ func runCalls(ctx context.Context, args []string, env Env) int {
 	report := service.Calls(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, Func: *function, Address: *address,
 		CallDirection: *direction, CallDepth: *depth, DebugFile: *debugFile,
+		CallAll: *all, CallReverse: *reverse,
 		Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)

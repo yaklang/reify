@@ -85,9 +85,13 @@ type Report struct {
 	Relocations      []Relocation      `json:"relocations"`
 	Dynamic          *DynamicInfo      `json:"dynamic,omitempty"`
 	Imports          []ImportRecord    `json:"imports"`
-	Strings          []StringRecord    `json:"strings"`
-	Dump             *DumpResult       `json:"dump,omitempty"`
-	Line             *LineInfo         `json:"line,omitempty"`
+	// Reachability joins imports to decoded call sites when dynamic runs with
+	// --reachability. BoundaryIssues carries functions --check-boundary issues.
+	Reachability   []ImportReachability `json:"reachability"`
+	BoundaryIssues []BoundaryIssue      `json:"boundary_issues"`
+	Strings        []StringRecord       `json:"strings"`
+	Dump           *DumpResult          `json:"dump,omitempty"`
+	Line           *LineInfo            `json:"line,omitempty"`
 	// ConstantError carries the stable engine code when a constant search
 	// fails. Report.Error stays the command-level usage/backend code.
 	ConstantError *ExtractError `json:"constant_error,omitempty"`
@@ -284,6 +288,33 @@ type ImportRecord struct {
 	PLT      uint64 `json:"plt,omitempty"`
 	PLTName  string `json:"plt_name,omitempty"`
 	Resolved bool   `json:"resolved"`
+}
+
+// ImportReachability reports whether an import is called and from where.
+// Unreachable entries stay in the list: an unused import is evidence.
+type ImportReachability struct {
+	Name       string `json:"name"`
+	Library    string `json:"library,omitempty"`
+	Address    uint64 `json:"address,omitempty"`
+	PLT        uint64 `json:"plt,omitempty"`
+	Reachable  bool   `json:"reachable"`
+	Caller     uint64 `json:"caller,omitempty"`
+	CallerName string `json:"caller_name,omitempty"`
+	Site       uint64 `json:"site,omitempty"`
+	CallSites  int    `json:"call_sites,omitempty"`
+	Indirect   bool   `json:"indirect,omitempty"`
+	Slot       uint64 `json:"slot,omitempty"`
+}
+
+// BoundaryIssue is one reason a recovered boundary list cannot be trusted.
+type BoundaryIssue struct {
+	Kind          string `json:"kind"`
+	Address       uint64 `json:"address"`
+	Name          string `json:"name,omitempty"`
+	Size          uint64 `json:"size"`
+	Source        string `json:"source,omitempty"`
+	Confidence    string `json:"confidence,omitempty"`
+	ConflictsWith uint64 `json:"conflicts_with,omitempty"`
 }
 
 // DynamicInfo is the dynamic dependency and symbol surface.
@@ -573,34 +604,36 @@ type Diagnostic struct {
 
 // Stats records counts and timing.
 type Stats struct {
-	SymbolsTotal       int   `json:"symbols_total"`
-	SymbolsReturned    int   `json:"symbols_returned"`
-	FunctionsTotal     int   `json:"functions_total"`
-	FunctionsReturned  int   `json:"functions_returned"`
-	StructsTotal       int   `json:"structs_total"`
-	ClassesTotal       int   `json:"classes_total"`
-	Instructions       int   `json:"instructions"`
-	LowIRFunctions     int   `json:"lowir_functions"`
-	LowIRBlocks        int   `json:"lowir_blocks"`
-	LowIRValues        int   `json:"lowir_values"`
-	Sections           int   `json:"sections"`
-	XrefsTotal         int   `json:"xrefs_total"`
-	ConstantsTotal     int   `json:"constants_total"`
-	RelocationsTotal   int   `json:"relocations_total"`
-	StringsTotal       int   `json:"strings_total"`
-	DynamicSymbols     int   `json:"dynamic_symbols_total"`
-	ImportsTotal       int   `json:"imports_total"`
-	ConstantGroups     int   `json:"constant_groups"`
-	Returned           int   `json:"returned"`
-	Total              int   `json:"total"`
-	Limit              int   `json:"limit"`
-	ElapsedMS          int64 `json:"elapsed_ms"`
-	LiftMS             int64 `json:"lift_ms"`
-	RecoverMS          int64 `json:"recover_ms"`
-	TruncatedSymbols   int   `json:"truncated_symbols"`
-	TruncatedFunctions int   `json:"truncated_functions"`
-	FDETotal           int   `json:"fde_total"`
-	CallsTotal         int   `json:"calls_total"`
+	SymbolsTotal        int   `json:"symbols_total"`
+	SymbolsReturned     int   `json:"symbols_returned"`
+	FunctionsTotal      int   `json:"functions_total"`
+	FunctionsReturned   int   `json:"functions_returned"`
+	StructsTotal        int   `json:"structs_total"`
+	ClassesTotal        int   `json:"classes_total"`
+	Instructions        int   `json:"instructions"`
+	LowIRFunctions      int   `json:"lowir_functions"`
+	LowIRBlocks         int   `json:"lowir_blocks"`
+	LowIRValues         int   `json:"lowir_values"`
+	Sections            int   `json:"sections"`
+	XrefsTotal          int   `json:"xrefs_total"`
+	ConstantsTotal      int   `json:"constants_total"`
+	RelocationsTotal    int   `json:"relocations_total"`
+	StringsTotal        int   `json:"strings_total"`
+	DynamicSymbols      int   `json:"dynamic_symbols_total"`
+	ImportsTotal        int   `json:"imports_total"`
+	ConstantGroups      int   `json:"constant_groups"`
+	Returned            int   `json:"returned"`
+	Total               int   `json:"total"`
+	Limit               int   `json:"limit"`
+	ElapsedMS           int64 `json:"elapsed_ms"`
+	LiftMS              int64 `json:"lift_ms"`
+	RecoverMS           int64 `json:"recover_ms"`
+	TruncatedSymbols    int   `json:"truncated_symbols"`
+	TruncatedFunctions  int   `json:"truncated_functions"`
+	FDETotal            int   `json:"fde_total"`
+	CallsTotal          int   `json:"calls_total"`
+	ReachabilityTotal   int   `json:"reachability_total"`
+	BoundaryIssuesTotal int   `json:"boundary_issues_total"`
 	// OutputBytes is the compact JSON payload size measured by the CLI before
 	// the final pretty encoding. Clipped is true when any list was reduced by
 	// a limit or by --summary.
@@ -739,6 +772,8 @@ type CallEdge struct {
 	Resolved    bool   `json:"resolved"`
 	Instruction string `json:"instruction,omitempty"`
 	Depth       int    `json:"depth,omitempty"`
+	Indirect    bool   `json:"indirect,omitempty"`
+	Slot        uint64 `json:"slot,omitempty"`
 }
 
 type Coverage struct {
@@ -868,6 +903,8 @@ func (r *Report) Normalize() *Report {
 	r.Constants = nonNilConstants(r.Constants)
 	r.Relocations = nonNilRelocations(r.Relocations)
 	r.Imports = nonNilImports(r.Imports)
+	r.Reachability = nonNilReachability(r.Reachability)
+	r.BoundaryIssues = nonNilBoundaryIssues(r.BoundaryIssues)
 	r.Strings = nonNilStrings(r.Strings)
 	r.Incomplete = nonNilIncomplete(r.Incomplete)
 	r.DataFiles = nonNilDataFiles(r.DataFiles)
@@ -925,7 +962,11 @@ func (r *Report) Normalize() *Report {
 	case "relocs":
 		r.Stats.Total = r.Stats.RelocationsTotal
 	case "dynamic":
-		r.Stats.Total = r.Stats.DynamicSymbols
+		if r.Stats.ReachabilityTotal > 0 || len(r.Reachability) > 0 {
+			r.Stats.Total = r.Stats.ReachabilityTotal
+		} else {
+			r.Stats.Total = r.Stats.DynamicSymbols
+		}
 	case "imports":
 		r.Stats.Total = r.Stats.ImportsTotal
 	case "sections":
@@ -996,6 +1037,18 @@ func nonNilConstants(v []Constant) []Constant {
 func nonNilImports(v []ImportRecord) []ImportRecord {
 	if v == nil {
 		return []ImportRecord{}
+	}
+	return v
+}
+func nonNilReachability(v []ImportReachability) []ImportReachability {
+	if v == nil {
+		return []ImportReachability{}
+	}
+	return v
+}
+func nonNilBoundaryIssues(v []BoundaryIssue) []BoundaryIssue {
+	if v == nil {
+		return []BoundaryIssue{}
 	}
 	return v
 }

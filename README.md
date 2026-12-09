@@ -125,6 +125,10 @@ reify xref "$FILE" --addrs-file /tmp/addrs.txt --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
 reify verify "$FILE" --addr 0x3040 --debug-file auto --json
 reify calls "$FILE" --func main --direction both --depth 1 --sites --json
+reify calls "$FILE" --func @0x3040 --depth 2 --reverse --json
+reify calls "$FILE" --all --json
+reify dynamic "$FILE" --reachability --limit 20 --json
+reify functions "$FILE" --check-boundary --json
 reify table "$FILE" --addr 0x4ad0a0 --stride 32 --count 2 --field name:ptr@0 --field value:u32@8 --json
 
 # Code and layouts
@@ -135,6 +139,7 @@ reify disasm "$FILE" --range 0x3040:0x30c0 --resolve-targets --format text
 reify disasm "$FILE" --all --out /tmp/all.dis
 reify source "$FILE" --func main --detail body
 reify source "$FILE" --func main --data external --save /tmp/source.json
+reify source "$FILE" --func main --code-only --detail body
 reify lift "$FILE" --func main --mode ssair --json
 reify structs "$FILE" --min-fields 2 --max-structs 20 --json
 
@@ -178,6 +183,15 @@ reify --help
 | `debuglink` | `--verify` | `.gnu_debuglink` name, CRC and target check |
 | `disasm` | `--func-file`, `--annotate-only`, `--format tsv` | batch functions and annotation-only rows |
 | `dump` | `--clamp` | stop at the section end instead of failing |
+
+### Round-5 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `calls` | `--all`, `--reverse`, `--depth N`, `--func @0xADDR` | whole graph, caller walk, multi-hop depth and address focus |
+| `dynamic` | `--reachability`, `reachability[]`, `stats.reachability_total` | which imports are called and from where |
+| `functions` | `--check-boundary`, `--addr`, `boundary_issues[]` | overlap, zero size and duplicate boundary evidence |
+| `source`, `lift` | `--code-only` | replace inline data initializers with one-line notes |
 | `detect` | `relocations[]`, `--verify-debuglink` | relocation list and debuglink verification |
 | `strings` | `--match`, `--address-range` | regex and mapped-address filter |
 | `xref` | `--from-strings`, `--with-values` | reverse lookup by string value |

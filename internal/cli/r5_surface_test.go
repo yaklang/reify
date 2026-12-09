@@ -1,0 +1,124 @@
+package cli
+
+import (
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestR5CallsAllDepthReverse(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	all, _, _ := runRawMap(t, "calls", "/bin/ls", "--all", "--json", "--deterministic")
+	edges := all["calls"].([]any)
+	if len(edges) == 0 {
+		t.Fatal("--all returned no call edges")
+	}
+	if _, ok := all["function"]; ok {
+		t.Fatal("--all must not report a focus function")
+	}
+	if got := numberField(t, all, "stats.calls_total"); got != len(edges) {
+		t.Fatalf("calls_total=%d edges=%d", got, len(edges))
+	}
+	focus := ""
+	for _, raw := range edges {
+		edge := raw.(map[string]any)
+		callee, ok := edge["callee"].(float64)
+		if ok && callee != 0 {
+			focus = "0x" + strconv.FormatUint(uint64(callee), 16)
+			break
+		}
+	}
+	if focus == "" {
+		t.Fatal("no direct call edge")
+	}
+	reverse, _, _ := runRawMap(t, "calls", "/bin/ls", "--func", "@"+focus, "--depth", "2", "--reverse", "--json", "--deterministic")
+	reverseEdges := reverse["calls"].([]any)
+	if len(reverseEdges) == 0 {
+		t.Fatalf("reverse graph for @%s is empty", focus)
+	}
+	for _, raw := range reverseEdges {
+		if depth := numberField(t, raw.(map[string]any), "depth"); depth < 1 || depth > 2 {
+			t.Fatalf("reverse depth=%d, want 1 or 2", depth)
+		}
+	}
+	code, _, stderr := runCLIRaw(t, "calls", "/bin/ls", "--func", focus, "--depth", "-1", "--json")
+	if code != ExitUsage || !strings.Contains(stderr, "depth must not be negative") {
+		t.Fatalf("negative depth rc=%d stderr=%s", code, stderr)
+	}
+	code, _, stderr = runCLIRaw(t, "calls", "/bin/ls", "--all", "--func", focus, "--json")
+	if code != ExitUsage || !strings.Contains(stderr, "accepts --all or a focus") {
+		t.Fatalf("all+focus rc=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestR5DynamicReachability(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	report, _, _ := runRawMap(t, "dynamic", "/bin/ls", "--reachability", "--limit", "5", "--json", "--deterministic")
+	entries := report["reachability"].([]any)
+	if len(entries) == 0 || len(entries) > 5 {
+		t.Fatalf("reachability returned %d entries", len(entries))
+	}
+	if total := numberField(t, report, "stats.reachability_total"); total < len(entries) {
+		t.Fatalf("reachability_total=%d returned=%d", total, len(entries))
+	}
+	if !containsString(stringSliceField(t, report, "truncated"), "reachability") {
+		t.Fatalf("truncated=%v", report["truncated"])
+	}
+	reachable := 0
+	for _, raw := range entries {
+		if raw.(map[string]any)["reachable"] == true {
+			reachable++
+		}
+	}
+	if reachable == 0 {
+		t.Fatal("no reachable import in /bin/ls")
+	}
+	plain, _, _ := runRawMap(t, "dynamic", "/bin/ls", "--limit", "5", "--json", "--deterministic")
+	if got := len(plain["reachability"].([]any)); got != 0 {
+		t.Fatalf("plain dynamic returned %d reachability entries", got)
+	}
+}
+
+func TestR5FunctionsCheckBoundary(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	report, _, _ := runRawMap(t, "functions", "/bin/ls", "--check-boundary", "--json", "--deterministic")
+	issues, ok := report["boundary_issues"].([]any)
+	if !ok {
+		t.Fatalf("boundary_issues missing: %T", report["boundary_issues"])
+	}
+	if got := numberField(t, report, "stats.boundary_issues_total"); got != len(issues) {
+		t.Fatalf("boundary_issues_total=%d issues=%d", got, len(issues))
+	}
+	code, _, stderr := runCLIRaw(t, "functions", "/bin/ls", "--addr", "0x3040", "--json")
+	if code != ExitUsage || !strings.Contains(stderr, "--addr requires --check-boundary") {
+		t.Fatalf("addr without check rc=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestR5SourceCodeOnly(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	full, _, _ := runRawMap(t, "source", "/bin/ls", "--func", "sub_0x3040", "--detail", "full", "--json", "--deterministic")
+	code, _, _ := runRawMap(t, "source", "/bin/ls", "--func", "sub_0x3040", "--code-only", "--detail", "full", "--json", "--deterministic")
+	fullSource := full["source"].(string)
+	codeSource := code["source"].(string)
+	if codeSource == "" {
+		t.Fatal("--code-only returned empty source")
+	}
+	if len(codeSource) >= len(fullSource) {
+		t.Fatalf("code-only %d bytes not shorter than full %d", len(codeSource), len(fullSource))
+	}
+	omitted := regexp.MustCompile(`data omitted: 0x[0-9a-f]+ bytes`)
+	if !omitted.MatchString(codeSource) {
+		t.Fatal("--code-only did not replace a data initializer")
+	}
+}
