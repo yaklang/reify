@@ -78,6 +78,8 @@ jobs:
         run: choco install -y ${{ matrix.choco }}
 
       - name: Build
+        env:
+          GOEXPERIMENT: dwarf5
         shell: bash
         env:
           GOOS: ${{ matrix.goos }}

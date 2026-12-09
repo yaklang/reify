@@ -72,6 +72,8 @@ jobs:
           fi
 
       - name: Build
+        env:
+          GOEXPERIMENT: dwarf5
         run: go build -trimpath -o bin/reify ./cmd/reify
 
       - name: MCP smoke
