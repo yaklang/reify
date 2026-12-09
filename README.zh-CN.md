@@ -89,8 +89,9 @@ go build -o bin/reify ./cmd/reify
 FILE=/bin/ls
 JAR=/path/to/app.jar
 
-# 元数据与地址空间
+# 元数据与地址空间（detect 含入口和 ELF header 字段）
 reify detect "$FILE" --detail summary --json
+reify detect "$FILE" --jq '{entry,entry_point,elf_header}' --json
 reify sections "$FILE" --exec --format table
 reify symbols "$FILE" --max-symbols -1 --json
 reify functions "$FILE" --limit 20 --json
@@ -101,13 +102,22 @@ reify addr2line "$FILE" --addr 0x3040 --json
 
 # 字符串、常量与引用
 reify strings "$FILE" --min-len 8 --limit 20 --json
-reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --json
+reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --around 8 --json
 reify extract "$FILE" --addr 0x3040 --kind u32 --json
+reify extract "$FILE" --addr 0x3040 --kind bytes --size 32 --context 8 --json
+reify extract "$FILE" --range 0x3040:0x3060 --kind bytes --json
+reify extract "$FILE" --addr 0x18 --kind u64 --file-offset --json
+reify extract "$FILE" --section .rodata --kind bytes --size 16 --json
+reify extract "$FILE" --addresses 0x3040,0x3050 --kind string_c --json
+printf '0x3040\n0x3050\n' > /tmp/addrs.txt
+reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
 reify xref "$FILE" --addr 0x3040 --json --progress=false
+reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
 
 # 代码与布局
 reify disasm "$FILE" --func main --format text
+reify disasm "$FILE" --func main --json --annotate calls,imports,strings
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
 reify source "$FILE" --func main --detail body
 reify source "$FILE" --func main --data external --save /tmp/source.json
@@ -132,12 +142,17 @@ reify --help
 2. `sections` 建立 `vaddr`/`offset`、可执行和 file-backed 范围。
 3. `symbols` 与 `functions` 建立符号和函数边界；先信 `trusted` 边界。
 4. `strings`、`constants`、`extract` 找字符串、常量和一个地址的值。
-5. `xref` 找指令、重定位、GOT/PLT、数据指针引用；`explain` 合并单地址事实。
+5. `xref` 找指令、重定位、GOT/PLT、数据指针引用；先读 `coverage`，再看
+   `xrefs` 是否为空。`explain` 合并单地址事实。
 6. `disasm`、`source`、`lift` 读调用、分支和数据流。
 7. 用独立证据交叉检查，再写结论。
 
-完整步骤、证据强度和误判排除见
+完整步骤、抽样校验、证据强度和误判排除见
 [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md)。
+
+没有 `reify bun` 子命令。Bun/Node SEA 用现有能力处理：`sections` 找 `.bun`
+段，`constants` 找 shebang 和 `/$bunfs/root/chunk-`，`extract` 读模块范围，
+`dump` 看原始字节。结果在第二条独立路径确认前只能算 partial。
 
 ### 输出控制
 
@@ -163,7 +178,14 @@ reify --help
 
 `disasm`、`source`、`explain` 默认输出可读文本；其他命令默认输出 JSON。
 `--json` 始终输出完整信封。text 模式保留地址列，并把已知 call 目标显示为
-符号，例如 `call sub_0x3974c60`。
+符号，例如 `call sub_0x3974c60`。`disasm --json` 还输出 `instructions[]`：
+`address`、`file_offset`、`bytes`、`text`、`target`、`target_kind` 和
+`annotations`；`--annotate calls,imports,strings` 填充 import 与字符串注解。
+
+输出要能自证：函数记录带 `source`、`trusted`、`confidence`；xref 记录带
+`confidence`，扫描带 `coverage`；constants/strings/extract 带 `source`、
+`confidence`、`file_offset` 和 `section_offset`。抽样命令见
+[REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md)。
 
 分页时不要只看当前页：
 
@@ -172,11 +194,14 @@ reify --help
 | `functions` | `functions[]` | `stats.functions_total` | `stats.truncated_functions` / `truncated` |
 | `symbols` | `symbols[]` | `stats.symbols_total` | `--max-symbols` / `truncated` |
 | `strings` | `strings[]` | `stats.strings_total` | `truncated:["strings"]` |
-| `xref` | `xrefs[]` | `stats.xrefs_total` | `--max-refs` |
-| `constants` | `constants[]` | `stats.constants_total` | `--limit` |
-| `relocs` | `relocations[]` | `stats.relocations_total` | 当前页 |
+| `xref` | `xrefs[]` | `stats.xrefs_total` | `coverage.complete`、`coverage.truncated`、`unmatched_targets` |
+| `constants` | `constants[]` | `stats.constants_total` | `stats.returned`、`stats.limit` |
+| `relocs` | `relocations[]` | `stats.relocations_total` | `stats.returned`、`stats.limit`、`truncated` |
 | `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | 当前页 |
 | `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
+
+`--limit` 对分页列表默认 200；`0` 保持 200，`-1` 表示全部。`detect` 和
+`symbols` 默认全部。`stats.returned` 与 `stats.limit` 显式给出当前页大小。
 
 ```sh
 reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
@@ -322,7 +347,8 @@ scripts/collect-binary-data.sh --out /mnt/data/scan-outputs/reify-data
 
 ## 文档
 
-- [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md) — 基本流程、证据强度与误判排除
+- [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md) — 基本流程、抽样校验、证据强度与误判排除
+- [WRITE-INTERFACE-ASSESSMENT.md](docs/WRITE-INTERFACE-ASSESSMENT.md) — 写/修改能力评估、风险与最小接口（仅评估）
 - [CLI-MCP-PARITY.md](docs/CLI-MCP-PARITY.md) — 命令/工具集合、等价测试与 stdio 记录
 - [AI-RE-DESIGN.md](docs/AI-RE-DESIGN.md) — AI 工作流、工具面、懒加载与后台任务、品牌、迁移
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) — 包边界

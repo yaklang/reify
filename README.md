@@ -93,8 +93,9 @@ a real name from `symbols` or `functions`.
 FILE=/bin/ls
 JAR=/path/to/app.jar
 
-# Metadata and address space
+# Metadata and address space (detect includes entry and ELF header fields)
 reify detect "$FILE" --detail summary --json
+reify detect "$FILE" --jq '{entry,entry_point,elf_header}' --json
 reify sections "$FILE" --exec --format table
 reify symbols "$FILE" --max-symbols -1 --json
 reify functions "$FILE" --limit 20 --json
@@ -105,13 +106,22 @@ reify addr2line "$FILE" --addr 0x3040 --json
 
 # Strings, constants and references
 reify strings "$FILE" --min-len 8 --limit 20 --json
-reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --json
+reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --around 8 --json
 reify extract "$FILE" --addr 0x3040 --kind u32 --json
+reify extract "$FILE" --addr 0x3040 --kind bytes --size 32 --context 8 --json
+reify extract "$FILE" --range 0x3040:0x3060 --kind bytes --json
+reify extract "$FILE" --addr 0x18 --kind u64 --file-offset --json
+reify extract "$FILE" --section .rodata --kind bytes --size 16 --json
+reify extract "$FILE" --addresses 0x3040,0x3050 --kind string_c --json
+printf '0x3040\n0x3050\n' > /tmp/addrs.txt
+reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
 reify xref "$FILE" --addr 0x3040 --json --progress=false
+reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
 
 # Code and layouts
 reify disasm "$FILE" --func main --format text
+reify disasm "$FILE" --func main --json --annotate calls,imports,strings
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
 reify source "$FILE" --func main --detail body
 reify source "$FILE" --func main --data external --save /tmp/source.json
@@ -137,12 +147,18 @@ Use this order; jump directly when the question is already narrow.
 3. `symbols` and `functions` establish names and boundaries; trust `trusted` first.
 4. `strings`, `constants` and `extract` locate strings, constants and one value.
 5. `xref` finds instruction, relocation, GOT/PLT and data-pointer references;
-   `explain` merges the facts for one address.
+   read `coverage` before calling zero hits a negative result. `explain` merges
+   the facts for one address.
 6. `disasm`, `source` and `lift` read calls, branches and data flow.
 7. Cross-check with independent evidence, then write the conclusion.
 
-The full sequence, evidence levels and false-positive checks are in
-[REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md).
+The full sequence, sampling checks, evidence levels and false-positive checks
+are in [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md).
+
+There is deliberately no `reify bun`. For Bun/Node SEA, find `.bun` with
+`sections`, locate the shebang and `/$bunfs/root/chunk-` markers with
+`constants`, read the module range with `extract`, and inspect raw bytes with
+`dump`. The result is heuristic until a second path agrees.
 
 ### Output control
 
@@ -169,7 +185,16 @@ Order: `filter -> fields -> sort -> offset/limit -> jq -> format`.
 `disasm`, `source` and `explain` default to readable text; the other commands
 default to JSON. `--json` always forces the complete envelope. In text mode the
 address column is preserved and known call targets are symbolized, for example
-`call sub_0x3974c60`.
+`call sub_0x3974c60`. `disasm --json` also carries `instructions[]` with
+`address`, `file_offset`, `bytes`, `text`, `target`, `target_kind` and
+`annotations`; `--annotate calls,imports,strings` fills import and string
+annotations.
+
+Self-verification is part of the output contract: function records carry
+`source`, `trusted` and `confidence`; xref records carry `confidence` and their
+scan carries `coverage`; constants, strings and extracts carry `source`,
+`confidence`, `file_offset` and `section_offset`. See the sampling checks in
+[REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md).
 
 Do not read the returned page as the total:
 
@@ -178,11 +203,15 @@ Do not read the returned page as the total:
 | `functions` | `functions[]` | `stats.functions_total` | `stats.truncated_functions` / `truncated` |
 | `symbols` | `symbols[]` | `stats.symbols_total` | `--max-symbols` / `truncated` |
 | `strings` | `strings[]` | `stats.strings_total` | `truncated:["strings"]` |
-| `xref` | `xrefs[]` | `stats.xrefs_total` | `--max-refs` |
-| `constants` | `constants[]` | `stats.constants_total` | `--limit` |
-| `relocs` | `relocations[]` | `stats.relocations_total` | current page |
+| `xref` | `xrefs[]` | `stats.xrefs_total` | `coverage.complete`, `coverage.truncated`, `unmatched_targets` |
+| `constants` | `constants[]` | `stats.constants_total` | `stats.returned`, `stats.limit` |
+| `relocs` | `relocations[]` | `stats.relocations_total` | `stats.returned`, `stats.limit`, `truncated` |
 | `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | current page |
 | `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
+
+`--limit` defaults to 200 for paginated lists; `0` keeps 200 and `-1` means all.
+`detect` and `symbols` default to all. `stats.returned` and `stats.limit` make
+the page size explicit.
 
 ```sh
 reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
@@ -339,7 +368,8 @@ A timeout is recorded as `status=timeout`; it is never reported as success.
 
 ## Documentation
 
-- [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md) — basic flow, evidence levels, false-positive checks
+- [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md) — basic flow, sampling checks, evidence levels, false-positive checks
+- [WRITE-INTERFACE-ASSESSMENT.md](docs/WRITE-INTERFACE-ASSESSMENT.md) — write/modify scope, risks and minimal future interface (assessment only)
 - [CLI-MCP-PARITY.md](docs/CLI-MCP-PARITY.md) — command/tool sets, equivalence tests, stdio record
 - [AI-RE-DESIGN.md](docs/AI-RE-DESIGN.md) — AI workflow, tool surface, lazy
   loading and jobs, branding, migration

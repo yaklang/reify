@@ -341,3 +341,27 @@ reify lift /usr/bin/sunshine --func main --mode source --detail body \
 当前 `tools/list` 返回 18 个数据工具；较早的 9 工具记录已过期。当前集合见
 [CLI-MCP-PARITY.md](CLI-MCP-PARITY.md)。`reify_extract` 返回同一 `extract`
 结构；`reify_sections`、`reify_functions` 与 `reify_explain` 实测 `ok=true`。
+
+## 2026-12-09 第三轮交互与覆盖验证
+
+样本：`/usr/bin/sunshine`（23,669,320 B）、`/usr/bin/opencode`
+（273,500,336 B）、`/bin/ls`。构建缓存 `/mnt/work/cache`，临时目录
+`/mnt/work/cache/go-tmp`；原始 JSON 在
+`/mnt/data/scan-outputs/reify-round3-20261209/`。
+
+| 能力 | 命令 | 实测 |
+| --- | --- | --- |
+| 入口/ELF header | `reify detect /usr/bin/sunshine --detail summary --json` | `entry.address=0xdf560`、`elf_header.e_entry` 与 `entry` 相等，`e_phoff=64`、`e_shoff=23666824` |
+| 结构化反汇编 | `reify disasm /bin/ls --func sub_0x3040 --json --annotate calls,imports,strings` | `instructions[]=5`；import 目标 `__assert_fail`，`target_kind=import` |
+| xref 覆盖 | `reify xref /usr/bin/sunshine --addresses 0x13b5658,0x1ed8ac --json --progress=false` | 1 条 hit；`coverage.complete=true`、`scanned_bytes=20123507`、`unmatched_targets=["0x1ed8ac"]` |
+| extract 批量/上下文 | `reify extract /usr/bin/sunshine --addresses 0x13b5658,0x13b5660 --kind bytes --size 4 --context 4 --json` | `extracts[]=2`，首条前后各 4 字节 |
+| extract 节/范围 | `reify extract /usr/bin/opencode --section .bun --kind bytes --size 8 --json` | 起始虚拟地址 `0x6a22000`，`section=.bun`，`file_offset=109154304` |
+| extract 文件头 | `reify extract /usr/bin/sunshine --addr 0x18 --kind u64 --file-offset --json` | `section="<file>"`，`uint_value=914784`，`source=file_header` |
+| constants 上下文 | `reify constants /usr/bin/sunshine --value 'Basic ' --substring --limit 1 --around 4 --json` | 匹配带 `context.before/after`、`source=section_scan`、`confidence=substring` |
+| explain | `reify explain /usr/bin/sunshine --addr 0x1ed8ac --json` | `function=sub_0x1ed600`、`section=.text`、`symbols=[]`、`instructions=475`、`coverage.complete=true` |
+| 默认 limit | `reify relocs /usr/bin/sunshine --json` | `relocations_total=2068`、`returned=200`、`limit=200`、`truncated=["relocations"]` |
+| 未知 flag | `reify strings /bin/ls --min-length 4 --limit 2 --json` | rc=0，stderr 指出版本无效果、值被忽略、建议 `--min-len` |
+
+`go test ./...`、`go vet ./...` 全 PASS；CLI/MCP 等价测试覆盖
+`functions/relocs/extract/disasm` 后仍逐字节一致。MCP `tools/list` 仍为
+18 个工具。

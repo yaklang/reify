@@ -10,6 +10,11 @@
 | MCP 工具 | 18 | 与 18 个数据命令一一对应 |
 | 数据命令差异 | 0 | `command.MCP()` 与 `tools()` 名字集合相等 |
 
+本轮不新增子命令。Bun/Node SEA 通过已有 `sections`、`extract`、`dump`、
+`constants` 组合处理。新增的是已有命令的参数：`disasm --annotate`、
+`extract --addresses/--addrs-file/--section/--context`、`xref
+--addresses/--addrs-file`、`constants --around`，CLI 与 MCP 同步。
+
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。
 
@@ -36,13 +41,36 @@ go test ./internal/command -run 'TestCLIAndMCPAreEquivalent|TestCommandSetsMatch
 `TestCLIAndMCPAreEquivalent` 覆盖：
 
 - `sections`
+- `functions`
 - `dump`
 - `strings`
 - `constants`
+- `relocs`
 - `xref`
+- `extract`（批量、context）
+- `disasm`（instructions、annotate）
 
-做法：CLI 用 `cli.Run` 取 JSON；MCP 走真实 `tools/call`；两边去掉
-`elapsed_ms` 等易变字段后序列化，逐字节比较。五个子测试当前全 PASS。
+`extract` 与 `disasm` 的参数映射由各自 handler 调用同一 `service.Options`；
+MCP schema 新增字段必须在 CLI 有对应 flag：
+
+| CLI | MCP | 行为 |
+| --- | --- | --- |
+| `extract --addresses` | `addresses` | 一次加载，`extract` + `extracts[]` |
+| `extract --addrs-file` | `addrs_file` | 文件地址列表 |
+| `extract --section` | `section` | 从节起点读 |
+| `extract --context` | `context` | 前后字节窗口 |
+| `extract --range` | `range` | START:END 范围 |
+| `disasm --annotate` | `annotate` | calls/imports/strings 目标 |
+| `constants --around` | `around` | 匹配前后字节窗口 |
+| `xref --addresses` | `addresses` | 批量覆盖统计 |
+| `xref --addrs-file` | `addrs_file` | 批量覆盖统计 |
+
+MCP `reify_extract` 的 `required` 只有 `path`，因为地址、节或批量三选一；
+handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
+`addresses` 或 `addrs_file`。
+
+做法：CLI 用 `cli.Run` 取 JSON；MCP 走真实 `tools/call`；两边用
+`--deterministic` 去掉耗时字段后序列化，逐字节比较。九个子测试当前全 PASS。
 
 `TestCommandSetsMatch` 额外验证每个 MCP 数据命令都有可运行的 CLI `--help`。
 
@@ -71,7 +99,7 @@ reify_disasm
 `reify_xref` 响应片段：
 
 ```json
-{"ok":true,"xrefs":[{"from_address":2021548,"ref_type":"rip_relative","function_name":"sub_0x1ed600","instruction":"lea rdx, ptr [rip+0x11c7da5]"}]}
+{"ok":true,"xrefs":[{"from_address":2021548,"ref_type":"rip_relative","function_name":"sub_0x1ed600","instruction":"lea rdx, ptr [rip+0x11c7da5]","confidence":"heuristic"}],"coverage":{"complete":true,"scanned_sections":5,"scanned_bytes":20123507,"instruction_scan":true,"matched_targets":1}}
 ```
 
 `reify_constants` 响应片段：
@@ -80,10 +108,10 @@ reify_disasm
 {"ok":true,"constants":[{"address":20665944,"section":".rodata","preview":"Basic realm=\"Sunshine Gamestream Host\", charset=\"UTF-8\""}]}
 ```
 
-`reify_explain` 响应片段（`detail` 省略时保留函数、节、符号、xrefs 和反汇编）：
+`reify_explain` 响应片段（`detail` 省略时保留函数、节、符号、xrefs、结构指令和反汇编）：
 
 ```json
-{"ok":true,"command":"explain","functions":[{"name":"sub_0x3040","address":12352,"size":32,"source":"eh_frame","trusted":true}],"sections":[{"name":".text"}],"xrefs":[{"from_address":34043,"ref_type":"absolute","function_name":"sub_0x8430"}],"disassembly":"0x3040 ..."}
+{"ok":true,"command":"explain","function":{"name":"sub_0x3040","address":12352,"size":32,"source":"eh_frame","trusted":true,"confidence":"exact"},"section":{"name":".text"},"functions":[...],"sections":[...],"symbols":[],"xrefs":[{"from_address":34043,"ref_type":"absolute","function_name":"sub_0x8430"}],"instructions":[{"address":12352,"bytes":"48 8d 0d ...","text":"lea rcx, ptr [rip+...]"}],"disassembly":"0x3040 ..."}
 ```
 
 完整请求与响应：

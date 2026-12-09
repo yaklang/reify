@@ -1,7 +1,7 @@
 ---
 name: reify
-description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. Covers every current command: detect, structs, lift, disasm, functions, symbols, sections, xref, explain, extract, constants, strings, relocs, dynamic, dump, addr2line, source and java. Use it to answer format/architecture questions, find functions and strings, trace references with xref, merge one address with explain, read assembly or pseudo-C, and recover layouts. Prefer reify for this work, but you may use other system tools when they are a better fit. The goal is to test whether reify can complete the job; it is not a restriction on the agent. Requires the reify binary on PATH.
-allowed-tools: Bash(reify:*) Read
+description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. Covers every current command: detect, structs, lift, disasm, functions, symbols, sections, xref, explain, extract, constants, strings, relocs, dynamic, dump, addr2line, source and java. Use it to answer format/architecture questions, find functions and strings, trace references with xref, merge one address with explain, read assembly or pseudo-C, recover layouts, and verify results with provenance fields. Prefer reify for binary work; file-system operations may use other tools. Adds no format-specific subcommands: use extract/dump/constants on sections and ranges. Requires the reify binary on PATH.
+allowed-tools: Bash(reify:*) Bash(jq:*) Read
 ---
 
 # reify
@@ -33,9 +33,18 @@ reads assembly or pseudo-C. `disasm`, `source` and `explain` default to text;
 the other commands default to compact JSON. `--json` always forces the JSON
 envelope.
 
-Prefer reify, but stay free to use other tools. If another tool is clearer or
-reify lacks a capability, use it. Do not re-parse a format when reify already
-answers the question.
+Prefer reify for binary facts, but stay free to use other tools. File-system
+operations, report writing and shell joins are not part of reify's contract. Do
+not re-parse a format when reify already answers the question.
+
+## Command discipline
+
+Do not add a subcommand for one file format or one analysis trick. First try an
+existing command with a new flag. `extract` covers sections, ranges, batches and
+context; `dump` covers raw bytes; `constants` and `strings` cover embedded text.
+A new command needs a cross-format semantic that no existing command can express,
+plus CLI/MCP parity and tests. Bun is the worked example: use `sections`,
+`extract`, `dump` and `constants`; there is deliberately no `reify bun`.
 
 ## Complete command surface
 
@@ -45,8 +54,9 @@ list.
 ### Inventory and metadata
 
 ```bash
-# detect: format, arch, language, runtime, section and symbol counts
+# detect: format, arch, language, runtime, entry, ELF header and counts
 reify detect "$FILE" --detail summary --json
+reify detect "$FILE" --jq '{entry,entry_point,elf_header}' --json
 
 # sections: map executable, writable and file-backed ranges
 reify sections "$FILE" --exec --format table
@@ -76,14 +86,22 @@ reify addr2line "$FILE" --addr 0x3040 --json
 # strings: printable runs with address, file offset, section and encoding
 reify strings "$FILE" --min-len 8 --limit 20 --json
 
-# constants: exact or substring search using the extract type vocabulary
-reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --json
-
-# extract: decode one typed value at a virtual address or file offset
+# extract: one value, one range, one section or a batch
 reify extract "$FILE" --addr 0x3040 --kind u32 --json
+reify extract "$FILE" --addr 0x3040 --kind bytes --size 32 --context 8 --json
+reify extract "$FILE" --range 0x3040:0x3060 --kind bytes --json
+reify extract "$FILE" --section .rodata --kind bytes --size 16 --json
+reify extract "$FILE" --addresses 0x3040,0x3050 --kind string_c --json
+printf '0x3040\n0x3050\n' > /tmp/addrs.txt
+reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
 
-# xref: every reference kind, all sources by default
+# constants: exact or substring search, with optional context
+reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --around 8 --json
+
+# xref: every reference kind, all sources, batch addresses and coverage
 reify xref "$FILE" --addr 0x3040 --json --progress=false
+reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false
+reify xref "$FILE" --addrs-file /tmp/addrs.txt --json --progress=false
 
 # explain: function + section + symbols + xrefs + assembly in one load
 reify explain "$FILE" --addr 0x3040 --json
@@ -92,8 +110,9 @@ reify explain "$FILE" --addr 0x3040 --json
 ### Read code and layouts
 
 ```bash
-# disasm: default text; --json for the envelope
+# disasm: default text; --json adds instructions[]
 reify disasm "$FILE" --func main --format text
+reify disasm "$FILE" --func main --json --annotate calls,imports,strings
 
 # disasm a raw range when the boundary is heuristic
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
@@ -123,6 +142,45 @@ reify version
 reify --help
 ```
 
+## Bun / Node SEA without a format command
+
+There is intentionally no `reify bun`. Use existing commands:
+
+```sh
+# 1. find the embedded shebang and module chunks
+reify constants "$FILE" --value '#!/usr/bin/env bun' --substring --limit 20 --json
+reify constants "$FILE" --value '/$bunfs/root/chunk-' --substring --limit 20 --json
+
+# 2. read the module source at the hit address (no NUL terminator needed)
+reify extract "$FILE" --addr 0xA6F8BCD --kind string_c --max-bytes 20000 --json
+
+# 3. inspect raw bytes by section or range
+reify dump "$FILE" --section .bun --max-bytes 256 --format text
+reify dump "$FILE" --section .bun --addr 0xA6F8BCD --size 256 --format text
+
+# 4. compute section-relative offsets for the report
+reify extract "$FILE" --addr 0xA6F8BCD --kind bytes --size 8 --json | jq '.extract | {address,file_offset,section,section_offset}'
+```
+
+This is heuristic evidence: the shebang/`/$bunfs/root/chunk-` markers locate
+source text, but no parser proves the full module table or bytecode boundaries.
+Label it `partial` unless a second path (for example a chunk import and its
+string reference) agrees.
+
+## Add a parameter, not a command
+
+Use this rule before changing the surface:
+
+1. Can `extract` read it as a section/range/batch?
+2. Can `dump` show it as bytes?
+3. Can `constants`/`strings` locate it?
+4. Can `disasm --annotate` or `xref` relate it to code?
+5. Only then consider a new command, with CLI/MCP parity, tests, SKILL and
+   README updates.
+
+Bun, Node SEA, embedded assets and string tables are data problems, not new
+subcommands.
+
 ## Output contract
 
 ### Common flags
@@ -134,7 +192,7 @@ reify --help
 | `--fields a,b,c` | Project top-level record fields. |
 | `--filter EXPR` | Keep records. Operators: `=`, `!=`, `>=`, `<=`, `>`, `<`, `contains`; repeatable. A bare term matches a string field containing it. |
 | `--sort field[:asc\|desc]` | Sort the primary list. |
-| `--limit N --offset N` | Page the primary list. `0` keeps the command default; `-1` means all where supported. |
+| `--limit N --offset N` | Page the primary list. Default 200 for paginated lists; `0` keeps 200; `-1` means all. `detect` and `symbols` default to all. Read `stats.returned` and `stats.limit`. |
 | `--jq EXPR` | Apply gojq after filter/fields/sort/paging. A list expression that fails on the envelope is retried on the primary list. |
 | `--detail summary\|body\|full` | Drop indexes or rendered payload. `body` keeps text and drops indexes; `summary` also drops text. |
 | `--save PATH` | Write the full JSON report before `--detail` is applied. |
@@ -164,9 +222,9 @@ Do not treat the returned page as the total. Read `stats` and `truncated`.
 | `functions` | `functions[]` | `stats.functions_total` | `stats.truncated_functions`, `truncated:["functions"]` |
 | `symbols` | `symbols[]` | `stats.symbols_total` | `--max-symbols`; check `truncated` |
 | `strings` | `strings[]` | `stats.strings_total` | `truncated:["strings"]` |
-| `xref` | `xrefs[]` | `stats.xrefs_total` | `--max-refs`; empty is not proof of absence |
-| `constants` | `constants[]` | `stats.constants_total` | `--limit`; check returned count |
-| `relocs` | `relocations[]` | `stats.relocations_total` | page count |
+| `xref` | `xrefs[]` | `stats.xrefs_total` | `coverage.complete`, `coverage.truncated`, `unmatched_targets` |
+| `constants` | `constants[]` | `stats.constants_total` | `stats.returned`, `stats.limit`; check returned count |
+| `relocs` | `relocations[]` | `stats.relocations_total` | `stats.returned`, `stats.limit`, `truncated:["relocations"]` |
 | `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | page count |
 | `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
 | `sections` | `sections[]` | `stats.sections` | normally complete |
@@ -181,8 +239,14 @@ detail is applied.
 
 - `disasm` text keeps the address column and replaces call targets with known
   symbols: `call sigemptyset`, `call sub_0x3974c60`.
+- `disasm --json` adds `instructions[]`: `address`, `file_offset`, `bytes`,
+  `text`, `target`, `target_address`, `target_kind` and `annotations`.
+  `--annotate calls,imports,strings` resolves direct calls, relocation-backed
+  imports and string targets. A `target_kind=import` with a
+  `relocation:` annotation is exact for the slot; it is not proof the call runs.
 - Internal boundaries come from symbols and `.eh_frame`. A scan-only boundary
-  may be a data blob or a fragment; check `functions[].source` and `trusted`.
+  may be a data blob or a fragment; check `functions[].source`, `trusted` and
+  `confidence`.
 - `source` renders strings as literals when the reference is direct. Indirect
   data can still appear as `__reify_data_N`; use `--data external --save` and
   read the blob separately.
@@ -203,9 +267,11 @@ question is answered.
 reify detect "$FILE" --detail summary --json
 ```
 
-Read `kind`, `format`, `arch`, `bits`, `os`, `language`, `runtime`,
-`input.sha256`, `stats` and `diagnostics`. `runtime=bun` means the image carries
-a Bun section; it does not locate the embedded JavaScript entry point.
+Read `kind`, `format`, `arch`, `bits`, `os`, `language`, `runtime`, `entry`,
+`entry_point`, `elf_header`, `input.sha256`, `stats` and `diagnostics`.
+`runtime=bun` means the image carries a Bun section; `entry` is the ELF entry,
+not the embedded JavaScript module. Locate the JS module with the section and
+constant workflow below.
 
 ### 2. Map sections and load regions
 
@@ -265,13 +331,18 @@ reify explain "$FILE" --addr 0x3040 --json
 ```
 
 Read `from_address`, `to`, `function_name`, `instruction`, `bytes`,
-`ref_type`, `section` and `confidence` for each hit. `xref` is the single
-reference command; it scans instruction operands, relocations, GOT/PLT slots
-and data pointers by default. `--sources` narrows the scan but does not add a
-second command.
+`ref_type`, `section` and `confidence` for each hit. Read `coverage` too:
+`complete=true` with an empty `xrefs[]` means the selected sources were scanned
+and found no direct reference. `complete=false` means a source was skipped,
+bytes were not covered, `max_refs` was reached, or an address failed validation.
+`instruction_scan=false` means you cannot claim "no instruction reference".
+`unmatched_targets` lists addresses with no hit. Batch with `--addresses` or
+`--addrs-file`; the image loads once and coverage covers every target.
 
 `explain` loads the image once and returns the containing function, section,
-symbols, xrefs and assembly. Use it before joining five commands by hand.
+symbols, xrefs and assembly. JSON carries singular `function` and `section`
+beside the arrays, plus `instructions[]`. Use it before joining five commands
+by hand.
 
 ### 6. Read the logic
 
@@ -324,11 +395,12 @@ that produced it. A screenshot or a name alone is not evidence.
 
 | Level | Evidence | Use |
 | --- | --- | --- |
-| A | Exact instruction reference: `confidence=exact`, `ref_type=absolute` or `rip_relative`, with `instruction` and owner | Can support a call/use claim |
+| A | Exact instruction reference: `confidence=exact`, `ref_type=absolute` or `rip_relative`, with `instruction` and owner; or a complete xref scan with zero hits | Can support a call/use/no-use claim |
 | B | Relocation, GOT/PLT slot or data pointer to the target | Supports a link or table entry; runtime use still needs code |
 | C | Heuristic boundary (`source=scan` or `call_target`) or `confidence=heuristic` | Candidate only |
 | D | String or constant present | Locator only; not proof of use |
 | E | Pseudo-C or recovered struct without asm/xref support | Reading aid; not proof |
+| F | `coverage.complete=false`, a truncated list, or a conclusion without `source`/`confidence` | Not usable as a conclusion |
 
 ### Checks that prevent false conclusions
 
@@ -354,7 +426,35 @@ that produced it. A screenshot or a name alone is not evidence.
 - **Missing debug info.** `E_NO_DEBUG_INFO` means DWARF is absent. It does not
   mean the function has no name.
 - **Runtime markers.** `.bun`, `.sea` or `.deno` sections identify a runtime;
-  they do not prove where the embedded script starts.
+  they do not prove where the embedded script starts. Use the Bun workflow:
+  `constants` for the shebang/chunk markers, then `extract`/`dump` by section
+  or range. Label the module table `partial` unless a second path agrees.
+
+### Sampling checks
+
+Take the same fact by two paths; only then call it verified.
+
+```sh
+# The same bytes by virtual address and file offset.
+reify extract "$FILE" --addr 0x3040 --kind bytes --size 16 --json
+reify extract "$FILE" --addr 0x3040 --kind bytes --size 16 --file-offset --json
+
+# The same function through disasm and explain.
+reify disasm "$FILE" --func sub_0x3040 --json | jq '.instructions[0]'
+reify explain "$FILE" --addr 0x3040 --json | jq '{function,section,instructions:.instructions[0]}'
+
+# A zero xref is meaningful only with complete coverage.
+reify xref "$FILE" --addr 0x3040 --json --progress=false | jq '{n:(.xrefs|length),coverage}'
+
+# Batch and single-target scans must agree on the hit set.
+reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false | jq '[.xrefs[].from]|sort'
+reify xref "$FILE" --addr 0x3040 --json --progress=false | jq '.xrefs[].from'
+```
+
+`extract.section_offset` is the offset inside its section. `file_offset` is the
+offset inside the file. Both must reconcile with `sections[].vaddr` and
+`sections[].offset`. `section="<file>"` marks a range outside every section,
+such as an ELF header read with `--file-offset`.
 
 ### False-positive checklist
 
@@ -400,8 +500,10 @@ command failed or was truncated. Do not write “probably”.
 ### detect
 
 `detect` is cheap. Read `kind`, `format`, `arch`, `bits`, `language`,
-`runtime`, `stats`, `diagnostics` and `input.sha256`. It reports symbol-level
-function counts, not the full recovered boundary count used by `functions`.
+`runtime`, `entry`, `entry_point`, `elf_header`, `stats`, `diagnostics` and
+`input.sha256`. `elf_header` carries `e_entry`, `e_phoff`, `e_shoff`, `e_flags`,
+`e_phentsize`, `e_phnum` and related fields. It reports symbol-level function
+counts, not the full recovered boundary count used by `functions`.
 `--detail summary` drops arrays but keeps counts.
 
 ### structs
@@ -423,19 +525,43 @@ body. `disasm` is `lift --mode asm` with a text default. `source` is
 
 ### xref and explain
 
-`xref` is unified. All sources are on by default. Hits carry
+`xref` is unified. All sources are on by default. `--addresses` and
+`--addrs-file` load one image for a batch. Every answer has `coverage`; use it
+before calling zero hits a negative result. Hits carry
 `ref_type=absolute|rip_relative|reloc|got_plt|data_pointer` and
 `confidence=exact|heuristic`. Progress goes to stderr; use `--progress=false`
 for agent output. `explain` is the merged query for one address; it returns
-`functions`, `sections`, `symbols`, `xrefs` and `disassembly`.
+`function`, `section`, `functions`, `sections`, `symbols`, `xrefs`,
+`instructions` and `disassembly`.
 
 ### strings, constants, extract
 
 `strings` scans printable runs; `constants` searches one typed value using the
-same kind vocabulary; `extract` decodes one address. String encodings are
-`utf8`, `ascii`, `utf16le`, `utf16be`. Use `--substring` only when an exact
-match is not useful. Read `raw_hex`, `raw_truncated`, `same_value_group` and
-`same_value_count` before deduplicating.
+same kind vocabulary; `extract` decodes an address, range, section or batch.
+String encodings are `utf8`, `ascii`, `utf16le`, `utf16be`. Use `--substring`
+only when an exact match is not useful. Read `raw_hex`, `raw_truncated`,
+`same_value_group`, `same_value_count`, `source`, `confidence`, `section_offset`
+and `file_offset` before deduplicating.
+
+`constants --around N` adds a hex/ASCII context window to each match.
+`extract` forms:
+
+```sh
+reify extract "$FILE" --addr 0x3040 --kind u32 --json
+reify extract "$FILE" --addr 0x3040 --kind bytes --size 32 --context 8 --json
+reify extract "$FILE" --range 0x3040:0x3060 --kind bytes --json
+reify extract "$FILE" --section .rodata --kind bytes --size 16 --json
+reify extract "$FILE" --addresses 0x3040,0x3050 --kind string_c --json
+reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
+reify extract "$FILE" --addr 0x18 --kind u64 --file-offset --json   # ELF header
+```
+
+A batch answer keeps the first value in `extract` and every value in
+`extracts[]`. `section="<file>"` marks the raw header range when `--file-offset`
+points outside every section.
+
+`xref` is the single entry point for constant references. Do not add a second
+reference command.
 
 ### java
 
@@ -462,6 +588,9 @@ Examples:
 {"name":"reify_xref","arguments":{"path":"/bin/ls","addresses":["0x3040"],"sources":"insn"}}
 {"name":"reify_explain","arguments":{"path":"/bin/ls","address":"0x3040"}}
 {"name":"reify_source","arguments":{"path":"/bin/ls","function":"main","detail":"body"}}
+{"name":"reify_xref","arguments":{"path":"/bin/ls","addresses":["0x3040","0x3050"],"sources":"insn"}}
+{"name":"reify_extract","arguments":{"path":"/bin/ls","addresses":["0x3040"],"context":8,"kind":"bytes","size":16}}
+{"name":"reify_disasm","arguments":{"path":"/bin/ls","function":"main","annotate":"calls,imports,strings"}}
 ```
 
 Every result has `structuredContent` and `content[0].text`. If `isError=true`,
@@ -489,8 +618,12 @@ text. MCP has no file side effect for `--save`/`--data external`.
 - No `.relr.dyn` expansion; PE/Mach-O dynamic deps and relocation types are
   partial.
 - `addr2line` reads DWARF in the input only; no `.gnu_debuglink` lookup.
-- Bun/Node SEA/Deno detection is section-name based; the embedded script entry
-  point is not resolved.
+- Bun/Node SEA/Deno detection is section-name based. Use the section/constant/
+  extract workflow; the embedded module table and entry are heuristic, not a
+  stable format parser.
 - No gdb runtime, binary diff, persistent index, deobfuscation or unpacking.
 
 Report these as limitations instead of inventing results.
+
+Write or modify support is not implemented. See `docs/WRITE-INTERFACE-ASSESSMENT.md` in the reify repository for the
+evaluated boundary and the proposed opt-in file-copy patch shape.
