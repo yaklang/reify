@@ -181,6 +181,22 @@ Use this rule before changing the surface:
 Bun, Node SEA, embedded assets and string tables are data problems, not new
 subcommands.
 
+## Round-3 parameters and fields
+
+| Command | New field or flag | Read it as |
+| --- | --- | --- |
+| `detect` | `entry`, `entry_point`, `elf_header.e_entry/e_phoff/e_shoff/...` | ELF header facts and loader entry; `entry` is not the embedded Bun script |
+| `disasm` | `instructions[]`, `--annotate calls,imports,strings` | structured address/bytes/text/target/target_kind/annotations |
+| `xref` | `coverage`, `--addresses`, `--addrs-file` | requested/mapped/matched targets, scanned bytes/sections, complete/truncated |
+| `extract` | `--addresses`, `--addrs-file`, `--section`, `--context`, `--range`, `--file-offset` | batch `extracts[]`, byte context, section/range read, raw header read |
+| `constants` | `--around N` | hex/ASCII window before and after each match |
+| every paged list | `stats.returned`, `stats.limit` | actual page size; `0` keeps 200, `-1` means all where supported |
+
+Bun/Node SEA has **no subcommand**. Use `sections` to find `.bun`/`.sea`,
+`constants` to locate shebang and `/$bunfs/root/chunk-` markers, `extract` to
+read the module range, and `dump` for raw bytes. The module table is heuristic
+until a second path agrees.
+
 ## Output contract
 
 ### Common flags

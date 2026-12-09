@@ -113,6 +113,7 @@ printf '0x3040\n0x3050\n' > /tmp/addrs.txt
 reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
 reify xref "$FILE" --addr 0x3040 --json --progress=false
 reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false
+reify xref "$FILE" --addrs-file /tmp/addrs.txt --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
 
 # 代码与布局
@@ -133,6 +134,20 @@ reify mcp
 reify version
 reify --help
 ```
+
+### 第三轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `detect` | `entry`、`entry_point`、`elf_header` | 入口和 `e_entry`/`e_phoff`/`e_shoff` 等 ELF header 字段 |
+| `disasm` | `instructions[]`、`--annotate calls,imports,strings` | 结构化指令和 call/import/string 目标 |
+| `xref` | `coverage`、`--addresses`、`--addrs-file` | 扫描覆盖统计和批量目标地址 |
+| `extract` | `--addresses`、`--addrs-file`、`--section`、`--context`、`--range`、`--file-offset` | 批量、上下文窗口、按节/范围读取、ELF header 读取 |
+| `constants` | `--around N` | 每个匹配前后的上下文窗口 |
+| 分页列表 | `stats.returned`、`stats.limit` | 明确的当前页大小；`0` 保持 200，`-1` 表示全部 |
+
+Bun/Node SEA 不开子命令。用 `sections` + `constants` + `extract` + `dump`
+处理，详见逆向流程。
 
 ### 基本逆向思路
 
@@ -341,7 +356,8 @@ scripts/collect-binary-data.sh --out /mnt/data/scan-outputs/reify-data
 - `structs` 是全程序操作，可能很慢；先 `detail=summary`，必要时 `--save`。
 - `branch-target-outside-region` 的 owner 注解在目标不在当前边界子集时
   只是部分完成。
-- Bun/Node SEA/Deno 只按段名识别，尚未解析内嵌脚本入口。
+- Bun/Node SEA/Deno 用 `sections` + `constants` + `extract` + `dump` 处理；
+  没有 `bun` 子命令。内嵌模块表是启发式结果。
 - 大目标可能超时；后台 job/handle 的设计见设计文档。
 - darwin 与 windows-arm64 构建在产出前保持 `unverified`。
 

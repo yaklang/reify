@@ -117,6 +117,7 @@ printf '0x3040\n0x3050\n' > /tmp/addrs.txt
 reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --json
 reify xref "$FILE" --addr 0x3040 --json --progress=false
 reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false
+reify xref "$FILE" --addrs-file /tmp/addrs.txt --json --progress=false
 reify explain "$FILE" --addr 0x3040 --json
 
 # Code and layouts
@@ -137,6 +138,20 @@ reify mcp
 reify version
 reify --help
 ```
+
+### Round-3 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `detect` | `entry`, `entry_point`, `elf_header` | `entry` and `e_entry`/`e_phoff`/`e_shoff` header facts |
+| `disasm` | `instructions[]`, `--annotate calls,imports,strings` | structured instructions and resolved calls/imports/strings |
+| `xref` | `coverage`, `--addresses`, `--addrs-file` | scan coverage plus batch target addresses |
+| `extract` | `--addresses`, `--addrs-file`, `--section`, `--context`, `--range`, `--file-offset` | batch, context window, section/range read, ELF header read |
+| `constants` | `--around N` | context window around each match |
+| paged lists | `stats.returned`, `stats.limit` | explicit page size; `0` keeps 200, `-1` means all |
+
+Bun/Node SEA has no subcommand. Use `sections` + `constants` + `extract` +
+`dump`; see the workflow below.
 
 ### Basic reverse-engineering flow
 
@@ -361,8 +376,8 @@ A timeout is recorded as `status=timeout`; it is never reported as success.
 - `structs` is whole-program and can be slow; use `detail=summary` and `--save`.
 - `branch-target-outside-region` owner labels are partial when the target is
   outside the selected boundary subset.
-- Bun/Node SEA/Deno detection is section-name based; the embedded script entry
-  is not resolved.
+- Bun/Node SEA/Deno uses `sections` + `constants` + `extract` + `dump`; there
+  is no `bun` subcommand. The embedded module table is heuristic.
 - Large targets may time out; the job/handle work is tracked in the design.
 - darwin and windows-arm64 builds are marked `unverified` until produced.
 
