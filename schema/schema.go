@@ -84,6 +84,7 @@ type Report struct {
 	Constants        []Constant        `json:"constants"`
 	Relocations      []Relocation      `json:"relocations"`
 	Dynamic          *DynamicInfo      `json:"dynamic,omitempty"`
+	Imports          []ImportRecord    `json:"imports"`
 	Strings          []StringRecord    `json:"strings"`
 	Dump             *DumpResult       `json:"dump,omitempty"`
 	Line             *LineInfo         `json:"line,omitempty"`
@@ -247,6 +248,22 @@ type Xref struct {
 	FunctionName   string `json:"function_name,omitempty"`
 	BoundarySource string `json:"boundary_source,omitempty"`
 	Confidence     string `json:"confidence"`
+	// Container describes the storage that owns the target address. A data
+	// pointer has no function owner, so this field carries section and symbol
+	// context instead of leaving function_name empty with no explanation.
+	Container *XrefContainer `json:"container,omitempty"`
+	// TargetValue is the decoded string or constant at To when --with-values
+	// was requested.
+	TargetValue string `json:"target_value,omitempty"`
+	TargetKind  string `json:"target_kind,omitempty"`
+}
+
+// XrefContainer is the owning storage for one xref target.
+type XrefContainer struct {
+	Kind    string `json:"kind"`
+	Address uint64 `json:"address"`
+	Name    string `json:"name,omitempty"`
+	Section string `json:"section,omitempty"`
 }
 
 // Relocation is one loader-written fix.
@@ -259,6 +276,16 @@ type Relocation struct {
 	Section    string `json:"section,omitempty"`
 }
 
+// ImportRecord is one dynamically imported symbol and its optional PLT stub.
+type ImportRecord struct {
+	Name     string `json:"name"`
+	Library  string `json:"library,omitempty"`
+	Address  uint64 `json:"address,omitempty"`
+	PLT      uint64 `json:"plt,omitempty"`
+	PLTName  string `json:"plt_name,omitempty"`
+	Resolved bool   `json:"resolved"`
+}
+
 // DynamicInfo is the dynamic dependency and symbol surface.
 type DynamicInfo struct {
 	Libraries []string `json:"libraries"`
@@ -267,7 +294,9 @@ type DynamicInfo struct {
 
 // StringRecord is one printable run extracted from a section.
 type StringRecord struct {
-	Address       uint64      `json:"address"`
+	// Address is absent for a run in a non-allocated section. Such a run has a
+	// file offset, not a virtual address.
+	Address       *uint64     `json:"address,omitempty"`
 	SectionOffset uint64      `json:"section_offset"`
 	Source        string      `json:"source,omitempty"`
 	Confidence    string      `json:"confidence,omitempty"`
@@ -321,12 +350,15 @@ type Verification struct {
 }
 
 type TableResult struct {
-	Address  uint64           `json:"address"`
-	Stride   uint64           `json:"stride"`
-	Count    int              `json:"count"`
-	Fields   []TableField     `json:"fields"`
-	Rows     []map[string]any `json:"rows"`
-	Resolved int              `json:"resolved_relocations,omitempty"`
+	Address        uint64           `json:"address"`
+	Stride         uint64           `json:"stride"`
+	Count          int              `json:"count"`
+	RequestedCount int              `json:"requested_count,omitempty"`
+	AvailableBytes uint64           `json:"available_bytes,omitempty"`
+	Fields         []TableField     `json:"fields"`
+	Rows           []map[string]any `json:"rows"`
+	Resolved       int              `json:"resolved_relocations,omitempty"`
+	Truncated      bool             `json:"truncated"`
 }
 
 type JumpTable struct {
@@ -541,34 +573,40 @@ type Diagnostic struct {
 
 // Stats records counts and timing.
 type Stats struct {
-	SymbolsTotal       int            `json:"symbols_total"`
-	SymbolsReturned    int            `json:"symbols_returned"`
-	FunctionsTotal     int            `json:"functions_total"`
-	FunctionsReturned  int            `json:"functions_returned"`
-	StructsTotal       int            `json:"structs_total"`
-	ClassesTotal       int            `json:"classes_total"`
-	Instructions       int            `json:"instructions"`
-	LowIRFunctions     int            `json:"lowir_functions"`
-	LowIRBlocks        int            `json:"lowir_blocks"`
-	LowIRValues        int            `json:"lowir_values"`
-	Sections           int            `json:"sections"`
-	XrefsTotal         int            `json:"xrefs_total"`
-	ConstantsTotal     int            `json:"constants_total"`
-	RelocationsTotal   int            `json:"relocations_total"`
-	StringsTotal       int            `json:"strings_total"`
-	DynamicSymbols     int            `json:"dynamic_symbols_total"`
-	ConstantGroups     int            `json:"constant_groups"`
-	Returned           int            `json:"returned"`
-	Total              int            `json:"total"`
-	Limit              int            `json:"limit"`
-	ElapsedMS          int64          `json:"elapsed_ms"`
-	LiftMS             int64          `json:"lift_ms"`
-	RecoverMS          int64          `json:"recover_ms"`
-	TruncatedSymbols   int            `json:"truncated_symbols"`
-	TruncatedFunctions int            `json:"truncated_functions"`
-	FDETotal           int            `json:"fde_total"`
-	CallsTotal         int            `json:"calls_total"`
-	Boundaries         *BoundaryStats `json:"boundaries,omitempty"`
+	SymbolsTotal       int   `json:"symbols_total"`
+	SymbolsReturned    int   `json:"symbols_returned"`
+	FunctionsTotal     int   `json:"functions_total"`
+	FunctionsReturned  int   `json:"functions_returned"`
+	StructsTotal       int   `json:"structs_total"`
+	ClassesTotal       int   `json:"classes_total"`
+	Instructions       int   `json:"instructions"`
+	LowIRFunctions     int   `json:"lowir_functions"`
+	LowIRBlocks        int   `json:"lowir_blocks"`
+	LowIRValues        int   `json:"lowir_values"`
+	Sections           int   `json:"sections"`
+	XrefsTotal         int   `json:"xrefs_total"`
+	ConstantsTotal     int   `json:"constants_total"`
+	RelocationsTotal   int   `json:"relocations_total"`
+	StringsTotal       int   `json:"strings_total"`
+	DynamicSymbols     int   `json:"dynamic_symbols_total"`
+	ImportsTotal       int   `json:"imports_total"`
+	ConstantGroups     int   `json:"constant_groups"`
+	Returned           int   `json:"returned"`
+	Total              int   `json:"total"`
+	Limit              int   `json:"limit"`
+	ElapsedMS          int64 `json:"elapsed_ms"`
+	LiftMS             int64 `json:"lift_ms"`
+	RecoverMS          int64 `json:"recover_ms"`
+	TruncatedSymbols   int   `json:"truncated_symbols"`
+	TruncatedFunctions int   `json:"truncated_functions"`
+	FDETotal           int   `json:"fde_total"`
+	CallsTotal         int   `json:"calls_total"`
+	// OutputBytes is the compact JSON payload size measured by the CLI before
+	// the final pretty encoding. Clipped is true when any list was reduced by
+	// a limit or by --summary.
+	OutputBytes int64          `json:"output_bytes"`
+	Clipped     bool           `json:"clipped"`
+	Boundaries  *BoundaryStats `json:"boundaries,omitempty"`
 }
 
 // BoundaryStats mirrors core.BoundaryStats so a caller can see which channel
@@ -624,6 +662,11 @@ type Instruction struct {
 	TargetAddress uint64   `json:"target_address,omitempty"`
 	TargetKind    string   `json:"target_kind,omitempty"`
 	Annotations   []string `json:"annotations,omitempty"`
+	// String and Call are the annotation values in their own columns. They
+	// let --format tsv --fields address,text,string,call select annotations
+	// without parsing the annotations array.
+	String string `json:"string,omitempty"`
+	Call   string `json:"call,omitempty"`
 }
 
 // Coverage states what one xref scan actually covered. A zero-ref answer
@@ -659,8 +702,13 @@ type MainCandidate struct {
 }
 
 type DebuglinkInfo struct {
-	Name  string `json:"name"`
-	CRC32 uint32 `json:"crc32,omitempty"`
+	Name        string `json:"name"`
+	CRC32       uint32 `json:"crc32,omitempty"`
+	Found       bool   `json:"found"`
+	Path        string `json:"path,omitempty"`
+	Verified    bool   `json:"verified"`
+	CRC32Match  bool   `json:"crc32_match"`
+	ActualCRC32 uint32 `json:"actual_crc32,omitempty"`
 }
 
 type ProgramHeader struct {
@@ -778,6 +826,7 @@ func New(command string) *Report {
 		Xrefs:          []Xref{},
 		Constants:      []Constant{},
 		Relocations:    []Relocation{},
+		Imports:        []ImportRecord{},
 		Strings:        []StringRecord{},
 		ProgramHeaders: []ProgramHeader{},
 		FDEs:           []FDE{},
@@ -818,6 +867,7 @@ func (r *Report) Normalize() *Report {
 	r.Xrefs = nonNilXrefs(r.Xrefs)
 	r.Constants = nonNilConstants(r.Constants)
 	r.Relocations = nonNilRelocations(r.Relocations)
+	r.Imports = nonNilImports(r.Imports)
 	r.Strings = nonNilStrings(r.Strings)
 	r.Incomplete = nonNilIncomplete(r.Incomplete)
 	r.DataFiles = nonNilDataFiles(r.DataFiles)
@@ -841,6 +891,14 @@ func (r *Report) Normalize() *Report {
 	}
 	if r.Dump != nil && r.Dump.Lines == nil {
 		r.Dump.Lines = []DumpLine{}
+	}
+	if r.Table != nil {
+		if r.Table.Fields == nil {
+			r.Table.Fields = []TableField{}
+		}
+		if r.Table.Rows == nil {
+			r.Table.Rows = []map[string]any{}
+		}
 	}
 	if r.Java != nil && r.Java.Classes == nil {
 		r.Java.Classes = []JavaClass{}
@@ -868,6 +926,8 @@ func (r *Report) Normalize() *Report {
 		r.Stats.Total = r.Stats.RelocationsTotal
 	case "dynamic":
 		r.Stats.Total = r.Stats.DynamicSymbols
+	case "imports":
+		r.Stats.Total = r.Stats.ImportsTotal
 	case "sections":
 		r.Stats.Total = r.Stats.Sections
 	case "calls":
@@ -930,6 +990,12 @@ func nonNilXrefs(v []Xref) []Xref {
 func nonNilConstants(v []Constant) []Constant {
 	if v == nil {
 		return []Constant{}
+	}
+	return v
+}
+func nonNilImports(v []ImportRecord) []ImportRecord {
+	if v == nil {
+		return []ImportRecord{}
 	}
 	return v
 }

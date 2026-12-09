@@ -1,0 +1,355 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func sectionByName(t *testing.T, report map[string]any, name string) map[string]any {
+	t.Helper()
+	for _, raw := range report["sections"].([]any) {
+		section := raw.(map[string]any)
+		if section["name"] == name {
+			return section
+		}
+	}
+	t.Fatalf("section %s not found", name)
+	return nil
+}
+
+func TestR4JQFullAndLines(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	code, raw, stderr := runCLIRaw(t, "sections", "/bin/ls", "--json", "--jq",
+		`.sections | map(select(.executable)) | map({name, size: (.memory_size // 0)}) | sort_by(.name) | length`)
+	if code != 0 {
+		t.Fatalf("jq rc=%d stderr=%s", code, stderr)
+	}
+	var count int
+	if err := json.Unmarshal(raw, &count); err != nil || count == 0 {
+		t.Fatalf("jq result=%s err=%v", raw, err)
+	}
+	code, raw, stderr = runCLIRaw(t, "sections", "/bin/ls", "--jq", ".sections[].name", "--jq-lines")
+	if code != 0 {
+		t.Fatalf("jq-lines rc=%d stderr=%s", code, stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) == 0 || strings.HasPrefix(lines[0], `"`) || lines[0] == "" {
+		t.Fatalf("jq-lines did not emit raw strings: %q", raw)
+	}
+	code, raw, stderr = runCLIRaw(t, "constants", "/bin/ls", "--value", "GNU", "--substring", "--limit", "1", "--json", "--jq", `.constants[] | {address,s:_section=0,preview}`)
+	if code != 0 || !bytes.Contains(raw, []byte(`"s": 0`)) {
+		t.Fatalf("object-default jq rc=%d raw=%s stderr=%s", code, raw, stderr)
+	}
+	code, _, stderr = runCLIRaw(t, "sections", "/bin/ls", "--json", "--jq", ".sections[")
+	if code != ExitUsage || !strings.Contains(stderr, "usage_error") {
+		t.Fatalf("bad jq rc=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestR4SummaryAndOutputStats(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	report, _, _ := runRawMap(t, "sections", "/bin/ls", "--json", "--limit", "-1", "--summary")
+	sections := report["sections"].([]any)
+	if len(sections) > 6 {
+		t.Fatalf("summary kept %d sections", len(sections))
+	}
+	if !containsString(stringSliceField(t, report, "truncated"), "sections") {
+		t.Fatalf("summary truncated=%v", report["truncated"])
+	}
+	if got := numberField(t, report, "stats.output_bytes"); got <= 0 {
+		t.Fatalf("output_bytes=%d", got)
+	}
+	if clipped := report["stats"].(map[string]any)["clipped"]; clipped != true {
+		t.Fatalf("clipped=%v", clipped)
+	}
+	plain, _, _ := runRawMap(t, "sections", "/bin/ls", "--json")
+	if got := numberField(t, plain, "stats.output_bytes"); got <= 0 {
+		t.Fatalf("plain output_bytes=%d", got)
+	}
+}
+
+func TestR4DetectSummaryLimitAndRelocations(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	report, _, _ := runRawMap(t, "detect", "/bin/ls", "--json", "--limit", "1", "--detail", "summary")
+	if len(report["functions"].([]any)) != 0 || len(report["symbols"].([]any)) != 0 {
+		t.Fatalf("summary arrays: functions=%d symbols=%d", len(report["functions"].([]any)), len(report["symbols"].([]any)))
+	}
+	if total := numberField(t, report, "stats.functions_total"); total <= 1 {
+		t.Fatalf("functions_total=%d", total)
+	}
+	relocations := report["relocations"].([]any)
+	if len(relocations) == 0 || len(relocations) != numberField(t, report, "stats.relocations_total") {
+		t.Fatalf("relocations=%d total=%d", len(relocations), numberField(t, report, "stats.relocations_total"))
+	}
+}
+
+func TestR4StringsMatchRangeAndJQScope(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	sections, _, _ := runRawMap(t, "sections", "/bin/ls", "--json")
+	rodata := sectionByName(t, sections, ".rodata")
+	start := uint64(rodata["vaddr"].(float64))
+	size := uint64(rodata["file_size"].(float64))
+	addressRange := "0x" + strings.TrimPrefix(strings.ToLower(hexUint(start)), "0x") + "-0x" + strings.TrimPrefix(strings.ToLower(hexUint(start+size)), "0x")
+	report, _, _ := runRawMap(t, "strings", "/bin/ls", "--json", "--match", "sort_files", "--address-range", addressRange)
+	stringsList := report["strings"].([]any)
+	if len(stringsList) == 0 || stringsList[0].(map[string]any)["value"] != "sort_files" {
+		t.Fatalf("match/range strings=%v", stringsList)
+	}
+	code, raw, stderr := runCLIRaw(t, "strings", "/bin/ls", "--match", "sort_files", "--json", "--jq", `.[] | .value`, "--jq-lines")
+	if code != 0 || strings.TrimSpace(string(raw)) != "sort_files" {
+		t.Fatalf("strings jq scope rc=%d raw=%q stderr=%s", code, raw, stderr)
+	}
+	code, raw, stderr = runCLIRaw(t, "strings", "/bin/ls", "--match", "sort_files", "--json", "--jq", ".strings | length")
+	if code != 0 || strings.TrimSpace(string(raw)) != "1" {
+		t.Fatalf("strings envelope jq rc=%d raw=%q stderr=%s", code, raw, stderr)
+	}
+}
+
+func TestR4DisasmRangeAnnotateTSVAndFormat(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	sections, _, _ := runRawMap(t, "sections", "/bin/ls", "--json")
+	text := sectionByName(t, sections, ".text")
+	start := uint64(text["vaddr"].(float64))
+	size := uint64(text["file_size"].(float64))
+	end := start + size
+	rangeSpec := "0x" + hexUint(start) + "-0x" + hexUint(end+0x100)
+	report, _, _ := runRawMap(t, "disasm", "/bin/ls", "--json", "--range", rangeSpec)
+	instructions := report["instructions"].([]any)
+	if len(instructions) == 0 {
+		t.Fatal("range produced no instructions")
+	}
+	if !containsString(stringSliceField(t, report, "truncated"), "range") {
+		t.Fatalf("range truncated=%v", report["truncated"])
+	}
+	last := uint64(instructions[len(instructions)-1].(map[string]any)["address"].(float64))
+	if last >= end {
+		t.Fatalf("last instruction 0x%x passed section end 0x%x", last, end)
+	}
+	annotated, _, _ := runRawMap(t, "disasm", "/bin/ls", "--json", "--range", "0x"+hexUint(start)+"-0x"+hexUint(start+0x400), "--annotate-only", "--annotate", "strings,calls")
+	for _, raw := range annotated["instructions"].([]any) {
+		item := raw.(map[string]any)
+		annotations, _ := item["annotations"].([]any)
+		if len(annotations) == 0 && item["call"] == nil && item["string"] == nil {
+			t.Fatalf("annotate-only emitted plain instruction: %v", item)
+		}
+		if item["text"] != "" {
+			t.Fatalf("annotate-only kept assembly text: %v", item)
+		}
+	}
+	code, raw, stderr := runCLIRaw(t, "disasm", "/bin/ls", "--range", "0x"+hexUint(start)+"-0x"+hexUint(start+0x20), "--format", "tsv", "--fields", "address,text")
+	if code != 0 || !strings.HasPrefix(string(raw), "address\ttext\n") {
+		t.Fatalf("tsv rc=%d raw=%q stderr=%s", code, raw, stderr)
+	}
+	code, _, stderr = runCLIRaw(t, "disasm", "/bin/ls", "--range", "0x"+hexUint(start)+"-0x"+hexUint(start+0x20), "--format", "table")
+	if code != ExitUsage || !strings.Contains(stderr, "unsupported --format") {
+		t.Fatalf("disasm table rc=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestR4DumpClamp(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	sections, _, _ := runRawMap(t, "sections", "/bin/ls", "--json")
+	rodata := sectionByName(t, sections, ".rodata")
+	start := uint64(rodata["vaddr"].(float64)) + uint64(rodata["file_size"].(float64)) - 0x8
+	report, _, _ := runRawMap(t, "dump", "/bin/ls", "--json", "--addr", "0x"+hexUint(start), "--size", "0x100", "--clamp")
+	if !containsString(stringSliceField(t, report, "truncated"), "dump") {
+		t.Fatalf("dump truncated=%v", report["truncated"])
+	}
+	dump := report["dump"].(map[string]any)
+	if size := uint64(dump["size"].(float64)); size == 0 || size > 0x8 {
+		t.Fatalf("dump size=%d", size)
+	}
+}
+
+func TestR4FuncFile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	list := filepath.Join(t.TempDir(), "funcs.txt")
+	if err := os.WriteFile(list, []byte("sub_0x3000\nsub_0x3040\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, _, _ := runRawMap(t, "disasm", "/bin/ls", "--json", "--func-file", list)
+	seen := map[uint64]bool{}
+	for _, raw := range report["instructions"].([]any) {
+		item := raw.(map[string]any)
+		if value, ok := item["function"].(float64); ok {
+			seen[uint64(value)] = true
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("function columns=%v", seen)
+	}
+}
+
+func TestR4ExtractBytesOut(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	outPath := filepath.Join(t.TempDir(), "bytes.bin")
+	report, _, _ := runRawMap(t, "extract", "/bin/ls", "--json", "--addr", "0x3040", "--kind", "bytes", "--size", "8", "--out", outPath)
+	data, err := os.ReadFile(outPath)
+	if err != nil || len(data) != 8 {
+		t.Fatalf("out bytes=%d err=%v", len(data), err)
+	}
+	item := report["extract"].(map[string]any)
+	if item["kind"] != "bytes" || uint64(item["size"].(float64)) != 8 {
+		t.Fatalf("extract=%v", item)
+	}
+}
+
+func TestR4TableCSTRTruncationAndAliases(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	sections, _, _ := runRawMap(t, "sections", "/bin/ls", "--json")
+	data := sectionByName(t, sections, ".data")
+	rodata := sectionByName(t, sections, ".rodata")
+	file, err := os.ReadFile("/bin/ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	offset := uint64(data["offset"].(float64))
+	vaddr := uint64(data["vaddr"].(float64))
+	roStart := uint64(rodata["vaddr"].(float64))
+	roEnd := roStart + uint64(rodata["file_size"].(float64))
+	var tableAddress uint64
+	for index := uint64(0); index+8 <= uint64(data["file_size"].(float64)); index += 8 {
+		value := binary.LittleEndian.Uint64(file[offset+index:])
+		if value >= roStart && value < roEnd {
+			tableAddress = vaddr + index
+			break
+		}
+	}
+	if tableAddress == 0 {
+		t.Fatal("no pointer to .rodata in .data")
+	}
+	report, _, _ := runRawMap(t, "table", "/bin/ls", "--json", "--at", "0x"+hexUint(tableAddress), "--stride", "8", "--count", "2", "--field", "value:ptr:cstr@0")
+	rows := report["table"].(map[string]any)["rows"].([]any)
+	if len(rows) == 0 || rows[0].(map[string]any)["value"] == nil {
+		t.Fatalf("ptr:cstr rows=%v", rows)
+	}
+	got, _, _ := runRawMap(t, "table", "/bin/ls", "--json", "--at", "0x"+hexUint(tableAddress), "--stride", "8", "--count", "2", "--deref-string")
+	if len(got["table"].(map[string]any)["rows"].([]any)) == 0 {
+		t.Fatal("deref-string produced no rows")
+	}
+	gotSection := sectionByName(t, sections, ".got")
+	gotAddress := uint64(gotSection["vaddr"].(float64))
+	clamped, _, _ := runRawMap(t, "table", "/bin/ls", "--json", "--at", "0x"+hexUint(gotAddress), "--stride", "8", "--count", "100000", "--field", "value:u64@0")
+	table := clamped["table"].(map[string]any)
+	if table["truncated"] != true {
+		t.Fatalf("table truncated=%v", table["truncated"])
+	}
+	if int(table["count"].(float64)) >= int(table["requested_count"].(float64)) {
+		t.Fatalf("table count=%v requested=%v", table["count"], table["requested_count"])
+	}
+	if !containsString(stringSliceField(t, clamped, "truncated"), "table_rows") {
+		t.Fatalf("table report truncated=%v", clamped["truncated"])
+	}
+}
+
+func TestR4XrefContainerValuesAndFromStrings(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	report, _, _ := runRawMap(t, "xref", "/bin/ls", "--json", "--from-strings", "sort_files", "--with-values", "--max-refs", "10")
+	xrefs := report["xrefs"].([]any)
+	if len(xrefs) == 0 {
+		t.Fatal("from-strings found no xref")
+	}
+	item := xrefs[0].(map[string]any)
+	if item["target_value"] != "sort_files" || item["target_kind"] != "string" {
+		t.Fatalf("value=%v kind=%v", item["target_value"], item["target_kind"])
+	}
+	container, ok := item["container"].(map[string]any)
+	if !ok || container["kind"] == "" || container["address"] == nil {
+		t.Fatalf("container=%v", item["container"])
+	}
+	code, _, stderr := runCLIRaw(t, "xref", "/bin/ls", "--addr", "0x3040", "--max-refs", "2", "--json")
+	if code != 0 || strings.Contains(stderr, "[xref]") {
+		t.Fatalf("xref progress rc=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestR4ImportsDynamicTruncationAndDebuglink(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	imports, _, _ := runRawMap(t, "imports", "/bin/ls", "--json", "--with-plt", "--limit", "5")
+	if len(imports["imports"].([]any)) != 5 || numberField(t, imports, "stats.imports_total") <= 5 {
+		t.Fatalf("imports=%d total=%d", len(imports["imports"].([]any)), numberField(t, imports, "stats.imports_total"))
+	}
+	if !containsString(stringSliceField(t, imports, "truncated"), "imports") {
+		t.Fatalf("imports truncated=%v", imports["truncated"])
+	}
+	seen := map[string]bool{}
+	for _, raw := range imports["imports"].([]any) {
+		name := raw.(map[string]any)["name"].(string)
+		if seen[name] {
+			t.Fatalf("duplicate import %s", name)
+		}
+		seen[name] = true
+	}
+	dynamic, _, _ := runRawMap(t, "dynamic", "/bin/ls", "--json", "--limit", "3")
+	if len(dynamic["dynamic"].(map[string]any)["symbols"].([]any)) != 3 ||
+		!containsString(stringSliceField(t, dynamic, "truncated"), "dynamic_symbols") {
+		t.Fatalf("dynamic truncated=%v", dynamic["truncated"])
+	}
+	debuglink, _, _ := runRawMap(t, "debuglink", "/bin/ls", "--json", "--verify")
+	info := debuglink["debuglink"].(map[string]any)
+	if info["name"] == "" {
+		t.Fatalf("debuglink=%v", info)
+	}
+	if info["found"] == true && info["crc32_match"] != true {
+		t.Fatalf("debuglink crc mismatch: %v", info)
+	}
+}
+
+func TestR4CallsEmptyArray(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	report, raw, _ := runRawMap(t, "calls", "/bin/ls", "--json", "--addr", "0x28260")
+	if value, ok := report["calls"]; !ok || value == nil {
+		t.Fatalf("calls missing: %s", raw)
+	}
+	if len(report["calls"].([]any)) != 0 {
+		t.Fatalf("calls=%v", report["calls"])
+	}
+	if !bytes.Contains(raw, []byte(`"calls": []`)) {
+		t.Fatalf("calls is not an empty array: %s", raw)
+	}
+}
+
+func hexUint(value uint64) string {
+	const digits = "0123456789abcdef"
+	if value == 0 {
+		return "0"
+	}
+	var out [16]byte
+	index := len(out)
+	for value > 0 {
+		index--
+		out[index] = digits[value&0xf]
+		value >>= 4
+	}
+	return string(out[index:])
+}

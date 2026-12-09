@@ -6,15 +6,19 @@
 
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
-| CLI 命令 | 25 | 22 个数据命令 + `mcp`、`version`、`help` |
-| MCP 工具 | 22 | 与 22 个数据命令一一对应 |
-| 数据命令差异 | 0 | `command.MCP()` 与 `tools()` 名字集合相等 |
+| CLI 命令 | 27 | 24 个数据命令 + `mcp`、`version`、`help` |
+| MCP 工具 | 22 | CLI 新增 `imports`、`debuglink` 暂只走 CLI |
+| 数据命令差异 | 2 | `imports`、`debuglink` 是 CLI-only 输出层；`command.MCP()` 与 `tools()` 仍相等 |
 
 本轮新增 `entry`、`calls`、`verify`、`table` 四个数据命令，并为已有命令增加
 参数：`sections --program-headers`、`symbols --include/--debuglink/--debug-file`、
 `functions --view fde/--count`、`disasm --all/--range/--resolve-targets/--out`、
-`constants/strings --with-refs`、`addr2line --debug-file/--inline`。CLI 与
-MCP 同步。
+`constants/strings --with-refs`、`addr2line --debug-file/--inline`。
+第 4 轮还增加 `--jq-lines`、`--summary`、`--fields`（全局）、`disasm --range/
+--annotate-only/--func-file/--format tsv`、`dump --clamp`、`table --at/
+--deref-string`、`strings --match/--address-range`、`xref --from-strings/
+--with-values`。这些是 CLI/JSON 输出层；`imports` 与 `debuglink` 同样只在
+CLI 暴露，MCP 数据工具仍为 22 个。
 
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。
@@ -79,6 +83,13 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `disasm --all` | `all` | 全可执行节 |
 | `disasm --resolve-targets` | `resolve_targets` | text 行追加目标 |
 | `addr2line --inline` | `inline` | 内联栈 |
+
+## CLI-only 输出层
+
+`imports` 与 `debuglink` 是第 4 轮输出层新增命令，不改变后端能力，也不新增
+MCP 工具。`disasm --func-file`、`--annotate-only`、`--format tsv`、`dump --clamp`
+同样是 CLI 投影。`stats.output_bytes` 与 `stats.clipped` 由 CLI 编码前测量；
+MCP 返回服务层报告，因此一致性测试忽略这两个字段。
 
 MCP `reify_extract` 的 `required` 只有 `path`，因为地址、节或批量三选一；
 handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许

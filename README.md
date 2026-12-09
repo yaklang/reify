@@ -24,7 +24,7 @@ right one, bounds the request, and makes the result reproducible.
 > **Status: v0.2 entry preparation.** Runnable today: `detect`, `structs`,
 > `lift`, `source`, `java`, `disasm`, `functions`, `symbols`, `sections`,
 > `xref`, `explain`, `extract`, `constants`, `relocs`, `dynamic`, `strings`,
-> `dump`, `addr2line`, `mcp`, and `version`. `capabilities`, `index`, `show`,
+> `imports`, `debuglink`, `dump`, `addr2line`, `mcp`, and `version`. `capabilities`, `index`, `show`,
 > `search`, `evidence`, `program`, and `job` remain the frozen v0.2 contract.
 
 > **CI note:** repository checks and the Go test job run now. `go.mod` pins
@@ -173,7 +173,14 @@ reify --help
 | `constants` | `--with-refs`, `--with-xrefs` | direct references per constant |
 | `addr2line` | `--debug-file`, `--inline` | external DWARF lines and inline frames |
 | `verify` | `--debug-file` | independent address checks including line table |
-| `table` | `--field NAME:TYPE@OFFSET`, `--resolve-relocations` | fixed-stride object tables |
+| `table` | `--field NAME:TYPE@OFFSET`, `--resolve-relocations`, `--at`, `--deref-string` | fixed-stride object tables and pointer-to-string arrays |
+| `imports` | `--with-plt` | dynamic imports, optionally joined to PLT stubs |
+| `debuglink` | `--verify` | `.gnu_debuglink` name, CRC and target check |
+| `disasm` | `--func-file`, `--annotate-only`, `--format tsv` | batch functions and annotation-only rows |
+| `dump` | `--clamp` | stop at the section end instead of failing |
+| `detect` | `relocations[]`, `--verify-debuglink` | relocation list and debuglink verification |
+| `strings` | `--match`, `--address-range` | regex and mapped-address filter |
+| `xref` | `--from-strings`, `--with-values` | reverse lookup by string value |
 
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the
@@ -232,13 +239,15 @@ Every command accepts the same flags:
 
 ```sh
 --json                          # force the complete JSON envelope
---format json|table|text        # text is the default for disasm/source/explain
+--format json|table|tsv|text    # text is the default for disasm/source/explain
 --fields name,vaddr,size
 --filter 'size>=16'             # =, !=, >=, <=, >, <, contains; repeatable
 --filter 'value contains realm' # bare term matches top-level string fields
 --sort name[:asc|desc]
 --limit N --offset N            # page the primary list; -1 means all when supported
 --jq '.sections[] | .name'
+--jq-lines                      # one raw result per line for pipelines
+--summary                       # counts plus first/last samples of large lists
 --detail summary|body|full
 --save PATH                     # write the full report before --detail
 --deterministic                 # clear timing fields for repeatable output
@@ -246,7 +255,11 @@ Every command accepts the same flags:
 --timeout 90s
 ```
 
-Order: `filter -> fields -> sort -> offset/limit -> jq -> format`.
+Order: `filter -> fields -> sort -> offset/limit -> summary -> jq -> format`.
+Every JSON answer carries `stats.output_bytes` and `stats.clipped`; `clipped`
+is true when a list was reduced by a limit, `--summary` or a section clamp.
+`--jq` runs on the full envelope. `strings --jq` also accepts the direct
+strings-array scope (`.[] | .value`).
 
 `disasm`, `source` and `explain` default to readable text; the other commands
 default to JSON. `--json` always forces the complete envelope. In text mode the

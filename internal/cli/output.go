@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,8 @@ type outputOptions struct {
 	Offset  int
 	Sort    string
 	JQ      string
+	JQLines bool
+	Summary bool
 }
 
 func (f *flags) OutputOptions() *outputOptions {
@@ -37,6 +40,8 @@ func (f *flags) OutputOptions() *outputOptions {
 		Offset:  *f.offset,
 		Sort:    strings.TrimSpace(*f.sortField),
 		JQ:      strings.TrimSpace(*f.jq),
+		JQLines: *f.jqLines,
+		Summary: *f.summary,
 	}
 }
 
@@ -71,31 +76,91 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 		filterObjectArrays(object, options.Filters)
 		projectObjectArrays(object, options.Fields)
 		applyPagingAndSort(object, options)
+		if options.Summary {
+			summarizeObject(object)
+		}
 	}
 	if options.JQ == "" {
 		return root, nil
 	}
-	values, err := jqutil.Apply(options.JQ, root)
-	if err != nil {
+	// strings --jq sees the strings array directly. Every other command sees
+	// the full envelope and keeps the old primary-list retry.
+	jqInput := any(root)
+	if options.Primary == "strings" && !strings.Contains(options.JQ, ".strings") {
+		if primary, ok := primaryArrayFor(root, options.Primary); ok {
+			jqInput = primary
+		}
+	}
+	expression := normalizeJQExpression(options.JQ)
+	values, err := jqutil.Apply(expression, jqInput)
+	if err != nil && options.Primary == "strings" {
+		// The direct array scope is the strings contract. Envelope paths such
+		// as .strings[] remain accepted, so retry once on the full report.
+		values, err = jqutil.Apply(expression, root)
+	} else if err != nil {
 		// A list command is most often queried as ".[] | .field". If the whole
 		// envelope does not support the expression, retry on its primary list.
 		if primary, ok := primaryArrayFor(root, options.Primary); ok {
-			if retried, retryErr := jqutil.Apply(options.JQ, primary); retryErr == nil {
+			if retried, retryErr := jqutil.Apply(expression, primary); retryErr == nil {
 				values, err = retried, nil
 			}
 		}
-		if err != nil {
-			return nil, err
-		}
+	}
+	if err != nil {
+		return nil, err
 	}
 	switch len(values) {
 	case 0:
+		if options.Primary != "" {
+			return []any{}, nil
+		}
 		return nil, nil
 	case 1:
 		return values[0], nil
 	default:
 		return values, nil
 	}
+}
+
+// summarizeObject keeps the first and last samples of every array and leaves
+// the counters in stats untouched. It is the output-only --summary mode; a
+// command-level --detail summary still decides its own payload.
+func summarizeObject(object map[string]any) {
+	summarizeValue(object, object, "")
+}
+
+func summarizeValue(value any, root map[string]any, prefix string) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return
+	}
+	for field, item := range object {
+		path := field
+		if prefix != "" {
+			path = prefix + "." + field
+		}
+		switch typed := item.(type) {
+		case []any:
+			if len(typed) > 6 {
+				sample := make([]any, 0, 6)
+				sample = append(sample, typed[:3]...)
+				sample = append(sample, typed[len(typed)-3:]...)
+				object[field] = sample
+				appendTruncated(root, path)
+			}
+		case map[string]any:
+			summarizeValue(typed, root, path)
+		}
+	}
+}
+
+var jqDefaultShorthand = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^,}\s]+)`)
+
+// normalizeJQExpression accepts the object-default shorthand that operators
+// commonly type, {label:field=0}, and rewrites it to the equivalent jq
+// expression {label: (.field // 0)}. Standard jq is unchanged.
+func normalizeJQExpression(expression string) string {
+	return jqDefaultShorthand.ReplaceAllString(expression, `${1}: (.${2} // ${3})`)
 }
 
 func filterObjectArrays(object map[string]any, filters []string) {
@@ -312,7 +377,7 @@ func primaryKey(commandName string) string {
 	}
 }
 
-var primaryArrays = []string{"constants", "xrefs", "strings", "relocations", "functions", "sections", "symbols", "related_functions", "dynamic_symbols", "lines"}
+var primaryArrays = []string{"constants", "xrefs", "strings", "relocations", "functions", "sections", "symbols", "related_functions", "dynamic_symbols", "instructions", "imports", "lines"}
 
 func applyPagingAndSort(object map[string]any, options *outputOptions) {
 	key := ""
@@ -322,6 +387,11 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 			if list, ok := value.([]any); ok && len(list) > 0 {
 				key, array = candidate, list
 			}
+		}
+		// The command declares one primary list. Do not page some other array
+		// when that list is empty, for example after --detail summary.
+		if key == "" {
+			return
 		}
 	}
 	if key == "" {
@@ -357,7 +427,8 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 	returned := len(array)
 	// A service that already applied offset and limit reports the page it
 	// returned. The output layer must not apply them a second time.
-	if !servicePaged(object, limit, returned) {
+	paged := servicePaged(object, limit, returned)
+	if !paged {
 		if options.Offset > 0 {
 			if options.Offset >= len(array) {
 				array = nil
@@ -436,6 +507,7 @@ var listTotals = map[string]struct {
 	"fdes":            {"fde_total", "fdes"},
 	"calls":           {"calls_total", "calls"},
 	"jump_tables":     {"", "jump_tables"},
+	"imports":         {"imports_total", "imports"},
 }
 
 func appendTruncated(object map[string]any, name string) {
@@ -473,10 +545,12 @@ func compareValues(left, right any) bool {
 	return fmt.Sprint(left) < fmt.Sprint(right)
 }
 
-func writeTransformed(w io.Writer, value any, format, primary string) error {
+func writeTransformed(w io.Writer, value any, format, primary string, fields []string) error {
 	switch format {
 	case "table":
-		return writeTable(w, value, primary)
+		return writeTable(w, value, primary, fields)
+	case "tsv":
+		return writeTSV(w, value, primary, fields)
 	case "text":
 		return writeText(w, value, primary)
 	default:
@@ -486,7 +560,7 @@ func writeTransformed(w io.Writer, value any, format, primary string) error {
 	}
 }
 
-func writeTable(w io.Writer, value any, command string) error {
+func writeTable(w io.Writer, value any, command string, fields []string) error {
 	if object, ok := value.(map[string]any); ok {
 		if list, ok := primaryArrayFor(object, command); ok {
 			value = list
@@ -494,17 +568,13 @@ func writeTable(w io.Writer, value any, command string) error {
 	}
 	array, ok := value.([]any)
 	if !ok || len(array) == 0 {
-		return writeTransformed(w, value, "json", command)
+		return writeTransformed(w, value, "json", command, fields)
 	}
 	first, ok := array[0].(map[string]any)
 	if !ok {
-		return writeTransformed(w, value, "json", command)
+		return writeTransformed(w, value, "json", command, fields)
 	}
-	columns := make([]string, 0, len(first))
-	for key := range first {
-		columns = append(columns, key)
-	}
-	sort.Strings(columns)
+	columns := outputColumns(first, fields)
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	for index, column := range columns {
 		if index > 0 {
@@ -528,6 +598,61 @@ func writeTable(w io.Writer, value any, command string) error {
 		fmt.Fprintln(tw)
 	}
 	return tw.Flush()
+}
+
+func outputColumns(first map[string]any, fields []string) []string {
+	if len(fields) > 0 {
+		columns := make([]string, 0, len(fields))
+		for _, field := range fields {
+			columns = append(columns, field)
+		}
+		return columns
+	}
+	columns := make([]string, 0, len(first))
+	for key := range first {
+		columns = append(columns, key)
+	}
+	sort.Strings(columns)
+	return columns
+}
+
+func writeTSV(w io.Writer, value any, command string, fields []string) error {
+	if object, ok := value.(map[string]any); ok {
+		if list, ok := primaryArrayFor(object, command); ok {
+			value = list
+		}
+	}
+	array, ok := value.([]any)
+	if !ok || len(array) == 0 {
+		return writeTransformed(w, value, "json", command, fields)
+	}
+	first, ok := array[0].(map[string]any)
+	if !ok {
+		return writeTransformed(w, value, "json", command, fields)
+	}
+	columns := outputColumns(first, fields)
+	for index, column := range columns {
+		if index > 0 {
+			fmt.Fprint(w, "\t")
+		}
+		fmt.Fprint(w, column)
+	}
+	fmt.Fprintln(w)
+	for _, item := range array {
+		record, ok := item.(map[string]any)
+		if !ok {
+			fmt.Fprintln(w, tableCell(item))
+			continue
+		}
+		for index, column := range columns {
+			if index > 0 {
+				fmt.Fprint(w, "\t")
+			}
+			fmt.Fprint(w, tableCell(record[column]))
+		}
+		fmt.Fprintln(w)
+	}
+	return nil
 }
 
 func tableCell(value any) string {

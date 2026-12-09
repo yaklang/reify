@@ -6,6 +6,7 @@ package native
 import (
 	"context"
 	"debug/elf"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"github.com/yaklang/yaklang/common/yak/reify"
@@ -17,6 +18,7 @@ import (
 	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
 	corexref "github.com/yaklang/yaklang/common/yak/reify/core/xref"
 	"github.com/yaklang/yaklang/common/yak/reify/loader/arch"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,6 +63,14 @@ type Options struct {
 	Targets []uint64
 	// MaxRefs caps an xref scan. 0 keeps the backend default.
 	MaxRefs int
+	// XrefWithValues decodes the target of every hit.
+	XrefWithValues bool
+	// XrefFromStrings selects targets from matching string values.
+	XrefFromStrings string
+	// DebuglinkVerify checks the .gnu_debuglink target and CRC.
+	DebuglinkVerify bool
+	// ImportsWithPLT joins imports to recovered PLT boundaries.
+	ImportsWithPLT bool
 	// StrictBoundary disables extension of a heuristic function boundary.
 	StrictBoundary bool
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
@@ -87,6 +97,7 @@ type Options struct {
 	TableCount              int
 	TableFields             []string
 	TableResolveRelocations bool
+	TableDerefString        bool
 	// FunctionsView is "" (normal), "fde" (raw .eh_frame list) or "count".
 	FunctionsView  string
 	FunctionsCount bool
@@ -123,6 +134,8 @@ type Options struct {
 	// Annotate selects which structured assembly targets are resolved:
 	// calls, imports, strings (comma-separated).
 	Annotate string
+	// AnnotateOnly keeps only instructions with an annotation.
+	AnnotateOnly bool
 	// Constant search fields.
 	ConstantKind            string
 	ConstantWithRefs        bool
@@ -156,6 +169,9 @@ type Options struct {
 	StringsLimit    int
 	StringsOffset   int
 	StringsMatch    string
+	StringsExpr     string
+	StringsStart    uint64
+	StringsEnd      uint64
 	StringsExact    string
 	StringsCount    bool
 	StringsUsedBy   string
@@ -165,6 +181,7 @@ type Options struct {
 	DumpAddress  uint64
 	DumpSize     uint64
 	DumpMaxBytes uint64
+	DumpClamp    bool
 	// LineAddress selects addr2line.
 	LineAddress uint64
 }
@@ -222,6 +239,50 @@ func liftOptions(o Options) []reify.Option {
 	return options
 }
 
+// Debuglink reports the .gnu_debuglink name and CRC, and optionally verifies
+// that the referenced file exists and matches.
+func Debuglink(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	started := time.Now()
+	report := schema.New("debuglink")
+	report.Backend = schema.BackendYaklangReify
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer artifact.Close()
+	fillArtifactMeta(report, artifact)
+	if report.Debuglink == nil {
+		report.Debuglink = &schema.DebuglinkInfo{}
+	}
+	if o.DebuglinkVerify {
+		verifyDebuglink(report.Debuglink, path, artifact)
+	}
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	return report, nil
+}
+
+func verifyDebuglink(info *schema.DebuglinkInfo, path string, artifact *core.Artifact) {
+	if info == nil {
+		return
+	}
+	target := findDebuglink(path)
+	if target == "" && artifact != nil {
+		target = discoverDebugFile(artifact)
+	}
+	if target == "" {
+		return
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		return
+	}
+	info.Found = true
+	info.Path = target
+	info.Verified = true
+	info.ActualCRC32 = crc32.ChecksumIEEE(data)
+	info.CRC32Match = info.CRC32 == 0 || info.CRC32 == info.ActualCRC32
+}
+
 // Detect loads the image metadata and fills the shared envelope.
 func Detect(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	started := time.Now()
@@ -236,6 +297,10 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	applyDebugFile(artifact, o)
 
 	fillArtifact(report, artifact, o)
+	fillRelocations(report, artifact)
+	if o.DebuglinkVerify && report.Debuglink != nil {
+		verifyDebuglink(report.Debuglink, path, artifact)
+	}
 	if o.SkipFunctions {
 		report.Functions = []schema.Function{}
 	} else {
@@ -377,6 +442,16 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 		}
 	}
 
+	requestedEnd := rangeEnd(o)
+	clampedEnd, clamped := clampDisasmEnd(ctx, path, o)
+	if clamped {
+		start, _ := strconv.ParseUint(strings.TrimSpace(o.Address), 0, 64)
+		if clampedEnd > start {
+			o.Size = fmt.Sprintf("0x%x", clampedEnd-start)
+		}
+		report.MarkTruncated("range")
+		report.AddDiagnostic("warning", "range_clamped", fmt.Sprintf("range end 0x%x is past the containing section; stopped at 0x%x", requestedEnd, clampedEnd))
+	}
 	options := append(liftOptions(o), reify.WithMode(reify.ModeASM))
 	if o.AsmSyntax != "" {
 		syntax, err := reify.ParseAsmSyntax(o.AsmSyntax)
@@ -398,7 +473,11 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	}
 	report.Disassembly = result.Assembly
 	report.Stats.Instructions = result.Instructions
-	fillInstructions(report, result.Artifact, result.Assembly, o.Annotate)
+	fillInstructions(report, result.Artifact, result.Assembly, o.Annotate, o.AnnotateOnly)
+	if o.AnnotateOnly {
+		fillAnnotationOnly(report)
+		report.Stats.Instructions = len(report.Instructions)
+	}
 	report.ResolveTargets = o.ResolveTargets
 	if o.JumpTables {
 		fillJumpTables(report, result.Artifact)
@@ -407,6 +486,53 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	addCoreDiagnostics(report, result.Diagnostics)
 	fillIncomplete(report, result.Incomplete)
 	return report, nil
+}
+
+func rangeEnd(o Options) uint64 {
+	start, err := strconv.ParseUint(strings.TrimSpace(o.Address), 0, 64)
+	if err != nil {
+		return 0
+	}
+	size, err := strconv.ParseUint(strings.TrimSpace(o.Size), 0, 64)
+	if err != nil {
+		return 0
+	}
+	return start + size
+}
+
+// clampDisasmEnd stops an address range at the end of the section that owns
+// its start. The engine rejects a range that crosses a section; this wrapper
+// returns the usable prefix instead and records the clamp in truncated.
+func clampDisasmEnd(ctx context.Context, path string, o Options) (uint64, bool) {
+	if strings.TrimSpace(o.Address) == "" || strings.TrimSpace(o.Size) == "" {
+		return 0, false
+	}
+	start, err := strconv.ParseUint(strings.TrimSpace(o.Address), 0, 64)
+	if err != nil {
+		return 0, false
+	}
+	size, err := strconv.ParseUint(strings.TrimSpace(o.Size), 0, 64)
+	if err != nil || size == 0 {
+		return 0, false
+	}
+	end := start + size
+	artifact, _, inspectErr := reify.Inspect(ctx, path, liftOptions(o)...)
+	if inspectErr != nil || artifact == nil || artifact.Image == nil {
+		return end, false
+	}
+	defer artifact.Close()
+	section, ok := artifact.Image.SectionAt(start)
+	if !ok {
+		return end, false
+	}
+	limit := section.VirtualAddress + section.FileSize
+	if limit == section.VirtualAddress {
+		limit = section.VirtualAddress + section.MemorySize
+	}
+	if end <= limit {
+		return end, false
+	}
+	return limit, true
 }
 
 func fillCallTargets(report *schema.Report, artifact *core.Artifact) {
@@ -426,6 +552,22 @@ func fillCallTargets(report *schema.Report, artifact *core.Artifact) {
 		targets[fmt.Sprintf("0x%x", boundary.Address)] = name
 	}
 	report.CallTargets = targets
+}
+
+// fillRelocations copies every loader relocation into the report. Detect uses
+// it so relocations and relocations_total agree with the relocs command.
+func fillRelocations(report *schema.Report, artifact *core.Artifact) {
+	if report == nil || artifact == nil {
+		return
+	}
+	relocations := reify.RelocationsFromArtifact(artifact)
+	for _, relocation := range relocations {
+		report.Relocations = append(report.Relocations, schema.Relocation{
+			Address: relocation.Address, FileOffset: relocation.FileOffset, Type: relocation.Type,
+			Symbol: relocation.Symbol, Value: relocation.Value, Section: relocation.Section,
+		})
+	}
+	report.Stats.RelocationsTotal = len(relocations)
 }
 
 // Relocations lists loader relocations.
@@ -591,9 +733,13 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	all := reify.StringsFromArtifact(artifact, reify.StringOptions{
 		MinLen: o.StringsMinLen, Sections: o.StringsSections, Encoding: o.StringsEncoding,
 	})
+	patternText := strings.TrimSpace(o.StringsExpr)
+	if patternText == "" {
+		patternText = strings.TrimSpace(o.StringsMatch)
+	}
 	var pattern *regexp.Regexp
-	if strings.TrimSpace(o.StringsMatch) != "" {
-		compiled, compileErr := regexp.Compile(o.StringsMatch)
+	if patternText != "" {
+		compiled, compileErr := regexp.Compile(patternText)
 		if compileErr != nil {
 			report.Fail(schema.CodeUsage, compileErr.Error())
 			return report, nil
@@ -608,6 +754,9 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		if o.StringsExact != "" && item.Value != o.StringsExact {
 			continue
 		}
+		if o.StringsEnd > 0 && (!item.Mapped || item.Address < o.StringsStart || item.Address >= o.StringsEnd) {
+			continue
+		}
 		filtered = append(filtered, item)
 	}
 	all = filtered
@@ -615,7 +764,9 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	if strings.TrimSpace(o.StringsUsedBy) != "" || o.StringsWithRefs {
 		targets := make([]uint64, 0, len(all))
 		for _, item := range all {
-			targets = append(targets, referenceTarget(artifact, item.Address))
+			if item.Mapped {
+				targets = append(targets, referenceTarget(artifact, item.Address))
+			}
 		}
 		for target, refs := range scanRefs(ctx, artifact, targets) {
 			for _, ref := range expandRefOwners(ctx, artifact, refs) {
@@ -651,12 +802,17 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		page = page[:o.StringsLimit]
 	}
 	for _, item := range page {
-		report.Strings = append(report.Strings, schema.StringRecord{
-			Address: item.Address, FileOffset: item.FileOffset, Section: item.Section,
-			SectionOffset: sectionOffset(artifact, item.Address),
-			Length:        item.Length, Encoding: item.Encoding, Value: item.Value,
-			Source: "byte_scan", Confidence: "exact", UsedBy: refsByTarget[referenceTarget(artifact, item.Address)],
-		})
+		record := schema.StringRecord{
+			FileOffset: item.FileOffset, Section: item.Section, SectionOffset: item.SectionOffset,
+			Length: item.Length, Encoding: item.Encoding, Value: item.Value,
+			Source: "byte_scan", Confidence: "exact",
+		}
+		if item.Mapped {
+			address := item.Address
+			record.Address = &address
+			record.UsedBy = refsByTarget[referenceTarget(artifact, item.Address)]
+		}
+		report.Strings = append(report.Strings, record)
 	}
 	report.Stats.StringsTotal = total
 	report.Stats.Total = total
@@ -710,6 +866,20 @@ func Dump(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	defer artifact.Close()
 	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
+	if o.DumpClamp && o.DumpSize > 0 && o.DumpAddress != 0 && artifact.Image != nil {
+		if section, ok := artifact.Image.SectionAt(o.DumpAddress); ok {
+			limit := section.VirtualAddress + section.FileSize
+			if limit == section.VirtualAddress {
+				limit = section.VirtualAddress + section.MemorySize
+			}
+			if o.DumpAddress+o.DumpSize > limit {
+				clamped := limit - o.DumpAddress
+				report.MarkTruncated("dump")
+				report.AddDiagnostic("warning", "dump_clamped", fmt.Sprintf("dump end 0x%x is past section %s; stopped at 0x%x", o.DumpAddress+o.DumpSize, section.Name, limit))
+				o.DumpSize = clamped
+			}
+		}
+	}
 	result, err := reify.DumpFromArtifact(artifact, reify.DumpOptions{
 		Section: o.DumpSection, Address: o.DumpAddress, Size: o.DumpSize, MaxBytes: o.DumpMaxBytes,
 	})
@@ -990,6 +1160,32 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	report.Xrefs = []schema.Xref{}
+	if strings.TrimSpace(o.XrefFromStrings) != "" {
+		pattern, compileErr := regexp.Compile(o.XrefFromStrings)
+		if compileErr != nil {
+			report.Fail(schema.CodeUsage, compileErr.Error())
+			return report, nil
+		}
+		seen := map[uint64]bool{}
+		for _, target := range o.Targets {
+			seen[target] = true
+		}
+		o.Targets = o.Targets[:0]
+		for target := range seen {
+			o.Targets = append(o.Targets, target)
+		}
+		for _, item := range reify.StringsFromArtifact(artifact, reify.StringOptions{}) {
+			if !item.Mapped || !pattern.MatchString(item.Value) {
+				continue
+			}
+			target := referenceTarget(artifact, item.Address)
+			if !seen[target] {
+				seen[target] = true
+				o.Targets = append(o.Targets, target)
+			}
+		}
+		sort.Slice(o.Targets, func(i, j int) bool { return o.Targets[i] < o.Targets[j] })
+	}
 	if err := validateXrefTargets(artifact, o.Targets, report); err != nil {
 		report.Coverage = &schema.Coverage{
 			RequestedTargets: len(o.Targets), Sources: selectedSources(o),
@@ -1015,7 +1211,7 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	}
 	report.Xrefs = make([]schema.Xref, 0, len(result.Refs))
 	for _, ref := range result.Refs {
-		report.Xrefs = append(report.Xrefs, schema.Xref{
+		item := schema.Xref{
 			From:           ref.From,
 			FromAddress:    ref.From,
 			To:             ref.To,
@@ -1029,7 +1225,12 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 			FunctionName:   ref.FuncName,
 			BoundarySource: string(ref.BoundarySource),
 			Confidence:     ref.Confidence,
-		})
+			Container:      xrefContainer(artifact, ref.To),
+		}
+		if o.XrefWithValues {
+			item.TargetValue, item.TargetKind = xrefTargetValue(artifact, ref.To)
+		}
+		report.Xrefs = append(report.Xrefs, item)
 	}
 	report.Stats.XrefsTotal = len(result.Refs)
 	report.Stats.Total = len(result.Refs)
@@ -1039,6 +1240,41 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
 	return report, nil
+}
+
+func xrefTargetValue(artifact *core.Artifact, address uint64) (string, string) {
+	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
+		return "", ""
+	}
+	if value, ok := artifact.StringAt(referenceTarget(artifact, address), 512); ok {
+		return value, "string"
+	}
+	section, ok := artifact.Image.SectionAt(address)
+	if !ok || section.Flags&0x4 != 0 || address < section.VirtualAddress {
+		return "", ""
+	}
+	offset := address - section.VirtualAddress
+	if offset+8 > section.FileSize {
+		return "", ""
+	}
+	data, err := artifact.Reader.Bytes(section.FileOffset+offset, 8)
+	if err != nil {
+		return "", ""
+	}
+	return fmt.Sprintf("0x%x", binary.LittleEndian.Uint64(data)), "uint64"
+}
+
+func xrefContainer(artifact *core.Artifact, address uint64) *schema.XrefContainer {
+	if artifact == nil || artifact.Image == nil {
+		return nil
+	}
+	if symbol, ok := artifact.Image.SymbolAt(address); ok && symbol.Name != "" {
+		return &schema.XrefContainer{Kind: "symbol", Address: symbol.Address, Name: symbol.Name}
+	}
+	if section, ok := artifact.Image.SectionAt(address); ok {
+		return &schema.XrefContainer{Kind: "section", Address: section.VirtualAddress, Name: section.Name, Section: section.Name}
+	}
+	return &schema.XrefContainer{Kind: "unmapped", Address: address}
 }
 
 // validateXrefTargets is the single address check for every xref source.
@@ -2095,7 +2331,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		if disErr == nil {
 			report.Disassembly = dis.Text
 			report.Stats.Instructions = dis.Instructions
-			fillInstructions(report, artifact, dis.Text, o.Annotate)
+			fillInstructions(report, artifact, dis.Text, o.Annotate, false)
 			addCoreDiagnostics(report, dis.Diagnostics)
 		} else {
 			report.AddDiagnostic("warning", "disassembly_failed", disErr.Error())

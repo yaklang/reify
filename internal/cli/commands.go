@@ -28,6 +28,7 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 	limit := f.Limit()
 	offset := f.Offset()
 	debugFile := f.DebugFile()
+	verifyDebuglink := f.VerifyDebuglink()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -55,14 +56,15 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 		functionLimit = 200
 	}
 	report := service.Detect(ctx, positionals[0], service.Options{
-		Timeout:        duration,
-		Format:         *format,
-		MaxSymbols:     effectiveMax,
-		SymbolsOffset:  *symbolsOffset,
-		FunctionLimit:  functionLimit,
-		FunctionOffset: *offset,
-		DebugFile:      *debugFile,
-		Deterministic:  *deterministic,
+		Timeout:         duration,
+		Format:          *format,
+		MaxSymbols:      effectiveMax,
+		SymbolsOffset:   *symbolsOffset,
+		FunctionLimit:   functionLimit,
+		FunctionOffset:  *offset,
+		DebugFile:       *debugFile,
+		DebuglinkVerify: *verifyDebuglink,
+		Deterministic:   *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDetect(report, env.Stdout) })
@@ -202,6 +204,7 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	address := f.Address()
 	size := f.Size()
 	all := f.All()
+	funcFile := f.FuncFile()
 	debugFile := f.DebugFile()
 	addressRange := f.Range()
 	resolveTargets := f.ResolveTargets()
@@ -210,6 +213,7 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	outPath := f.Out()
 	asmSyntax := f.AsmSyntax()
 	annotate := f.Annotate()
+	annotateOnly := f.AnnotateOnly()
 	strictBoundary := f.StrictBoundary()
 	detail := f.Detail()
 	save := f.Save()
@@ -239,6 +243,23 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	if *all && (strings.TrimSpace(*function) != "" || strings.TrimSpace(*address) != "") {
 		return usageFail("disasm", env, *jsonOut, fmt.Errorf("--all is mutually exclusive with --func and --address/--size"))
 	}
+	if strings.TrimSpace(*funcFile) != "" {
+		if strings.TrimSpace(*function) != "" || strings.TrimSpace(*address) != "" || *all {
+			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--func-file is mutually exclusive with --func, --address/--size and --all"))
+		}
+		report := serviceDisasmFile(ctx, positionals[0], *funcFile, service.Options{
+			Timeout: duration, Format: *format, MaxSymbols: *maxSymbols,
+			ResolveTargets: *resolveTargets, WithFunction: *withFunction,
+			JumpTables: *jumpTables, AsmSyntax: *asmSyntax, Annotate: *annotate,
+			AnnotateOnly: *annotateOnly, StrictBoundary: *strictBoundary,
+			Deterministic: *deterministic, DebugFile: *debugFile, IncludeCallTargets: true,
+		})
+		report = finish(report, *detail, *save)
+		if strings.TrimSpace(*outPath) != "" {
+			return writeCommandOutput(report, *jsonOut, f, env, *outPath, func(w io.Writer) { renderDisasm(report, w) })
+		}
+		return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout) })
+	}
 	report := service.Disasm(ctx, positionals[0], service.Options{
 		Timeout:            duration,
 		Format:             *format,
@@ -252,6 +273,7 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 		JumpTables:         *jumpTables,
 		AsmSyntax:          *asmSyntax,
 		Annotate:           *annotate,
+		AnnotateOnly:       *annotateOnly,
 		StrictBoundary:     *strictBoundary,
 		Deterministic:      *deterministic,
 		DebugFile:          *debugFile,
@@ -264,10 +286,80 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout) })
 }
 
+func serviceDisasmFile(ctx context.Context, path, listPath string, options service.Options) *schema.Report {
+	raw, err := os.ReadFile(listPath)
+	if err != nil {
+		report := schema.New("disasm")
+		report.Fail(schema.CodeInputNotFound, fmt.Sprintf("read --func-file %s: %v", listPath, err))
+		return report
+	}
+	names := make([]string, 0)
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		names = append(names, line)
+	}
+	if len(names) == 0 {
+		report := schema.New("disasm")
+		report.Fail(schema.CodeUsage, "--func-file contains no function names")
+		return report
+	}
+	merged := schema.New("disasm")
+	merged.Backend = schema.BackendYaklangReify
+	hasBase := false
+	lastFailure := ""
+	for _, name := range names {
+		itemOptions := options
+		itemOptions.Func = name
+		itemOptions.Address = ""
+		itemOptions.Size = ""
+		itemOptions.All = false
+		item := service.Disasm(ctx, path, itemOptions)
+		if !item.OK {
+			lastFailure = item.Error.Message
+			merged.AddDiagnostic("warning", "function_failed", fmt.Sprintf("%s: %s", name, lastFailure))
+			continue
+		}
+		if !hasBase {
+			merged = item
+			hasBase = true
+			continue
+		}
+		merged.Instructions = append(merged.Instructions, item.Instructions...)
+		if item.Disassembly != "" {
+			if merged.Disassembly != "" {
+				merged.Disassembly += "\n"
+			}
+			merged.Disassembly += item.Disassembly
+		}
+		for _, name := range item.Truncated {
+			merged.MarkTruncated(name)
+		}
+		merged.Diagnostics = append(merged.Diagnostics, item.Diagnostics...)
+	}
+	if !hasBase {
+		merged.Fail(schema.CodeUsage, "--func-file: every function failed; last error: "+lastFailure)
+		return merged
+	}
+	merged.Stats.Instructions = len(merged.Instructions)
+	merged.Stats.Returned = len(merged.Instructions)
+	return merged
+}
+
 func parseAddressRange(value string) (uint64, uint64, error) {
-	parts := strings.SplitN(strings.TrimSpace(value), ":", 2)
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, 0, nil
+	}
+	separator := ":"
+	if !strings.Contains(value, ":") {
+		separator = "-"
+	}
+	parts := strings.SplitN(value, separator, 2)
 	if len(parts) != 2 {
-		return 0, 0, fmt.Errorf("--range must be START:END")
+		return 0, 0, fmt.Errorf("range must be START:END or START-END")
 	}
 	start, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
 	if err != nil {
@@ -313,6 +405,7 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 	maxBytes := f.MaxBytes()
 	endian := f.Endian()
 	fileOffset := f.FileOffset()
+	outPath := f.Out()
 	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
@@ -373,7 +466,31 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 		Deterministic:    *deterministic,
 	})
 	report = finish(report, *detail, *save)
+	if report.OK && strings.TrimSpace(*outPath) != "" {
+		if err := writeExtractBytes(report, *outPath); err != nil {
+			report.Fail(schema.CodeInternal, err.Error())
+		}
+	}
 	return emit(report, *jsonOut, f, env, func() { renderExtract(report, env.Stdout) })
+}
+
+func writeExtractBytes(report *schema.Report, path string) error {
+	items := report.Extracts
+	if len(items) == 0 && report.Extract != nil {
+		items = []schema.ExtractedData{*report.Extract}
+	}
+	if len(items) == 0 || len(items[0].RawBytes) == 0 {
+		return fmt.Errorf("--out: extract produced no raw bytes; use --kind bytes or another binary kind")
+	}
+	data := make([]byte, 0)
+	for _, item := range items {
+		data = append(data, item.RawBytes...)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("write --out %s: %w", path, err)
+	}
+	report.AddDiagnostic("info", "out", fmt.Sprintf("wrote %d raw bytes to %s", len(data), path))
+	return nil
 }
 
 func runFunctions(ctx context.Context, args []string, env Env) int {
@@ -535,6 +652,8 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	maxRefs := f.MaxRefs()
 	sources := f.Sources()
 	progress := f.Progress()
+	withValues := f.XrefWithValues()
+	fromStrings := f.FromStrings()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -559,8 +678,8 @@ func runXref(ctx context.Context, args []string, env Env) int {
 			return usageFail("xref", env, *jsonOut, err)
 		}
 	}
-	if len(addresses) == 0 {
-		return usageFail("xref", env, *jsonOut, fmt.Errorf("--address or --addresses is required"))
+	if len(addresses) == 0 && strings.TrimSpace(*fromStrings) == "" {
+		return usageFail("xref", env, *jsonOut, fmt.Errorf("--address, --addresses or --from-strings is required"))
 	}
 	debugFile := f.DebugFile()
 	selected, err := command.ParseXrefSources(*sources)
@@ -572,6 +691,8 @@ func runXref(ctx context.Context, args []string, env Env) int {
 		Format:              *format,
 		Targets:             addresses,
 		MaxRefs:             *maxRefs,
+		XrefWithValues:      *withValues,
+		XrefFromStrings:     *fromStrings,
 		SkipInstructions:    !selected.Instructions,
 		IncludeRelocations:  selected.Relocations,
 		IncludeDataPointers: selected.DataPointers,
@@ -799,6 +920,8 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	sections := f.Sections()
 	encoding := f.Encoding()
 	match := f.StringsMatch()
+	matchAlias := f.StringsMatchAlias()
+	addressRange := f.AddressRange()
 	exact := f.StringsExact()
 	count := f.Count()
 	usedBy := f.StringsUsedBy()
@@ -828,9 +951,17 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
 		limitValue = -1
 	}
+	pattern := strings.TrimSpace(*match)
+	if pattern == "" {
+		pattern = strings.TrimSpace(*matchAlias)
+	}
+	start, end, err := parseAddressRange(*addressRange)
+	if err != nil {
+		return usageFail("strings", env, *jsonOut, err)
+	}
 	report := service.Strings(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, StringsMinLen: *minLen, StringsSections: *sections,
-		StringsEncoding: *encoding, StringsMatch: *match, StringsExact: *exact,
+		StringsEncoding: *encoding, StringsExpr: pattern, StringsStart: start, StringsEnd: end, StringsExact: *exact,
 		StringsCount: *count, StringsUsedBy: *usedBy, StringsWithRefs: *withRefs || *withXrefs,
 		DebugFile: *debugFile,
 		ListLimit: limitValue, ListOffset: *offset, Deterministic: *deterministic,
@@ -856,6 +987,7 @@ func runDump(ctx context.Context, args []string, env Env) int {
 	address := f.Addr()
 	size := f.Size()
 	maxBytes := f.MaxBytes()
+	clamp := f.Clamp()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -885,10 +1017,77 @@ func runDump(ctx context.Context, args []string, env Env) int {
 	}
 	report := service.Dump(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, DumpSection: *section, DumpAddress: addressValue,
-		DumpSize: sizeValue, DumpMaxBytes: *maxBytes, Deterministic: *deterministic,
+		DumpSize: sizeValue, DumpMaxBytes: *maxBytes, DumpClamp: *clamp, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDump(report, env.Stdout) })
+}
+
+func runImports(ctx context.Context, args []string, env Env) int {
+	f := newFlags("imports", env.Stderr)
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("60s")
+	format := f.Loader()
+	withPLT := f.WithPLT()
+	limit := f.Limit()
+	offset := f.Offset()
+	debugFile := f.DebugFile()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("imports", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("imports", env, *jsonOut, fmt.Errorf("imports requires exactly one input"))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("imports", env, *jsonOut, err)
+	}
+	limitValue := *limit
+	if limitValue == 0 {
+		limitValue = 200
+	}
+	report := service.Imports(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, ImportsWithPLT: *withPLT,
+		ListLimit: limitValue, ListOffset: *offset, DebugFile: *debugFile,
+		Deterministic: *deterministic,
+	})
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderImports(report, env.Stdout) })
+}
+
+func runDebuglink(ctx context.Context, args []string, env Env) int {
+	f := newFlags("debuglink", env.Stderr)
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("60s")
+	format := f.Loader()
+	verify := f.set.Bool("verify", false, "check that the debuglink target exists and its CRC32 matches")
+	debugFile := f.DebugFile()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("debuglink", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("debuglink", env, *jsonOut, fmt.Errorf("debuglink requires exactly one input"))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("debuglink", env, *jsonOut, err)
+	}
+	report := service.Debuglink(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, DebugFile: *debugFile,
+		DebuglinkVerify: *verify, Deterministic: *deterministic,
+	})
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderDebuglink(report, env.Stdout) })
 }
 
 func runAddr2Line(ctx context.Context, args []string, env Env) int {
@@ -1114,6 +1313,94 @@ func finish(report *schema.Report, detail, savePath string) *schema.Report {
 	return service.ApplyDetail(report, detail)
 }
 
+func validOutputFormat(command, format string) bool {
+	if command == "disasm" {
+		return format == "" || format == "json" || format == "text" || format == "tsv"
+	}
+	switch format {
+	case "", "json", "table", "text":
+		return true
+	default:
+		return false
+	}
+}
+
+func fillOutputStats(value any, report *schema.Report, options *outputOptions) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return
+	}
+	stats, ok := object["stats"].(map[string]any)
+	if !ok {
+		return
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return
+	}
+	stats["output_bytes"] = len(raw)
+	clipped := false
+	if report != nil {
+		clipped = len(report.Truncated) > 0
+	}
+	if options != nil && options.Summary {
+		clipped = true
+	}
+	if list, ok := object["truncated"].([]any); ok && len(list) > 0 {
+		clipped = true
+	}
+	if returned, ok := stats["returned"].(json.Number); ok {
+		if total, totalOK := stats["total"].(json.Number); totalOK {
+			left, leftErr := returned.Int64()
+			right, rightErr := total.Int64()
+			if leftErr == nil && rightErr == nil && left < right {
+				clipped = true
+			}
+		}
+	}
+	stats["clipped"] = clipped
+}
+
+func writeJQLines(w io.Writer, value any) error {
+	if array, ok := value.([]any); ok {
+		for _, item := range array {
+			if err := writeJQLine(w, item); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return writeJQLine(w, value)
+}
+
+func writeJQLine(w io.Writer, value any) error {
+	switch typed := value.(type) {
+	case string:
+		_, err := fmt.Fprintln(w, typed)
+		return err
+	case json.Number:
+		_, err := fmt.Fprintln(w, typed.String())
+		return err
+	case bool:
+		_, err := fmt.Fprintln(w, typed)
+		return err
+	case nil:
+		_, err := fmt.Fprintln(w, "null")
+		return err
+	default:
+		encoder := json.NewEncoder(w)
+		encoder.SetEscapeHTML(false)
+		return encoder.Encode(value)
+	}
+}
+
+func exitForReport(report *schema.Report) int {
+	if report != nil && report.Error != nil {
+		return exitFor(report.Error.Code)
+	}
+	return ExitOK
+}
+
 func usageFail(command string, env Env, jsonOut bool, err error) int {
 	report := schema.New(command)
 	report.Backend = backendFor(command)
@@ -1133,19 +1420,37 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 	if f != nil {
 		options = f.OutputOptions()
 	}
+	format := "json"
+	primary := ""
+	var fields []string
+	if options != nil {
+		if options.Format != "" {
+			format = options.Format
+		}
+		primary = options.Primary
+		fields = options.Fields
+	}
+	if f != nil && report != nil && report.OK && !validOutputFormat(report.Command, format) {
+		allowed := "json, table, tsv or text"
+		if report.Command == "disasm" {
+			allowed = "json, text or tsv"
+		}
+		fmt.Fprintf(env.Stderr, "reify: usage_error: unsupported --format %q for %s (want %s)\n", format, report.Command, allowed)
+		return ExitUsage
+	}
 	value, err := transformReport(report, options)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "reify: usage_error: %v\n", err)
 		fmt.Fprintln(env.Stderr, `examples: --jq '.sections[] | .name' | --jq 'map(select(.size > 4096))' | --jq '[.[] | {addr, kind}]'`)
 		return ExitUsage
 	}
-	format := "json"
-	primary := ""
-	if options != nil {
-		if options.Format != "" {
-			format = options.Format
+	fillOutputStats(value, report, options)
+	if options != nil && options.JQLines {
+		if err := writeJQLines(env.Stdout, value); err != nil {
+			fmt.Fprintf(env.Stderr, "reify: encode json lines: %v\n", err)
+			return ExitInternal
 		}
-		primary = options.Primary
+		return exitForReport(report)
 	}
 	switch {
 	case jsonOut:
@@ -1155,13 +1460,13 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		}
 	case format == "text" && report.OK && render != nil && (options == nil || (options.JQ == "" && len(options.Fields) == 0 && len(options.Filters) == 0)):
 		render()
-	case format == "table" || format == "text":
-		if err := writeTransformed(env.Stdout, value, format, primary); err != nil {
+	case format == "table" || format == "tsv" || format == "text":
+		if err := writeTransformed(env.Stdout, value, format, primary, fields); err != nil {
 			fmt.Fprintf(env.Stderr, "reify: encode %s: %v\n", format, err)
 			return ExitInternal
 		}
 	case format == "json":
-		if err := writeTransformed(env.Stdout, value, "json", primary); err != nil {
+		if err := writeTransformed(env.Stdout, value, "json", primary, fields); err != nil {
 			fmt.Fprintf(env.Stderr, "reify: encode json: %v\n", err)
 			return ExitInternal
 		}
@@ -1325,10 +1630,12 @@ func runTable(ctx context.Context, args []string, env Env) int {
 	f.timeoutDefault("60s")
 	format := f.Loader()
 	address := f.Addr()
+	atAlias := f.AddrAlias()
 	stride := f.Stride()
 	count := f.TableCount()
 	fields := f.TableFields()
 	resolve := f.ResolveRelocations()
+	derefString := f.DerefString()
 	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
@@ -1340,8 +1647,11 @@ func runTable(ctx context.Context, args []string, env Env) int {
 	if len(positionals) != 1 {
 		return usageFail("table", env, *jsonOut, fmt.Errorf("table requires exactly one input"))
 	}
+	if strings.TrimSpace(*address) == "" {
+		*address = strings.TrimSpace(*atAlias)
+	}
 	if *address == "" {
-		return usageFail("table", env, *jsonOut, fmt.Errorf("table requires --addr"))
+		return usageFail("table", env, *jsonOut, fmt.Errorf("table requires --addr or --at"))
 	}
 	value, err := strconv.ParseUint(*address, 0, 64)
 	if err != nil {
@@ -1354,7 +1664,7 @@ func runTable(ctx context.Context, args []string, env Env) int {
 	report := service.Table(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, TableAddress: value, TableStride: *stride,
 		TableCount: *count, TableFields: *fields, TableResolveRelocations: *resolve,
-		DebugFile: *debugFile, Deterministic: *deterministic,
+		TableDerefString: *derefString, DebugFile: *debugFile, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderTable(report, env.Stdout) })

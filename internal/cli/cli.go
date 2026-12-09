@@ -135,6 +135,10 @@ commandReady:
 		return runStrings(ctx, rest, env)
 	case "dump":
 		return runDump(ctx, rest, env)
+	case "debuglink":
+		return runDebuglink(ctx, rest, env)
+	case "imports":
+		return runImports(ctx, rest, env)
 	case "addr2line":
 		return runAddr2Line(ctx, rest, env)
 	case "symbols":
@@ -198,12 +202,16 @@ Render one representation layer. With --func only that function body is parsed;
 not parse another body. A heuristic boundary is extended to the next trusted
 start unless --strict-boundary is set.
 `,
-	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N] [--annotate calls,imports,strings]
-                   [--strict-boundary] [--detail full|body|summary] [--format text|json] [--json]
+	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N | --range A-B | --func-file PATH | --all]
+                   [--annotate calls,imports,strings] [--annotate-only]
+                   [--strict-boundary] [--detail full|body|summary]
+                   [--format text|json|tsv] [--fields F] [--json]
 
 Render assembly. The default output is text; JSON adds instructions[] with
-address, file_offset, bytes, text, target and target_kind. --annotate resolves
-direct calls, relocation-backed imports and string targets.
+address, file_offset, bytes, text, target and target_kind. --range accepts
+START:END or START-END and clamps at the containing section end. --annotate
+resolves direct calls, relocation-backed imports and string targets.
+--annotate-only emits annotation rows without unannotated instructions.
 `,
 	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N] [--json]
 
@@ -323,7 +331,15 @@ Common flags:
   --limit N           cap a list; default 200, 0 keeps 200, -1 means all
                       (detect/symbols default to all; other commands may change it)
   --offset N          skip the first N list records
-  --format FORMAT     json, table or text (disasm/source default text)
+  --format FORMAT     json, table, tsv or text (disasm/source default text;
+                      tsv is for disasm)
+  --fields A,B        keep only these fields in list records
+  --filter K=V        keep matching list records; repeatable
+  --sort FIELD[:asc|desc]
+  --jq EXPR           run jq after filter/fields/sort/limit
+  --jq-lines          print one raw jq result per line
+  --summary           keep counts and first/last samples of large lists
+  --detail LEVEL      summary, body or full
   Unknown flags are ignored with a warning that names the likely typo.
 
 Backends:
@@ -347,6 +363,8 @@ type flags struct {
 	outputFormat *string
 	sortField    *string
 	jq           *string
+	jqLines      *bool
+	summary      *bool
 	limit        *int
 	offset       *int
 	provided     map[string]bool
@@ -363,9 +381,11 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 	f := &flags{command: name, set: set, warn: warn, provided: map[string]bool{}}
 	f.fields = set.String("fields", "", "comma-separated field projection for list records")
 	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
-	f.outputFormat = set.String("format", "json", "output format: json, table or text")
+	f.outputFormat = set.String("format", "json", "output format: json, table, tsv or text")
 	f.sortField = set.String("sort", "", "sort the primary list by field[:asc|desc]")
 	f.jq = set.String("jq", "", "apply a jq expression after filter and fields, for example '.sections[] | .name'")
+	f.jqLines = set.Bool("jq-lines", false, "print each jq result as one compact JSON line")
+	f.summary = set.Bool("summary", false, "keep only counts and first/last samples of large lists")
 	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
 	if name == "detect" || name == "symbols" {
 		*f.limit = -1
@@ -452,6 +472,9 @@ func (f *flags) ContextBytes() *int {
 func (f *flags) Around() *int {
 	return f.set.Int("around", 0, "include N bytes before and after each constant match")
 }
+func (f *flags) AnnotateOnly() *bool {
+	return f.set.Bool("annotate-only", false, "emit only annotated instructions or annotation rows")
+}
 func (f *flags) Annotate() *string {
 	return f.set.String("annotate", "calls", "structured disassembly annotations: calls,imports,strings")
 }
@@ -534,9 +557,18 @@ func (f *flags) MaxPreview() *uint64 {
 }
 
 func (f *flags) Progress() *bool {
-	return f.set.Bool("progress", true, "print scan progress to stderr")
+	return f.set.Bool("progress", false, "print scan progress to stderr; off by default")
 }
 
+func (f *flags) XrefWithValues() *bool {
+	return f.set.Bool("with-values", false, "decode the target string or constant for every xref hit")
+}
+func (f *flags) WithPLT() *bool {
+	return f.set.Bool("with-plt", false, "join imports to recovered PLT stubs")
+}
+func (f *flags) FromStrings() *string {
+	return f.set.String("from-strings", "", "find strings matching this regex, then xref their addresses")
+}
 func (f *flags) Sources() *string {
 	return f.set.String("sources", "", "xref sources: insn,reloc,got,data; default all")
 }
@@ -569,6 +601,12 @@ func (f *flags) View() *string {
 func (f *flags) Count() *bool {
 	return f.set.Bool("count", false, "print only the match count")
 }
+func (f *flags) AddrAlias() *string {
+	return f.set.String("at", "", "alias for --addr: start address of the table")
+}
+func (f *flags) DerefString() *bool {
+	return f.set.Bool("deref-string", false, "decode every ptr field as a NUL-terminated string")
+}
 func (f *flags) TableCount() *int {
 	return f.set.Int("count", 0, "number of table rows")
 }
@@ -585,6 +623,12 @@ func (f *flags) ResolveRelocations() *bool {
 }
 func (f *flags) StringsMatch() *string {
 	return f.set.String("match-regex", "", "keep strings matching this regular expression")
+}
+func (f *flags) StringsMatchAlias() *string {
+	return f.set.String("match", "", "alias for --match-regex: keep strings matching this regular expression")
+}
+func (f *flags) AddressRange() *string {
+	return f.set.String("address-range", "", "keep records in START-END or START:END, end exclusive")
 }
 func (f *flags) StringsExact() *string {
 	return f.set.String("exact", "", "keep strings whose value is exactly this text")
@@ -609,6 +653,9 @@ func (f *flags) SymbolInclude() *string {
 }
 func (f *flags) Debuglink() *string {
 	return f.set.String("debuglink", "", "merge symbols from .gnu_debuglink: auto or none")
+}
+func (f *flags) VerifyDebuglink() *bool {
+	return f.set.Bool("verify-debuglink", false, "check the .gnu_debuglink target and CRC from detect")
 }
 func (f *flags) DebugFile() *string {
 	return f.set.String("debug-file", "", "external debuginfo file, or auto to discover it by Build ID or .gnu_debuglink")
@@ -635,6 +682,9 @@ func (f *flags) ResolveTargets() *bool {
 	return f.set.Bool("resolve-targets", false, "append target=0x... to each text instruction with a resolved target")
 }
 func (f *flags) All() *bool { return f.set.Bool("all", false, "disassemble every executable section") }
+func (f *flags) FuncFile() *string {
+	return f.set.String("func-file", "", "read one function name per line and disassemble each")
+}
 func (f *flags) Address() *string {
 	return f.set.String("address", "", "start virtual address or symbol name")
 }
@@ -667,6 +717,9 @@ func (f *flags) Save() *string {
 }
 func (f *flags) Struct() *string {
 	return f.set.String("struct", "", "select one recovered structure by id or name")
+}
+func (f *flags) Clamp() *bool {
+	return f.set.Bool("clamp", false, "stop at the section end instead of failing when a range crosses it")
 }
 func (f *flags) Offset() *int { return f.offset }
 func (f *flags) Deterministic() *bool {

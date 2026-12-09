@@ -408,6 +408,52 @@ reify verify "$FILE" --addr 0x5a2ef --debug-file auto --json
 `reify sections "$FILE" --format table` and confirm the address maps to the
 expected section. When `line_table` is false, pass an explicit `--debug-file`.
 
+### 18. Post-process without jq, awk or a temp file
+
+**Problem:** "The JSON is larger than the answer. I need columns, one value per
+line, a count, or only the first and last samples."
+
+**Commands:**
+
+```bash
+FILE=/usr/bin/sunshine
+# Column projection and TSV for disassembly annotations.
+reify disasm "$FILE" --func main --range 0xSTART-0xEND   --annotate calls,strings --format tsv --fields address,text,string,call
+
+# Raw jq results, one per line. strings sees the array directly.
+reify strings "$FILE" --match 'credential' --jq '.[] | .value' --jq-lines
+
+# Counts plus first/last samples instead of a multi-MB envelope.
+reify detect "$FILE" --summary --json
+
+# Whole-envelope jq, including object-default shorthand {label:field=0}.
+reify constants "$FILE" --value KEY --json   --jq '.constants[] | {address,s:_section=0,preview}'
+```
+
+**Read:** `stats.output_bytes`, `stats.clipped`, `truncated`, and the projected
+rows. `--summary` leaves `stats` intact and adds field names to `truncated`.
+
+### 19. Decode pointer tables and verify debuglink files
+
+**Problem:** "The table holds `char *` values, not integers. The debug file name
+and CRC must be checked."
+
+**Commands:**
+
+```bash
+reify table "$FILE" --at 0xADDR --stride 8 --count 8 --field 's:ptr:cstr@0'
+reify table "$FILE" --at 0xADDR --stride 8 --count 8 --deref-string
+reify imports "$FILE" --with-plt --json
+reify debuglink "$FILE" --verify --json
+```
+
+**Read:** `table.rows[].s`, `table.truncated`, `table.requested_count`,
+`imports[].plt`, `debuglink.found`, `debuglink.crc32_match`.
+
+**Next:** For a table that overruns a section, `--count` stops at the usable
+rows and sets `truncated: ["table_rows"]`; do not retry with a smaller count
+before reading `table.available_bytes`.
+
 ## MCP
 
 The MCP server exposes the same data commands. Start it with:

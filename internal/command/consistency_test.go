@@ -59,6 +59,12 @@ func callMCP(t *testing.T, name string, args map[string]any) map[string]any {
 
 func normalized(t *testing.T, value map[string]any) string {
 	t.Helper()
+	// output_bytes and clipped are CLI output-layer measurements. MCP returns
+	// the service report before projection and pretty encoding.
+	if stats, ok := value["stats"].(map[string]any); ok {
+		delete(stats, "output_bytes")
+		delete(stats, "clipped")
+	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)

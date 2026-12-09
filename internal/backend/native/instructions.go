@@ -18,7 +18,7 @@ var branchOperand = regexp.MustCompile(`(?i)^(call|jmp|j[a-z]{1,3})\s+([^,\s;]+)
 // fillInstructions turns the rendered assembly text into the structured
 // instructions[] array. The text renderer stays the source of truth for
 // formatting; this parser only splits its fixed address/bytes/text columns.
-func fillInstructions(report *schema.Report, artifact *core.Artifact, text, annotate string) {
+func fillInstructions(report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool) {
 	if report == nil || text == "" {
 		return
 	}
@@ -74,6 +74,7 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 			}
 			if selected["strings"] && artifact != nil {
 				if value, ok := artifact.StringAt(target, 80); ok && value != "" {
+					instruction.String = value
 					instruction.Annotations = append(instruction.Annotations, "string:"+strconv.Quote(value))
 				}
 			}
@@ -89,8 +90,15 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 					if name := names[target]; name != "" {
 						instruction.Target = name
 					}
+					if instruction.Target != "" && strings.HasPrefix(strings.ToLower(match[1]), "call") {
+						instruction.Call = instruction.Target
+						if selected["calls"] {
+							instruction.Annotations = append(instruction.Annotations, "call:"+instruction.Target)
+						}
+					}
 					if selected["strings"] && artifact != nil {
 						if value, ok := artifact.StringAt(target, 80); ok && value != "" {
+							instruction.String = value
 							instruction.Annotations = append(instruction.Annotations, "string:"+strconv.Quote(value))
 						}
 					}
@@ -108,9 +116,35 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 				instruction.Target = operand
 			}
 		}
+		if annotateOnly && len(instruction.Annotations) == 0 && instruction.Call == "" {
+			continue
+		}
 		report.Instructions = append(report.Instructions, instruction)
 	}
 	fillInstructionFunctions(report, artifact)
+}
+
+// fillAnnotationOnly replaces assembly text with one annotation row per hit.
+// The instructions still carry address and function so a caller can join them
+// back to disassembly, but no unannotated instruction is emitted.
+func fillAnnotationOnly(report *schema.Report) {
+	if report == nil {
+		return
+	}
+	lines := make([]string, 0, len(report.Instructions))
+	for index := range report.Instructions {
+		instruction := &report.Instructions[index]
+		parts := make([]string, 0, len(instruction.Annotations)+2)
+		parts = append(parts, fmt.Sprintf("0x%x", instruction.Address))
+		if instruction.FunctionName != "" {
+			parts = append(parts, instruction.FunctionName)
+		}
+		parts = append(parts, instruction.Annotations...)
+		lines = append(lines, strings.Join(parts, "\t"))
+		instruction.Text = ""
+		instruction.Bytes = ""
+	}
+	report.Disassembly = strings.Join(lines, "\n")
 }
 
 func fillInstructionFunctions(report *schema.Report, artifact *core.Artifact) {

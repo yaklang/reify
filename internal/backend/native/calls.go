@@ -83,7 +83,7 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 					for _, item := range boundaries {
 						tmp.CallTargets[fmt.Sprintf("0x%x", item.Address)] = item.Name
 					}
-					fillInstructions(tmp, artifact, dis.Text, "calls,imports")
+					fillInstructions(tmp, artifact, dis.Text, "calls,imports", false)
 					for _, instruction := range tmp.Instructions {
 						kind := instruction.TargetKind
 						if kind != "call" && kind != "import" {

@@ -22,8 +22,8 @@ reify 只负责选择后端、限制请求范围、保证结果可复现。
 
 > **状态：v0.2 入口准备。** 当前可运行 `detect`、`structs`、`lift`、`source`、
 > `java`、`disasm`、`functions`、`symbols`、`sections`、`xref`、`extract`、
-> `constants`、`explain`、`relocs`、`dynamic`、`strings`、`dump`、
-> `addr2line`、`mcp`、`version`。`capabilities`、`index`、`show`、`search`、
+> `constants`、`explain`、`relocs`、`dynamic`、`strings`、`imports`、
+> `debuglink`、`dump`、`addr2line`、`mcp`、`version`。`capabilities`、`index`、`show`、`search`、
 > `evidence`、`program`、`job` 仍是冻结的 v0.2 契约。
 
 > **CI 说明：** 仓库检查与 Go 测试都会运行。`go.mod` 固定公开的
@@ -126,6 +126,8 @@ reify table "$FILE" --addr 0x4ad0a0 --stride 32 --count 2 --field name:ptr@0 --f
 # 代码与布局
 reify disasm "$FILE" --func main --format text
 reify disasm "$FILE" --func main --json --annotate calls,imports,strings
+reify imports "$FILE" --with-plt --json
+reify debuglink "$FILE" --verify --json
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
 reify disasm "$FILE" --range 0x3040:0x30c0 --resolve-targets --format text
 reify disasm "$FILE" --all --out /tmp/all.dis
@@ -232,6 +234,8 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 --sort name[:asc|desc]
 --limit N --offset N            # 对主列表分页；支持时 -1 表示全部
 --jq '.sections[] | .name'
+--jq-lines
+--summary
 --detail summary|body|full
 --save PATH                     # 先写完整报告，再应用 --detail
 --deterministic                 # 清除耗时字段，便于逐字节比较

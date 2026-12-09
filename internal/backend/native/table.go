@@ -25,16 +25,40 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	defer artifact.Close()
 	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
-	if o.TableStride == 0 || o.TableCount <= 0 || len(o.TableFields) == 0 {
-		report.Fail(schema.CodeUsage, "table requires --stride, --count and at least one --field")
+	fieldSpecs := o.TableFields
+	if len(fieldSpecs) == 0 && o.TableDerefString {
+		fieldSpecs = []string{"value:ptr:cstr@0"}
+	}
+	if o.TableStride == 0 || o.TableCount <= 0 || len(fieldSpecs) == 0 {
+		report.Fail(schema.CodeUsage, "table requires --stride, --count and at least one --field (or --deref-string)")
 		return report, nil
 	}
-	region, err := artifact.RegionAt(o.TableAddress, o.TableStride*uint64(o.TableCount))
-	if err != nil {
-		report.Fail(schema.CodeAddrUnmapped, err.Error())
+	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
+		report.Fail(schema.CodeAddrUnmapped, "table needs a section-backed image")
 		return report, nil
 	}
-	data, err := artifact.Reader.Bytes(region.Offset, o.TableStride*uint64(o.TableCount))
+	section, ok := artifact.Image.SectionAt(o.TableAddress)
+	if !ok {
+		report.Fail(schema.CodeAddrUnmapped, fmt.Sprintf("address 0x%x is not in any section", o.TableAddress))
+		return report, nil
+	}
+	startOffset := section.FileOffset + (o.TableAddress - section.VirtualAddress)
+	available := uint64(0)
+	if section.FileSize > o.TableAddress-section.VirtualAddress {
+		available = section.FileSize - (o.TableAddress - section.VirtualAddress)
+	}
+	requestedCount := o.TableCount
+	requestedBytes := o.TableStride * uint64(requestedCount)
+	effectiveBytes := requestedBytes
+	if effectiveBytes > available {
+		effectiveBytes = available
+	}
+	effectiveCount := int(effectiveBytes / o.TableStride)
+	if effectiveCount < 1 {
+		report.Fail(schema.CodeAddrUnmapped, fmt.Sprintf("address 0x%x has %d usable bytes, fewer than one %d-byte row", o.TableAddress, available, o.TableStride))
+		return report, nil
+	}
+	data, err := artifact.Reader.Bytes(startOffset, uint64(effectiveCount)*o.TableStride)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
@@ -43,7 +67,7 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		relocs[relocation.Address] = relocation.Value
 	}
 	fields := make([]schema.TableField, 0, len(o.TableFields))
-	for _, spec := range o.TableFields {
+	for _, spec := range fieldSpecs {
 		field, parseErr := parseTableField(spec)
 		if parseErr != nil {
 			report.Fail(schema.CodeUsage, parseErr.Error())
@@ -51,8 +75,15 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		}
 		fields = append(fields, field)
 	}
-	result := &schema.TableResult{Address: o.TableAddress, Stride: o.TableStride, Count: o.TableCount, Fields: fields}
-	for row := 0; row < o.TableCount; row++ {
+	result := &schema.TableResult{
+		Address: o.TableAddress, Stride: o.TableStride, Count: effectiveCount,
+		RequestedCount: requestedCount, AvailableBytes: available, Fields: fields,
+		Truncated: effectiveCount < requestedCount,
+	}
+	if result.Truncated {
+		report.MarkTruncated("table_rows")
+	}
+	for row := 0; row < effectiveCount; row++ {
 		base := row * int(o.TableStride)
 		values := map[string]any{}
 		for _, field := range fields {
@@ -64,8 +95,12 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 			raw := data[offset : offset+int(field.Size)]
 			address := o.TableAddress + uint64(offset)
 			switch field.Type {
-			case "string":
-				pointer := binary.LittleEndian.Uint64(raw)
+			case "string", "cstr", "ptr:cstr":
+				pointer := readTableUint(raw, artifact.Target.ByteOrder)
+				if resolved, ok := relocs[address]; ok {
+					pointer = resolved
+					result.Resolved++
+				}
 				if value, ok := artifact.StringAt(pointer, 512); ok {
 					values[field.Name] = value
 				} else {
@@ -73,9 +108,17 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 				}
 			case "ptr":
 				value := readTableUint(raw, artifact.Target.ByteOrder)
+				relocated := false
 				if resolved, ok := relocs[address]; ok && o.TableResolveRelocations {
 					value = resolved
+					relocated = true
 					result.Resolved++
+				}
+				if o.TableDerefString || relocated {
+					if text, ok := artifact.StringAt(value, 512); ok {
+						values[field.Name] = text
+						continue
+					}
 				}
 				values[field.Name] = value
 			default:
@@ -102,7 +145,7 @@ func parseTableField(spec string) (schema.TableField, error) {
 		return schema.TableField{}, fmt.Errorf("field %q offset: %w", spec, err)
 	}
 	kind := strings.ToLower(strings.TrimSpace(left[1]))
-	size := map[string]uint64{"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "ptr": 8, "string": 8}[kind]
+	size := map[string]uint64{"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "ptr": 8, "ptr:cstr": 8, "cstr": 8, "string": 8}[kind]
 	if size == 0 {
 		return schema.TableField{}, fmt.Errorf("field %q has unknown type %q", spec, kind)
 	}

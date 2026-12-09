@@ -47,6 +47,12 @@ type Options struct {
 	Targets []uint64
 	// MaxRefs caps an xref scan.
 	MaxRefs int
+	// XrefWithValues decodes the target of each hit.
+	XrefWithValues bool
+	// XrefFromStrings turns matching string addresses into xref targets.
+	XrefFromStrings string
+	DebuglinkVerify bool
+	ImportsWithPLT  bool
 	// StrictBoundary disables extension of heuristic function boundaries.
 	StrictBoundary bool
 	// ExternalData moves source data blobs out of the JSON answer.
@@ -84,9 +90,11 @@ type Options struct {
 	TableCount              int
 	TableFields             []string
 	TableResolveRelocations bool
+	TableDerefString        bool
 	Mode                    string
 	AsmSyntax               string
 	Annotate                string
+	AnnotateOnly            bool
 	// Section and the call-graph switches select a larger lift scope.
 	Section         string
 	Callers         bool
@@ -127,6 +135,9 @@ type Options struct {
 	StringsEncoding string
 	StringsSections []string
 	StringsMatch    string
+	StringsExpr     string
+	StringsStart    uint64
+	StringsEnd      uint64
 	StringsExact    string
 	StringsCount    bool
 	StringsUsedBy   string
@@ -136,6 +147,7 @@ type Options struct {
 	DumpAddress  uint64
 	DumpSize     uint64
 	DumpMaxBytes uint64
+	DumpClamp    bool
 	// LineAddress selects addr2line.
 	LineAddress uint64
 	// ListLimit and ListOffset page the strings pool.
@@ -196,7 +208,8 @@ func Detect(ctx context.Context, path string, o Options) *schema.Report {
 			Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 			SymbolInclude: o.SymbolInclude, SymbolKind: o.SymbolKind,
 			Debuglink: o.Debuglink, DebugFile: o.DebugFile,
-			FunctionLimit: o.FunctionLimit, FunctionOffset: o.FunctionOffset,
+			DebuglinkVerify: o.DebuglinkVerify,
+			FunctionLimit:   o.FunctionLimit, FunctionOffset: o.FunctionOffset,
 			SkipFunctions: o.SkipFunctions,
 		})
 		if output != nil {
@@ -343,6 +356,7 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 		JumpTables:         o.JumpTables,
 		AsmSyntax:          o.AsmSyntax,
 		Annotate:           o.Annotate,
+		AnnotateOnly:       o.AnnotateOnly,
 		Section:            o.Section,
 		Callers:            o.Callers,
 		Callees:            o.Callees,
@@ -412,6 +426,7 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 		JumpTables:         o.JumpTables,
 		AsmSyntax:          o.AsmSyntax,
 		Annotate:           o.Annotate,
+		AnnotateOnly:       o.AnnotateOnly,
 		Section:            o.Section,
 		Callers:            o.Callers,
 		Callees:            o.Callees,
@@ -627,6 +642,75 @@ func Sections(ctx context.Context, path string, o Options) *schema.Report {
 	return deterministic(report, o)
 }
 
+// Imports lists dynamic imports with an optional PLT join. Default timeout: 60s.
+func Imports(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("imports")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("imports needs a native image"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Imports(runCtx, path, native.Options{
+		Format: o.Format, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
+		ImportsWithPLT: o.ImportsWithPLT, DebugFile: o.DebugFile,
+	})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Debuglink reports and optionally verifies .gnu_debuglink.
+func Debuglink(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("debuglink")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("debuglink needs a native image"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Debuglink(runCtx, path, native.Options{
+		Format: o.Format, DebugFile: o.DebugFile, DebuglinkVerify: o.DebuglinkVerify,
+	})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
 // Xref finds direct references to one or more addresses. Default timeout: 5m.
 func Xref(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("xref")
@@ -646,8 +730,8 @@ func Xref(ctx context.Context, path string, o Options) *schema.Report {
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("xref needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
 	}
-	if len(o.Targets) == 0 {
-		return fail(report, schema.CodeUsage, fmt.Errorf("xref requires --address"))
+	if len(o.Targets) == 0 && strings.TrimSpace(o.XrefFromStrings) == "" {
+		return fail(report, schema.CodeUsage, fmt.Errorf("xref requires --address or --from-strings"))
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 5*time.Minute)
 	defer cancel()
@@ -662,6 +746,8 @@ func Xref(ctx context.Context, path string, o Options) *schema.Report {
 		Format:              o.Format,
 		Targets:             o.Targets,
 		MaxRefs:             o.MaxRefs,
+		XrefWithValues:      o.XrefWithValues,
+		XrefFromStrings:     o.XrefFromStrings,
 		SkipInstructions:    o.SkipInstructions,
 		IncludeRelocations:  o.IncludeRelocations,
 		IncludeDataPointers: o.IncludeDataPointers,
@@ -810,7 +896,9 @@ func Strings(ctx context.Context, path string, o Options) *schema.Report {
 	output, backendErr := native.Strings(runCtx, path, native.Options{
 		Format: o.Format, StringsMinLen: o.StringsMinLen, StringsEncoding: o.StringsEncoding,
 		StringsSections: o.StringsSections, StringsLimit: o.ListLimit, StringsOffset: o.ListOffset,
-		StringsMatch: o.StringsMatch, StringsExact: o.StringsExact, StringsCount: o.StringsCount,
+		StringsMatch: o.StringsMatch, StringsExpr: o.StringsExpr,
+		StringsStart: o.StringsStart, StringsEnd: o.StringsEnd,
+		StringsExact: o.StringsExact, StringsCount: o.StringsCount,
 		StringsUsedBy: o.StringsUsedBy, DebugFile: o.DebugFile,
 		StringsWithRefs: o.StringsWithRefs,
 	})
@@ -845,7 +933,7 @@ func Dump(ctx context.Context, path string, o Options) *schema.Report {
 	defer cancel()
 	output, backendErr := native.Dump(runCtx, path, native.Options{
 		Format: o.Format, DumpSection: o.DumpSection, DumpAddress: o.DumpAddress,
-		DumpSize: o.DumpSize, DumpMaxBytes: o.DumpMaxBytes,
+		DumpSize: o.DumpSize, DumpMaxBytes: o.DumpMaxBytes, DumpClamp: o.DumpClamp,
 	})
 	if output != nil {
 		output.Input = input
@@ -1182,7 +1270,8 @@ func Table(ctx context.Context, path string, o Options) *schema.Report {
 	output, backendErr := native.Table(ctx, path, native.Options{
 		Format: o.Format, TableAddress: o.TableAddress, TableStride: o.TableStride,
 		TableCount: o.TableCount, TableFields: o.TableFields,
-		TableResolveRelocations: o.TableResolveRelocations, DebugFile: o.DebugFile,
+		TableResolveRelocations: o.TableResolveRelocations, TableDerefString: o.TableDerefString,
+		DebugFile: o.DebugFile,
 	})
 	if output != nil {
 		output.Input = input

@@ -498,10 +498,41 @@ func renderStrings(report *schema.Report, w io.Writer) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ADDRESS\tSECTION\tLENGTH\tENCODING\tVALUE")
 	for _, item := range report.Strings {
-		fmt.Fprintf(tw, "0x%x\t%s\t%d\t%s\t%s\n", item.Address, item.Section, item.Length, item.Encoding, item.Value)
+		address := "-"
+		if item.Address != nil {
+			address = fmt.Sprintf("0x%x", *item.Address)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", address, item.Section, item.Length, item.Encoding, item.Value)
 	}
 	_ = tw.Flush()
 	fmt.Fprintf(w, "Strings: %d\n", len(report.Strings))
+}
+
+func renderImports(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tLIBRARY\tADDRESS\tPLT")
+	for _, item := range report.Imports {
+		fmt.Fprintf(tw, "%s\t%s\t0x%x\t0x%x\n", item.Name, item.Library, item.Address, item.PLT)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Imports: %d\n", len(report.Imports))
+}
+
+func renderDebuglink(report *schema.Report, w io.Writer) {
+	if report == nil || report.Debuglink == nil {
+		return
+	}
+	info := report.Debuglink
+	fmt.Fprintf(w, "Name: %s\nCRC32: 0x%08x\nFound: %v\n", info.Name, info.CRC32, info.Found)
+	if info.Path != "" {
+		fmt.Fprintf(w, "Path: %s\n", info.Path)
+	}
+	if info.Verified {
+		fmt.Fprintf(w, "CRC32 match: %v (actual 0x%08x)\n", info.CRC32Match, info.ActualCRC32)
+	}
 }
 
 func renderDump(report *schema.Report, w io.Writer) {
