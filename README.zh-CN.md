@@ -4,6 +4,12 @@
 
 <h1 align="center">reify</h1>
 
+<p align="center">
+  <a href="https://github.com/yaklang/reify/actions/workflows/ci.yml"><img
+    src="https://github.com/yaklang/reify/actions/workflows/ci.yml/badge.svg"
+    alt="CI status"></a>
+</p>
+
 <p align="center"><strong>后端驱动、面向 AI 的二进制逆向入口。</strong></p>
 
 `reify` 是代理与工具使用的入口层。原生镜像调用

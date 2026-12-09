@@ -4,6 +4,12 @@
 
 <h1 align="center">reify</h1>
 
+<p align="center">
+  <a href="https://github.com/yaklang/reify/actions/workflows/ci.yml"><img
+    src="https://github.com/yaklang/reify/actions/workflows/ci.yml/badge.svg"
+    alt="CI status"></a>
+</p>
+
 <p align="center"><strong>Backend-backed, AI-native reverse-engineering entry point.</strong></p>
 
 `reify` is the entry layer for agents and tools that inspect binaries. It calls
