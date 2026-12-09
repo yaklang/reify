@@ -7,6 +7,7 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -205,8 +206,8 @@ func (s *Server) writeResponse(response rpcResponse) {
 }
 
 type toolCallParams struct {
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
+	Name      string                     `json:"name"`
+	Arguments map[string]json.RawMessage `json:"arguments"`
 }
 
 func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
@@ -216,6 +217,33 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 	}
 	if params.Name == "" {
 		return nil, &rpcError{Code: -32602, Message: "invalid params: name is required"}
+	}
+	value, rpcErr := queryValue(ctx, params)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	text, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
+	}
+	result := map[string]any{
+		"content":           []map[string]any{{"type": "text", "text": string(text)}},
+		"structuredContent": value,
+	}
+	if value["ok"] == false {
+		result["isError"] = true
+	}
+	return result, nil
+}
+
+// queryValue executes a typed query without sending JSON-RPC or starting a CLI.
+func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rpcError) {
+	hex := false
+	if raw, ok := params.Arguments["hex"]; ok {
+		if err := json.Unmarshal(raw, &hex); err != nil || string(raw) == "null" {
+			return nil, &rpcError{Code: -32602, Message: "hex must be a boolean"}
+		}
+		delete(params.Arguments, "hex")
 	}
 	var report *schema.Report
 	var instructionLimit, instructionOffset int
@@ -691,30 +719,20 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 	if report.Command == "disasm" {
 		schema.PageInstructions(value.(map[string]any), instructionLimit, instructionOffset)
 	}
-	schema.MeasureOutput(value, report, false)
-	text, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
+	object := value.(map[string]any)
+	if hex {
+		schema.HexAddresses(object)
 	}
-	content := []map[string]any{{
-		"type": "text",
-		"text": string(text),
-	}}
-	result := map[string]any{
-		"content":           content,
-		"structuredContent": value,
-	}
-	if !report.OK {
-		result["isError"] = true
-	}
-	return result, nil
+	schema.MeasureOutput(object, report, false)
+	return object, nil
 }
 
-func decodeArgs(raw json.RawMessage, target any) error {
-	if len(raw) == 0 || string(raw) == "null" {
-		raw = json.RawMessage("{}")
+func decodeArgs(args map[string]json.RawMessage, target any) error {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return err
 	}
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return fmt.Errorf("invalid arguments: %w", err)
@@ -1543,6 +1561,7 @@ func tools() []map[string]any {
 }
 
 func objectSchema(properties map[string]any, required []string) map[string]any {
+	properties["hex"] = map[string]any{"type": "boolean", "description": "write addresses and offsets as 0x strings; sizes and counts stay numeric"}
 	return map[string]any{
 		"type":                 "object",
 		"properties":           properties,

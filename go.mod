@@ -9,6 +9,7 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 // yaklang's latest release tag does not include core/structrecover yet.
 // Pin the latest feature/reify/struct-recover commit until it does.
 require (
+	github.com/itchyny/gojq v0.12.8
 	github.com/yaklang/javajive v1.3.1
 	github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6
 )
@@ -33,7 +34,6 @@ require (
 	github.com/gorilla/websocket v1.4.2 // indirect
 	github.com/h2non/filetype v1.1.3 // indirect
 	github.com/hpcloud/tail v1.0.0 // indirect
-	github.com/itchyny/gojq v0.12.8 // indirect
 	github.com/itchyny/timefmt-go v0.1.3 // indirect
 	github.com/jellydator/ttlcache/v3 v3.3.0 // indirect
 	github.com/jinzhu/inflection v1.0.0 // indirect

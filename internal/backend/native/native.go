@@ -869,7 +869,7 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	for _, item := range page {
 		record := schema.StringRecord{
 			FileOffset: item.FileOffset, Section: item.Section, SectionOffset: item.SectionOffset,
-			Length: item.Length, Encoding: item.Encoding, Value: item.Value,
+			Length: item.Length, Size: item.Length, Encoding: item.Encoding, Value: item.Value,
 			Source: "byte_scan", Confidence: "exact",
 		}
 		if item.Mapped {
@@ -952,6 +952,11 @@ func Dump(ctx context.Context, path string, o Options) (*schema.Report, error) {
 		return report, mapBackendError(err)
 	}
 	report.Dump = &schema.DumpResult{Address: result.Address, FileOffset: result.FileOffset, Section: result.Section, Size: result.Size}
+	if report.Dump.Section == "" && artifact.Image != nil {
+		if section, ok := artifact.Image.SectionAt(result.Address); ok {
+			report.Dump.Section = section.Name
+		}
+	}
 	for _, line := range result.Lines {
 		report.Dump.Lines = append(report.Dump.Lines, schema.DumpLine{Address: line.Address, Hex: line.Hex, ASCII: line.ASCII})
 	}
@@ -1726,6 +1731,7 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		item := schema.Constant{
 			Address: match.Address, FileOffset: match.FileOffset, Section: match.Section,
 			SectionOffset: sectionOffset(artifact, match.Address), Kind: match.Kind, Size: match.Size, Preview: match.Preview,
+			Value:  match.Preview,
 			RawHex: match.RawHex, RawBytes: match.RawBytes, RawTruncated: match.RawTruncated,
 			SameValueGroup: match.SameValueGroup, SameValueCount: match.SameValueCount,
 			Source: "section_scan", Confidence: constantConfidence(o.ConstantSubstring),
@@ -2071,6 +2077,8 @@ func fillSections(report *schema.Report, artifact *core.Artifact) {
 			Name:           section.Name,
 			VirtualAddress: section.VirtualAddress,
 			FileOffset:     section.FileOffset,
+			Address:        section.VirtualAddress,
+			OffsetAlias:    section.FileOffset,
 			FileSize:       section.FileSize,
 			Size:           section.MemorySize,
 			MemorySize:     section.MemorySize,
@@ -2567,6 +2575,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		if target >= section.VirtualAddress && target < section.VirtualAddress+section.MemorySize {
 			report.Sections = append(report.Sections, schema.Section{
 				Name: section.Name, VirtualAddress: section.VirtualAddress, FileOffset: section.FileOffset,
+				Address: section.VirtualAddress, OffsetAlias: section.FileOffset,
 				FileSize: section.FileSize, Size: section.MemorySize, MemorySize: section.MemorySize,
 				Flags: sectionFlagNames(section.Flags), FlagsRaw: section.Flags,
 				Executable: section.Executable, Writable: section.Writable, FileBacked: section.FileBacked,

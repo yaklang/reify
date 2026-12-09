@@ -56,7 +56,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 	common := make([]string, 0, 2)
 	for len(args) > 0 {
 		switch {
-		case args[0] == "--json":
+		case args[0] == "--json" || args[0] == "--hex" || strings.HasPrefix(args[0], "--hex="):
 			common = append(common, args[0])
 			args = args[1:]
 		case strings.HasPrefix(args[0], "--timeout="):
@@ -127,6 +127,8 @@ commandReady:
 		return runConstants(ctx, rest, env)
 	case "java":
 		return runJava(ctx, rest, env)
+	case "batch":
+		return runBatch(ctx, rest, env)
 	case "relocs":
 		return runRelocs(ctx, rest, env)
 	case "dynamic":
@@ -354,6 +356,15 @@ replaces every inline data initializer with a one-line note.
 `,
 	"java": `usage: reify java <file.class|file.jar|dir> [--class NAME] [--source] [--max-classes N] [--offset N] [--verbose] [--json]
 `,
+	"batch": `usage: reify batch [--file PATH] [--fail-fast] [--max-requests N] [--hex] [--jq EXPR] [--json]
+
+Run several reify commands in one process. Requests come from --file or stdin.
+Accepted forms: a JSON array, one request per line (JSONL), or {"requests": [...]}.
+Each request is {"id": "...", "args": ["sections", "/bin/ls", "--hex"]} or a bare
+args array. results[i].report is the exact envelope the single command produces.
+Exit code is 0 when every request succeeds, 2 for malformed input, and 5 when
+any request fails; --fail-fast marks later requests skipped.
+`,
 	"mcp": `usage: reify mcp
 
 Run the MCP stdio server.
@@ -388,7 +399,8 @@ Common flags:
   --fields A,B        keep these fields in list records and the envelope
   --filter K=V        keep matching list records; repeatable
   --sort FIELD[:asc|desc]
-  --jq EXPR           run jq after filter/fields/sort/limit
+  --hex               show addresses and offsets as 0x strings in structured output
+  --jq EXPR           query the report; use hex(.address) or .address | hex
   --jq-lines [EXPR]   print one raw jq result per line (EXPR defaults to --jq)
   --summary           keep counts and first/last samples of large lists
   --detail LEVEL      summary, body or full
@@ -417,6 +429,7 @@ type flags struct {
 	jq           *string
 	jqLines      *bool
 	summary      *bool
+	hex          *bool
 	limit        *int
 	offset       *int
 	provided     map[string]bool
@@ -440,6 +453,7 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 	f.sortField = set.String("sort", "", "sort the primary list by field[:asc|desc]")
 	f.jq = set.String("jq", "", "apply a jq expression after filter and fields, for example '.sections[] | .name'")
 	f.jqLines = set.Bool("jq-lines", false, "print each jq result as one compact JSON line; --jq-lines EXPR is shorthand for --jq EXPR")
+	f.hex = set.Bool("hex", false, "write addresses and offsets as hexadecimal strings")
 	f.summary = set.Bool("summary", false, "keep only counts and first/last samples of large lists")
 	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
 	if name == "detect" || name == "symbols" {

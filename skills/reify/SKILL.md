@@ -25,6 +25,11 @@ flag.
 - `--addr` and `--address` are synonyms wherever an address is accepted. The
   input may be the positional path or `--file PATH`. A misspelled flag is a
   usage error (rc=2), never a warning.
+- `--hex` prints `address`, `file_offset`, `section_offset`, `vaddr`, `offset`
+  and pointer fields as `0x…` strings. Sizes, lengths, counts and flags stay
+  numbers. The default is a JSON number.
+- `--jq 'hex(.address)'` and `--jq '.address | hex'` format one value; `hex`
+  accepts a negative integer and returns `-0x…`.
 - `--jq EXPR` runs jq inside reify after filter, fields, sort and limit.
 - `--jq-lines` prints each jq result on its own line.
 - `--lines A-B` prints disasm body lines A-B (1-based, inclusive); `A-` and
@@ -42,11 +47,18 @@ flag.
 `--jq` accepts numeric `0x` literals. `strings --jq` also accepts the direct
 array scope (`.[] | .value`); only `keys` reads the envelope instead.
 
+Location and value keys are stable across commands. `sections[]` carries both
+`vaddr` and `address`, and both `offset` and `file_offset`; `strings[].size`
+equals `strings[].length`; `constants[].value` equals `constants[].preview`;
+`extracts[].value` mirrors the typed value field. One jq expression therefore
+reads any report. The full table is `docs/ADDRESS-FIELDS.md`.
+
 | External jq pipeline | reify built-in |
 | --- | --- |
 | `reify sections "$FILE" --json \| jq -r '.sections[].name'` | `reify sections "$FILE" --jq '.sections[].name' --jq-lines` |
 | `reify sections "$FILE" --json \| jq 'keys'` | `reify sections "$FILE" --jq keys` |
 | `for f in a b; do reify disasm "$FILE" --func "$f" --json; done` | `reify disasm "$FILE" --funcs a,b --json` |
+| `for a in 1 2 3; do reify sections "$FILE" --addr "$a"; done` | `reify batch --file requests.json` (one process, one report per request) |
 | `reify functions "$FILE" --json \| jq -r '.functions[] \| select(.size > 64) \| [.address,.name] \| @tsv'` | `reify functions "$FILE" --filter 'size>64' --fields address,name --format tsv` |
 | `reify detect "$FILE" --json \| jq '{format,arch}'` | `reify detect "$FILE" --fields format,arch --json` |
 | `reify functions "$FILE" --json \| jq '.functions \| sort_by(.size) \| reverse \| .[0:5]'` | `reify functions "$FILE" --sort size:desc --limit 5 --fields address,name,size --format table` |
@@ -575,6 +587,30 @@ becomes a one-line `data omitted` note, so function bodies stay visible.
 **Next:** When the data bytes are still needed, rerun without `--code-only`, or
 use `--data external --save PATH` to keep them out of the C file.
 
+### 21. Run several queries without a shell loop
+
+**Problem:** "I need ten addresses, three sections and two string searches. A
+shell loop starts ten processes and glues JSON by hand."
+
+**Commands:**
+
+```bash
+cat > /tmp/requests.json <<'JSON'
+[
+  {"id": "sec", "args": ["sections", "/bin/ls", "--name", ".text", "--hex"]},
+  ["strings", "/bin/ls", "--match", "GNU", "--hex"],
+  {"args": ["disasm", "/bin/ls", "--funcs", "main,_start"]}
+]
+JSON
+reify batch --file /tmp/requests.json --jq '.results[] | {id, ok, exit_code}'
+```
+
+**Read:** `results[i].report` is the exact envelope the single command
+produces. `stats.batch_ok`, `stats.batch_failed` and `stats.batch_skipped`
+count the run. Exit code is 0 when every request succeeds, 2 for malformed
+input and 5 when any request fails; `--fail-fast` marks later requests
+skipped. `--hex` at the batch level is added to every request.
+
 ## MCP
 
 The MCP server exposes the same data commands. Start it with:
@@ -611,6 +647,12 @@ Example:
 - `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`; the expression may
   sit before or after the input path, and `--jq-lines=EXPR` is always safe.
 - `truncated` lists the arrays that were capped.
+- Address fields keep one spelling per concept; commands with a legacy spelling
+  also emit the canonical alias. See `docs/ADDRESS-FIELDS.md`.
+- `--hex` changes representation only; it never rounds a uint64 through a
+  float.
+- `batch` items embed the single-command envelope, so one jq path works for a
+  batch and for a single call.
 
 ## Build note
 

@@ -163,6 +163,9 @@ type Report struct {
 	Verification *Verification `json:"verification,omitempty"`
 	// Table is a structured array decode.
 	Table *TableResult `json:"table,omitempty"`
+	// Results holds one item per batch request. Each item embeds the report
+	// the single command would have produced.
+	Results []BatchItem `json:"results,omitempty"`
 	// JumpTables are recovered switch dispatch tables.
 	JumpTables []JumpTable `json:"jump_tables"`
 
@@ -225,7 +228,12 @@ type Section struct {
 	Name           string `json:"name"`
 	VirtualAddress uint64 `json:"vaddr"`
 	FileOffset     uint64 `json:"offset"`
-	FileSize       uint64 `json:"file_size"`
+	// Address and OffsetAlias repeat vaddr and offset under the names every
+	// other command uses, so one jq expression reads any report. The original
+	// keys stay for callers that already depend on them.
+	Address     uint64 `json:"address"`
+	OffsetAlias uint64 `json:"file_offset"`
+	FileSize    uint64 `json:"file_size"`
 	// Size is the section's declared size (ELF sh_size), the number readelf
 	// prints. It equals MemorySize and stays nonzero for .bss, where FileSize
 	// is 0 because the section has no file-backed bytes.
@@ -340,16 +348,18 @@ type DynamicInfo struct {
 type StringRecord struct {
 	// Address is absent for a run in a non-allocated section. Such a run has a
 	// file offset, not a virtual address.
-	Address       *uint64     `json:"address,omitempty"`
-	SectionOffset uint64      `json:"section_offset"`
-	Source        string      `json:"source,omitempty"`
-	Confidence    string      `json:"confidence,omitempty"`
-	FileOffset    uint64      `json:"file_offset"`
-	Section       string      `json:"section"`
-	Length        uint64      `json:"length"`
-	Encoding      string      `json:"encoding"`
-	Value         string      `json:"value"`
-	UsedBy        []StringRef `json:"used_by,omitempty"`
+	Address       *uint64 `json:"address,omitempty"`
+	SectionOffset uint64  `json:"section_offset"`
+	Source        string  `json:"source,omitempty"`
+	Confidence    string  `json:"confidence,omitempty"`
+	FileOffset    uint64  `json:"file_offset"`
+	Section       string  `json:"section"`
+	Length        uint64  `json:"length"`
+	// Size repeats Length under the name every other command uses.
+	Size     uint64      `json:"size"`
+	Encoding string      `json:"encoding"`
+	Value    string      `json:"value"`
+	UsedBy   []StringRef `json:"used_by,omitempty"`
 }
 
 type StringRef struct {
@@ -374,6 +384,18 @@ type DumpResult struct {
 	Section    string     `json:"section,omitempty"`
 	Size       uint64     `json:"size"`
 	Lines      []DumpLine `json:"lines"`
+}
+
+// BatchItem is one request result. Report is the exact envelope the command
+// produces on its own, so a batch caller reads the same fields.
+type BatchItem struct {
+	ID       string         `json:"id"`
+	OK       bool           `json:"ok"`
+	ExitCode int            `json:"exit_code"`
+	Command  string         `json:"command,omitempty"`
+	Report   map[string]any `json:"report,omitempty"`
+	Error    string         `json:"error,omitempty"`
+	Skipped  bool           `json:"skipped,omitempty"`
 }
 
 // LineInfo is one addr2line answer.
@@ -462,15 +484,18 @@ type RelatedFunction struct {
 
 // Constant is one searched value and its provenance.
 type Constant struct {
-	Address        uint64 `json:"address"`
-	Source         string `json:"source,omitempty"`
-	Confidence     string `json:"confidence,omitempty"`
-	FileOffset     uint64 `json:"file_offset"`
-	Section        string `json:"section,omitempty"`
-	Kind           string `json:"kind"`
-	SectionOffset  uint64 `json:"section_offset"`
-	Size           uint64 `json:"size"`
-	Preview        string `json:"preview,omitempty"`
+	Address       uint64 `json:"address"`
+	Source        string `json:"source,omitempty"`
+	Confidence    string `json:"confidence,omitempty"`
+	FileOffset    uint64 `json:"file_offset"`
+	Section       string `json:"section,omitempty"`
+	Kind          string `json:"kind"`
+	SectionOffset uint64 `json:"section_offset"`
+	Size          uint64 `json:"size"`
+	Preview       string `json:"preview,omitempty"`
+	// Value repeats Preview as one field for jq reuse across strings, constants
+	// and extract. It is the formatted preview, not a decoded number.
+	Value          string `json:"value,omitempty"`
 	RawHex         string `json:"raw_hex,omitempty"`
 	RawBytes       uint64 `json:"raw_bytes,omitempty"`
 	RawTruncated   bool   `json:"raw_truncated,omitempty"`
@@ -672,9 +697,14 @@ type Stats struct {
 	// OutputBytes is the compact JSON payload size measured by the CLI before
 	// the final pretty encoding. Clipped is true when any list was reduced by
 	// a limit or by --summary.
-	OutputBytes int64          `json:"output_bytes"`
-	Clipped     bool           `json:"clipped"`
-	Boundaries  *BoundaryStats `json:"boundaries,omitempty"`
+	OutputBytes int64 `json:"output_bytes"`
+	Clipped     bool  `json:"clipped"`
+	// BatchOK, BatchFailed and BatchSkipped count batch items. Failed
+	// excludes skipped items.
+	BatchOK      int            `json:"batch_ok"`
+	BatchFailed  int            `json:"batch_failed"`
+	BatchSkipped int            `json:"batch_skipped"`
+	Boundaries   *BoundaryStats `json:"boundaries,omitempty"`
 }
 
 // BoundaryStats mirrors core.BoundaryStats so a caller can see which channel
@@ -950,6 +980,7 @@ func (r *Report) Normalize() *Report {
 	r.JumpTables = nonNilJumpTables(r.JumpTables)
 	r.Instructions = nonNilInstructions(r.Instructions)
 	r.Diagnostics = nonNilDiagnostics(r.Diagnostics)
+	r.Results = nonNilBatchItems(r.Results)
 	if r.Truncated == nil {
 		r.Truncated = []string{}
 	}
@@ -1008,6 +1039,9 @@ func (r *Report) Normalize() *Report {
 		r.Stats.Total = r.Stats.Sections
 	case "calls":
 		r.Stats.Total = r.Stats.CallsTotal
+	case "batch":
+		r.Stats.Total = len(r.Results)
+		r.Stats.Returned = len(r.Results)
 	}
 	return r
 }
@@ -1150,6 +1184,13 @@ func nonNilInstructions(v []Instruction) []Instruction {
 func nonNilDiagnostics(v []Diagnostic) []Diagnostic {
 	if v == nil {
 		return []Diagnostic{}
+	}
+	return v
+}
+
+func nonNilBatchItems(v []BatchItem) []BatchItem {
+	if v == nil {
+		return []BatchItem{}
 	}
 	return v
 }

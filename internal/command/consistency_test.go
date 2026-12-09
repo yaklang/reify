@@ -92,8 +92,9 @@ func listMCPTools(t *testing.T) []string {
 }
 
 func TestCLICommandNamesMatchMCPTools(t *testing.T) {
-	// Infrastructure commands do not read an image and are not data tools.
-	infra := map[string]bool{"mcp": true, "version": true, "help": true}
+	// Infrastructure commands do not read an image. batch is CLI-only because
+	// it runs other commands in-process and MCP clients batch over JSON-RPC.
+	infra := map[string]bool{"mcp": true, "version": true, "help": true, "batch": true}
 	want := make(map[string]bool, len(command.CLI()))
 	for _, spec := range command.CLI() {
 		if infra[spec.Name] {

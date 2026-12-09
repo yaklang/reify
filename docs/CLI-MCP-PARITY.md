@@ -6,8 +6,8 @@
 
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
-| CLI 命令 | 27 | 24 个数据命令 + `mcp`、`version`、`help` |
-| MCP 工具 | 24 | 与 24 个 CLI 数据命令一一对应 |
+| CLI 命令 | 28 | 24 个 MCP 数据命令 + 仅 CLI 的 `batch` + `mcp`、`version`、`help` |
+| MCP 工具 | 24 | 与 24 个 MCP 数据命令一一对应；`batch` 不暴露 |
 | 数据命令差异 | 0 | `command.MCP()`、实际 `tools/list` 与 CLI 数据命令集合相等 |
 
 本轮新增 `entry`、`calls`、`verify`、`table` 四个数据命令，并为已有命令增加
@@ -47,8 +47,22 @@ MCP 描述与 SKILL 列出全部 `calls[]` 字段名，且 `site_offset` 改为�
 `size`，等于 `memory_size`（ELF `sh_size`），`.bss` 上仍非零。MCP 工具集
 与命令集不变。
 
+第 10 轮补齐地址与批量契约：所有 JSON 的地址默认仍是数字，新增全局
+`--hex` 把 `address`、`file_offset`、`section_offset`、`vaddr`、`offset`
+和指针字段输出为 `0x…` 字符串，大小、长度、计数和 flags 保持数字；
+`--jq` 新增 `hex` 函数，`hex(.address)` 与 `.address | hex` 等价，uint64
+高半区不经 float64。`sections[]` 新增 `address`/`file_offset` 别名，
+`strings[].size` 镜像 `length`，`constants[].value` 镜像 `preview`，
+`extracts[].value` 镜像类型化取值；逐命令字段表见
+`docs/ADDRESS-FIELDS.md`。`dump --format text --json` 改为 rc=2 用法错误，
+`dump.section` 在只给地址时按节回填。新增 `reify batch --file PATH`：
+一个进程执行多条命令，`results[].report` 是单命令信封，`--hex` 下传，
+`--fail-fast` 把后续请求标为 skipped；退出码 0 全部成功、2 输入格式错误、
+5 任一请求失败。
+
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
-也不属于数据查询面。
+也不属于数据查询面。`batch` 仅 CLI：它在进程内调用 CLI 入口，MCP 客户端
+用 JSON-RPC 批量请求。
 
 ## 定义来源
 
@@ -233,6 +247,6 @@ reify_addr2line reify_constants reify_xref reify_explain reify_extract reify_dis
 
 - `reify_source` 的 MCP 参数不含 `--data external --save` 的文件写出；MCP
   只返回结构化结果，不写用户目录。
-- 基础设施命令没有 MCP 工具。
+- 基础设施命令与 `batch` 没有 MCP 工具。
 - `--fields`、`--filter`、`--jq` 等输出控制只在 CLI 侧；MCP 返回完整
   `structuredContent`，由客户端处理。

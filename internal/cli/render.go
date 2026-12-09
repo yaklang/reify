@@ -577,6 +577,31 @@ func renderDebuglink(report *schema.Report, w io.Writer) {
 	}
 }
 
+func renderBatch(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	for _, item := range report.Results {
+		status := "ok"
+		switch {
+		case item.Skipped:
+			status = "skipped"
+		case !item.OK:
+			status = "failed"
+		}
+		line := fmt.Sprintf("%s\t%s\trc=%d", item.ID, status, item.ExitCode)
+		if item.Command != "" {
+			line += "\t" + item.Command
+		}
+		if item.Error != "" {
+			line += "\t" + item.Error
+		}
+		fmt.Fprintln(w, line)
+	}
+	fmt.Fprintf(w, "total %d ok %d failed %d skipped %d\n",
+		report.Stats.Total, report.Stats.BatchOK, report.Stats.BatchFailed, report.Stats.BatchSkipped)
+}
+
 func renderDump(report *schema.Report, w io.Writer) {
 	if report == nil || report.Dump == nil {
 		return

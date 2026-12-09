@@ -237,6 +237,18 @@ reify --help
 | `disasm` | `--funcs A,B` | one image load, merged instructions, `function`/`function_name` per row and a `; function` text header per block |
 | `sections` | `size` | declared section size (ELF `sh_size`); equals `memory_size` and stays nonzero for `.bss` |
 
+### Round-10 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| every report | `--hex` | print `address`, `file_offset`, `section_offset`, `vaddr`, `offset` and pointer fields as `0x…`; sizes and counts stay numbers |
+| `--jq` | `hex` function | `hex(.address)` or `.address | hex`, including the upper half of uint64 |
+| `sections` | `address`, `file_offset` | canonical aliases for `vaddr` and `offset` |
+| `constants`, `strings` | `value`, `size` | `constants[].value` mirrors `preview`; `strings[].size` mirrors `length` |
+| `dump` | `--format text --json` is rc=2 | the text format is a hex listing; read `dump.lines` from the JSON envelope |
+| `dump` | `section` filled from the address | a range inside `.bun` names its section instead of an empty string |
+| `batch` | `--file PATH`, `--fail-fast` | run many commands in one process; `results[].report` is the single-command envelope |
+
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the
 sunshine/git run log.
@@ -257,6 +269,7 @@ columns and order with `--filter`, `--fields`, `--sort` and `--format`; use
 | Save `disasm`, `functions`, `relocs`, `symbols`, then awk-join names | `reify disasm "$FILE" --func main --annotate calls,imports,strings --format text` | Boundaries and relocation slots are resolved once; target/bytes stay consistent. |
 | Loop `reify disasm --func` for each function | `reify disasm "$FILE" --funcs sub_0x1d7470,sub_0x1d6e80 --json` | One image load, one merged report, `function`/`function_name` on every row. |
 | Loop `reify extract --addr` for each address | `reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --context 8 --json` (also `--addresses`, `--section`, `--range`) | One image load, ordered `extracts[]`, shared hash/section map. |
+| Shell loop over different commands | `reify batch --file /tmp/requests.json` | One process; `results[].report` is the single-command envelope, with `exit_code` per request. |
 | Save `xref --json`, then awk/grep/uniq for counts | `reify xref "$FILE" --addresses 0x3040,0x3050 --fields from_address,function_name --format table` | One scan for all targets; `--fields` trims rows; `coverage` proves the answer. |
 | `strings --json` then grep, then extract each hit | `reify constants "$FILE" --value 'Authorization' --substring --around 8 --json` or `reify strings "$FILE" --filter 'value contains Authorization' --fields address,section,value --format table` | Typed section search returns address/offset/context; no JSON escaping or binary false positives. |
 
@@ -295,6 +308,7 @@ Every command accepts the same flags:
 
 ```sh
 --json                          # force the complete JSON envelope
+--hex                           # print addresses and offsets as 0x strings
 --format json|table|tsv|text    # text is the default for disasm/source/explain
 --fields name,vaddr,size     # project list records and the top-level envelope
 --filter 'size>=16'             # =, !=, >=, <=, >, <, contains, ~, !~; repeatable
@@ -311,7 +325,7 @@ Every command accepts the same flags:
 --timeout 90s
 ```
 
-Order: `filter -> fields -> sort -> offset/limit -> summary -> jq -> format`.
+Order: `filter -> sort -> offset/limit -> hex -> fields -> summary -> jq -> format`.
 Every JSON answer, on the CLI and on MCP, carries `stats.output_bytes` and
 `stats.clipped`; both surfaces measure the same JSON value. `clipped`
 is true when a list was reduced by a limit, `--summary` or a section clamp.
@@ -322,6 +336,13 @@ a usage error (rc=2) with a suggestion, never a warning.
 names on every command, including `strings`. `--summary` keeps the first and
 last samples of each list; with `--format text` it prints those samples and
 then every `stats.*` counter, nested `stats.boundaries.*` included.
+`--hex` changes representation only: sizes, lengths, counts and flags stay
+numbers. `--jq 'hex(.address)'` and `--jq '.address | hex'` format one value
+inside the query. Legacy spellings keep a canonical alias: `sections[]`
+carries `vaddr` and `address`, `offset` and `file_offset`; `strings[].size`
+equals `length`; `constants[].value` equals `preview`; `extracts[].value`
+mirrors the typed value. See
+[docs/ADDRESS-FIELDS.md](docs/ADDRESS-FIELDS.md) for the per-command table.
 `strings --jq` also accepts the direct
 strings-array scope (`.[] | .value`). Numeric `0x` literals are accepted in a
 jq expression, so an address copied from the answer can be compared directly.
@@ -452,7 +473,9 @@ Current tools: 24 data tools. `reify_detect`, `reify_entry`, `reify_calls`,
 `reify_functions`, `reify_sections`, `reify_relocs`, `reify_dynamic`,
 `reify_imports`, `reify_debuglink`, `reify_strings`, `reify_dump`,
 `reify_addr2line`, `reify_constants`, `reify_xref`, `reify_explain`,
-`reify_extract`, `reify_disasm`, `reify_verify`, `reify_table`. The v0.2
+`reify_extract`, `reify_disasm`, `reify_verify`, `reify_table`. `reify batch`
+is CLI-only: it runs other commands in-process, while an MCP client batches
+requests over JSON-RPC. The v0.2
 contract adds `reify_capabilities`, `reify_index`, `reify_show`, `reify_search`,
 `reify_evidence`, `reify_program`, and the control-plane tool `reify_job`.
 

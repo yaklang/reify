@@ -10,8 +10,6 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	jqutil "github.com/yaklang/yaklang/common/utils/jq"
-
 	"github.com/yaklang/reify/internal/command"
 	"github.com/yaklang/reify/schema"
 )
@@ -28,6 +26,7 @@ type outputOptions struct {
 	JQ      string
 	JQLines bool
 	Summary bool
+	Hex     bool
 }
 
 func (f *flags) OutputOptions() *outputOptions {
@@ -42,6 +41,7 @@ func (f *flags) OutputOptions() *outputOptions {
 		JQ:      strings.TrimSpace(*f.jq),
 		JQLines: *f.jqLines,
 		Summary: *f.summary,
+		Hex:     *f.hex,
 	}
 }
 
@@ -68,8 +68,11 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 	}
 	if object, ok := root.(map[string]any); ok {
 		filterObjectArrays(object, options.Filters)
-		projectObjectArrays(object, options.Fields)
 		applyPagingAndSort(object, options)
+		if options.Hex {
+			schema.HexAddresses(object)
+		}
+		projectObjectArrays(object, options.Fields)
 		if options.Summary {
 			summarizeObject(object)
 		}
@@ -88,17 +91,20 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 			jqInput = primary
 		}
 	}
-	expression := normalizeJQExpression(options.JQ)
-	values, err := jqutil.Apply(expression, jqInput)
+	apply, err := compileJQ(normalizeJQExpression(options.JQ))
+	if err != nil {
+		return nil, err
+	}
+	values, err := apply(jqInput)
 	if err != nil && options.Primary == "strings" {
 		// The direct array scope is the strings contract. Envelope paths such
 		// as .strings[] remain accepted, so retry once on the full report.
-		values, err = jqutil.Apply(expression, root)
+		values, err = apply(root)
 	} else if err != nil {
 		// A list command is most often queried as ".[] | .field". If the whole
 		// envelope does not support the expression, retry on its primary list.
 		if primary, ok := primaryArrayFor(root, options.Primary); ok {
-			if retried, retryErr := jqutil.Apply(expression, primary); retryErr == nil {
+			if retried, retryErr := apply(primary); retryErr == nil {
 				values, err = retried, nil
 			}
 		}

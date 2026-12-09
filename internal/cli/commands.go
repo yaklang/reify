@@ -1024,6 +1024,9 @@ func runDump(ctx context.Context, args []string, env Env) int {
 	if *section == "" && strings.TrimSpace(*address) == "" {
 		return usageFail("dump", env, *jsonOut, fmt.Errorf("dump requires --section NAME or --addr 0xADDR\nusage: reify dump <file> [--file PATH] --section NAME | --addr 0xADDR --size N"))
 	}
+	if *jsonOut && strings.EqualFold(f.OutputFormat(), "text") {
+		return usageFail("dump", env, *jsonOut, fmt.Errorf("--format text cannot be combined with --json; the text format is a hex listing, not a JSON envelope\nusage: reify dump <file> --addr 0xADDR --size N --format text"))
+	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
 		return usageFail("dump", env, *jsonOut, err)

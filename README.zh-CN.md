@@ -228,6 +228,18 @@ reify --help
 | `disasm` | `--funcs A,B` | 一次加载、合并输出；每条指令带 `function`/`function_name`，text 每块前有 `; function` 头 |
 | `sections` | `size` | 声明大小（ELF `sh_size`）；等于 `memory_size`，`.bss` 的 `file_size` 为 0 时仍非零 |
 
+### 第十轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| 所有报告 | `--hex` | 把 `address`、`file_offset`、`section_offset`、`vaddr`、`offset` 和指针字段输出为 `0x…` 字符串；大小和计数仍是数字 |
+| `--jq` | `hex` 函数 | `hex(.address)` 或 `.address | hex`，uint64 高半区不丢精度 |
+| `sections` | `address`、`file_offset` | `vaddr` 和 `offset` 的规范别名 |
+| `constants`、`strings` | `value`、`size` | `constants[].value` 镜像 `preview`；`strings[].size` 镜像 `length` |
+| `dump` | `--format text --json` 为 rc=2 | text 是十六进制清单；JSON 信封读 `dump.lines` |
+| `dump` | `section` 由地址回填 | `.bun` 内的范围不再输出空节名 |
+| `batch` | `--file PATH`、`--fail-fast` | 一个进程跑多条命令；`results[].report` 就是单命令信封 |
+
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。
 
@@ -247,6 +259,7 @@ Bun/Node SEA 不开子命令。用 `sections` + `constants` + `extract` + `dump`
 | 保存 `disasm`、`functions`、`relocs`、`symbols`，再用 awk 拼名字 | `reify disasm "$FILE" --func main --annotate calls,imports,strings --format text` | 边界和重定位槽一次解析，target/bytes 不会错位。 |
 | 对每个函数循环 `reify disasm --func` | `reify disasm "$FILE" --funcs sub_0x1d7470,sub_0x1d6e80 --json` | 只加载一次镜像，合并成一份报告，每行带 `function`/`function_name`。 |
 | 循环单地址调用 `extract` | `reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --context 8 --json`（也支持 `--addresses`、`--section`、`--range`） | 镜像只加载一次，`extracts[]` 保持顺序并共享 hash 与节映射。 |
+| 不同命令写 shell 循环 | `reify batch --file /tmp/requests.json` | 一个进程完成；`results[].report` 是单命令信封，每项带 `exit_code`。 |
 | 保存 `xref --json`，再用 awk/grep/uniq 计数 | `reify xref "$FILE" --addresses 0x3040,0x3050 --fields from_address,function_name --format table` | 一次扫描覆盖全部目标，`--fields` 去噪，`coverage` 证明结果是否完整。 |
 | `strings --json` 后 grep，再逐个 extract | `reify constants "$FILE" --value 'Authorization' --substring --around 8 --json`；或 `reify strings "$FILE" --filter 'value contains Authorization' --fields address,section,value --format table` | 类型化搜索直接给出地址、节内偏移和上下文，避免 JSON 转义和二进制误报。 |
 
@@ -283,6 +296,7 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 
 ```sh
 --json                          # 强制完整 JSON 信封
+--hex                           # 地址和偏移输出为 0x 字符串
 --format json|table|tsv|text    # disasm/source/explain 默认 text
 --fields name,vaddr,size     # 投影列表记录，同时裁剪顶层信封
 --filter 'size>=16'             # =、!=、>=、<=、>、<、contains、~、!~，可重复
@@ -350,7 +364,12 @@ reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 `--jq` 使用完整信封路径（`.extract.string_value`、`.sections[]`）；表达式在
 信封上失败时，会在主列表上重试。`--jq keys` 在任意命令返回信封顶层字段名；
 `strings` 只有这一表达式走信封，其余仍用数组直接作用域。`--summary` 在 text
-模式先打印首尾样本，再逐行打印全部 `stats.*`，含嵌套 `stats.boundaries.*`。`--fields` 投影列表记录，同时裁剪顶层信封：
+模式先打印首尾样本，再逐行打印全部 `stats.*`，含嵌套 `stats.boundaries.*`。
+`--hex` 只改表示：大小、长度、计数和 flags 仍是数字。`--jq 'hex(.address)'`
+和 `--jq '.address | hex'` 在查询内格式化单个值。旧拼写保留规范别名：
+`sections[]` 同时有 `vaddr`/`address` 与 `offset`/`file_offset`；`strings[].size`
+等于 `length`；`constants[].value` 等于 `preview`；`extracts[].value` 镜像类型化
+取值。逐命令字段表见 [docs/ADDRESS-FIELDS.md](docs/ADDRESS-FIELDS.md)。`--fields` 投影列表记录，同时裁剪顶层信封：
 只保留请求的键，以及 `schema_version`、`ok`、`command`、`stats`、`truncated`、
 `error` 和非空 `diagnostics`。`--jq-lines EXPR` 等价于 `--jq EXPR --jq-lines`；
 表达式可放在输入路径前后，`--jq-lines=EXPR` 写法无歧义。`disasm` 文本输出
@@ -425,7 +444,8 @@ reify mcp
 `reify_functions`、`reify_sections`、`reify_relocs`、`reify_dynamic`、
 `reify_imports`、`reify_debuglink`、`reify_strings`、`reify_dump`、
 `reify_addr2line`、`reify_constants`、`reify_xref`、`reify_explain`、
-`reify_extract`、`reify_disasm`、`reify_verify`、`reify_table`。v0.2
+`reify_extract`、`reify_disasm`、`reify_verify`、`reify_table`。`reify batch`
+仅 CLI：它在进程内运行其它命令，MCP 客户端用 JSON-RPC 批量请求。v0.2
 契约新增 `reify_capabilities`、`reify_index`、`reify_show`、`reify_search`、
 `reify_evidence`、`reify_program`，以及控制面工具 `reify_job`。
 

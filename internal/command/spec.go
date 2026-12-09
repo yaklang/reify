@@ -49,6 +49,9 @@ var Specs = []Spec{
 	{Name: "addr2line", Summary: "map an address through DWARF line info", MCP: true},
 	{Name: "source", Summary: "lift one function to pseudo-C (alias: lift --mode source)", MCP: true},
 	{Name: "java", Summary: "list classes and methods in .class/.jar, or decompile one class", MCP: true},
+	// Batch is CLI-only: it runs other commands in-process, and an MCP client
+	// already batches requests over JSON-RPC.
+	{Name: "batch", Summary: "run a list of reify commands and return one report per request"},
 	{Name: "mcp", Summary: "run the MCP server on stdio"},
 	{Name: "version", Summary: "print the version"},
 	{Name: "help", Summary: "print this help"},
