@@ -240,17 +240,38 @@ func renderXref(report *schema.Report, w io.Writer) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "FROM\tTO\tKIND\tFUNCTION\tCONFIDENCE\tINSTRUCTION")
+	fmt.Fprintln(tw, "FROM\tTO\tREF_TYPE\tKIND\tSECTION\tFUNCTION\tCONFIDENCE\tINSTRUCTION")
 	for _, ref := range report.Xrefs {
 		name := ref.FunctionName
 		if name == "" {
 			name = fmt.Sprintf("0x%x", ref.Function)
 		}
-		fmt.Fprintf(tw, "0x%x\t0x%x\t%s\t%s\t%s\t%s\n",
-			ref.From, ref.To, ref.Kind, name, ref.Confidence, ref.Instruction)
+		from := ref.FromAddress
+		if from == 0 {
+			from = ref.From
+		}
+		fmt.Fprintf(tw, "0x%x\t0x%x\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			from, ref.To, ref.RefType, ref.Kind, ref.Section, name, ref.Confidence, ref.Instruction)
 	}
 	_ = tw.Flush()
 	fmt.Fprintf(w, "Xrefs: %d\n", len(report.Xrefs))
+}
+
+func renderConstants(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ADDRESS\tSECTION\tKIND\tSIZE\tPREVIEW\tGROUP")
+	for _, match := range report.Constants {
+		fmt.Fprintf(tw, "0x%x\t%s\t%s\t%d\t%s\t%s\n",
+			match.Address, match.Section, match.Kind, match.Size, match.Preview, match.SameValueGroup)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Constants: %d (group %s, count %d)\n", len(report.Constants), report.ConstantGroup, report.ConstantGroupCount)
+	if report.ConstantError != nil {
+		fmt.Fprintf(w, "Error [%s]: %s\n", report.ConstantError.Code, report.ConstantError.Message)
+	}
 }
 
 func renderExtract(report *schema.Report, w io.Writer) {
@@ -288,4 +309,70 @@ func renderExtract(report *schema.Report, w io.Writer) {
 	if data.Error != nil {
 		fmt.Fprintf(w, "Error [%s]: %s\n", data.Error.Code, data.Error.Message)
 	}
+}
+
+func renderRelocations(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ADDRESS\tTYPE\tSYMBOL\tVALUE\tSECTION")
+	for _, item := range report.Relocations {
+		fmt.Fprintf(tw, "0x%x\t%s\t%s\t0x%x\t%s\n", item.Address, item.Type, item.Symbol, item.Value, item.Section)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Relocations: %d\n", len(report.Relocations))
+}
+
+func renderDynamic(report *schema.Report, w io.Writer) {
+	if report == nil || report.Dynamic == nil {
+		return
+	}
+	fmt.Fprintln(w, "Libraries:")
+	for _, library := range report.Dynamic.Libraries {
+		fmt.Fprintf(w, "  %s\n", library)
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ADDRESS\tNAME\tIMPORTED\tLIBRARY")
+	for _, item := range report.Dynamic.Symbols {
+		fmt.Fprintf(tw, "0x%x\t%s\t%t\t%s\n", item.Address, item.Name, item.Imported, item.Library)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Dynamic symbols: %d\n", len(report.Dynamic.Symbols))
+}
+
+func renderStrings(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ADDRESS\tSECTION\tLENGTH\tENCODING\tVALUE")
+	for _, item := range report.Strings {
+		fmt.Fprintf(tw, "0x%x\t%s\t%d\t%s\t%s\n", item.Address, item.Section, item.Length, item.Encoding, item.Value)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Strings: %d\n", len(report.Strings))
+}
+
+func renderDump(report *schema.Report, w io.Writer) {
+	if report == nil || report.Dump == nil {
+		return
+	}
+	fmt.Fprintf(w, "Address: 0x%x\nFileOffset: 0x%x\nSection: %s\nSize: %d\n",
+		report.Dump.Address, report.Dump.FileOffset, report.Dump.Section, report.Dump.Size)
+	for _, line := range report.Dump.Lines {
+		fmt.Fprintf(w, "%08x  %-32s  |%s|\n", line.Address, line.Hex, line.ASCII)
+	}
+}
+
+func renderLine(report *schema.Report, w io.Writer) {
+	if report == nil || report.Line == nil {
+		return
+	}
+	line := report.Line
+	if !line.Found {
+		fmt.Fprintf(w, "0x%x: %s\n", line.Address, line.Reason)
+		return
+	}
+	fmt.Fprintf(w, "0x%x: %s:%d\n", line.Address, line.File, line.Line)
 }

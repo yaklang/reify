@@ -125,47 +125,110 @@ type Options struct {
 	Detail string
 	// Deterministic clears timing fields so equal inputs give equal JSON.
 	Deterministic bool
+	// Constant search fields.
+	ConstantKind            string
+	ConstantValue           string
+	ConstantMinLen          uint64
+	ConstantMaxLen          uint64
+	ConstantSections        []string
+	ConstantEncoding        string
+	ConstantCaseInsensitive bool
+	ConstantSubstring       bool
+	ConstantLimit           int
+	ConstantOffset          int
+	ConstantMaxRawBytes     uint64
+	ConstantMaxPreview      uint64
+	ConstantEndian          string
+	// ValidateTargets rejects an address outside a file-backed section.
+	ValidateTargets bool
+	// String pool controls.
+	StringsMinLen   uint64
+	StringsEncoding string
+	StringsSections []string
+	// Dump controls.
+	DumpSection  string
+	DumpAddress  uint64
+	DumpSize     uint64
+	DumpMaxBytes uint64
+	// LineAddress selects addr2line.
+	LineAddress uint64
+	// ListLimit and ListOffset page the strings pool.
+	ListLimit  int
+	ListOffset int
+	// Xref extra sources.
+	IncludeRelocations  bool
+	IncludeDataPointers bool
+	IncludeGOT          bool
+	Progress            func(service.Progress)
 }
 
 func options(o Options) service.Options {
 	return service.Options{
-		Timeout:         o.Timeout,
-		Format:          o.Format,
-		MaxSymbols:      o.MaxSymbols,
-		SymbolsOffset:   o.SymbolsOffset,
-		FunctionLimit:   o.FunctionLimit,
-		FunctionOffset:  o.FunctionOffset,
-		Filter:          o.Filter,
-		Targets:         o.Targets,
-		MaxRefs:         o.MaxRefs,
-		StrictBoundary:  o.StrictBoundary,
-		ExternalData:    o.ExternalData,
-		Addr:            o.Addr,
-		ExtractKind:     o.Kind,
-		ExtractSize:     o.ExtractSize,
-		MaxBytes:        o.MaxBytes,
-		Endian:          o.Endian,
-		FileOffset:      o.FileOffset,
-		MinFields:       o.MinFields,
-		MaxStructs:      o.MaxStructs,
-		Func:            o.Function,
-		Address:         o.Address,
-		Size:            o.Size,
-		Mode:            o.Mode,
-		AsmSyntax:       o.AsmSyntax,
-		Section:         o.Section,
-		Callers:         o.Callers,
-		Callees:         o.Callees,
-		ClassScope:      o.ClassScope,
-		ClassScopeLimit: o.ClassScopeLimit,
-		Fast:            o.Fast,
-		Workers:         o.Workers,
-		Class:           o.Class,
-		Source:          o.Source,
-		MaxClasses:      o.MaxClasses,
-		Struct:          o.Struct,
-		Offset:          o.Offset,
-		Deterministic:   o.Deterministic,
+		Timeout:                 o.Timeout,
+		Format:                  o.Format,
+		MaxSymbols:              o.MaxSymbols,
+		SymbolsOffset:           o.SymbolsOffset,
+		FunctionLimit:           o.FunctionLimit,
+		FunctionOffset:          o.FunctionOffset,
+		Filter:                  o.Filter,
+		Targets:                 o.Targets,
+		MaxRefs:                 o.MaxRefs,
+		StrictBoundary:          o.StrictBoundary,
+		ExternalData:            o.ExternalData,
+		Addr:                    o.Addr,
+		ExtractKind:             o.Kind,
+		ExtractSize:             o.ExtractSize,
+		MaxBytes:                o.MaxBytes,
+		Endian:                  o.Endian,
+		FileOffset:              o.FileOffset,
+		MinFields:               o.MinFields,
+		MaxStructs:              o.MaxStructs,
+		Func:                    o.Function,
+		Address:                 o.Address,
+		Size:                    o.Size,
+		Mode:                    o.Mode,
+		AsmSyntax:               o.AsmSyntax,
+		Section:                 o.Section,
+		Callers:                 o.Callers,
+		Callees:                 o.Callees,
+		ClassScope:              o.ClassScope,
+		ClassScopeLimit:         o.ClassScopeLimit,
+		Fast:                    o.Fast,
+		Workers:                 o.Workers,
+		Class:                   o.Class,
+		Source:                  o.Source,
+		MaxClasses:              o.MaxClasses,
+		Struct:                  o.Struct,
+		Offset:                  o.Offset,
+		Deterministic:           o.Deterministic,
+		ConstantKind:            o.ConstantKind,
+		ConstantValue:           o.ConstantValue,
+		ConstantMinLen:          o.ConstantMinLen,
+		ConstantMaxLen:          o.ConstantMaxLen,
+		ConstantSections:        o.ConstantSections,
+		ConstantEncoding:        o.ConstantEncoding,
+		ConstantCaseInsensitive: o.ConstantCaseInsensitive,
+		ConstantSubstring:       o.ConstantSubstring,
+		ConstantLimit:           o.ConstantLimit,
+		ConstantOffset:          o.ConstantOffset,
+		ConstantMaxRawBytes:     o.ConstantMaxRawBytes,
+		ConstantMaxPreview:      o.ConstantMaxPreview,
+		ConstantEndian:          o.ConstantEndian,
+		StringsMinLen:           o.StringsMinLen,
+		StringsEncoding:         o.StringsEncoding,
+		StringsSections:         o.StringsSections,
+		DumpSection:             o.DumpSection,
+		DumpAddress:             o.DumpAddress,
+		DumpSize:                o.DumpSize,
+		DumpMaxBytes:            o.DumpMaxBytes,
+		LineAddress:             o.LineAddress,
+		ListLimit:               o.ListLimit,
+		ListOffset:              o.ListOffset,
+		ValidateTargets:         o.ValidateTargets,
+		IncludeRelocations:      o.IncludeRelocations,
+		IncludeDataPointers:     o.IncludeDataPointers,
+		IncludeGOT:              o.IncludeGOT,
+		Progress:                o.Progress,
 	}
 }
 
@@ -208,6 +271,36 @@ func Sections(ctx context.Context, path string, o Options) (*Report, error) {
 // Extract decodes one typed value at a virtual address or file offset.
 func Extract(ctx context.Context, path string, o Options) (*Report, error) {
 	return result(detail(service.Extract(ctx, path, options(o)), o))
+}
+
+// Constants searches one constant value.
+func Constants(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Constants(ctx, path, options(o)), o))
+}
+
+// Relocations lists loader relocations.
+func Relocations(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Relocations(ctx, path, options(o)), o))
+}
+
+// Dynamic lists dynamic dependencies and symbols.
+func Dynamic(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Dynamic(ctx, path, options(o)), o))
+}
+
+// Strings extracts printable string runs.
+func Strings(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Strings(ctx, path, options(o)), o))
+}
+
+// Dump renders a section or address range as hex and ASCII.
+func Dump(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Dump(ctx, path, options(o)), o))
+}
+
+// Addr2Line maps one address through DWARF line tables.
+func Addr2Line(ctx context.Context, path string, o Options) (*Report, error) {
+	return result(detail(service.Addr2Line(ctx, path, options(o)), o))
 }
 
 // Xref lists direct references to the requested addresses.

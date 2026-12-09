@@ -1,0 +1,439 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	jqutil "github.com/yaklang/yaklang/common/utils/jq"
+
+	"github.com/yaklang/reify/schema"
+)
+
+// outputOptions is the projection/filter/format layer shared by every command.
+type outputOptions struct {
+	Fields  []string
+	Filters []string
+	Format  string
+	Limit   int
+	Offset  int
+	Sort    string
+	JQ      string
+}
+
+func (f *flags) OutputOptions() *outputOptions {
+	return &outputOptions{
+		Fields:  splitList(*f.fields),
+		Filters: []string(f.filters),
+		Format:  strings.ToLower(strings.TrimSpace(*f.outputFormat)),
+		Limit:   *f.limit,
+		Offset:  *f.offset,
+		Sort:    strings.TrimSpace(*f.sortField),
+		JQ:      strings.TrimSpace(*f.jq),
+	}
+}
+
+func splitList(value string) []string {
+	var result []string
+	for _, item := range strings.Split(value, ",") {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
+// transformReport applies filter, projection, sort, paging and jq in the order
+// documented in the plan. It returns a JSON-shaped value.
+func transformReport(report *schema.Report, options *outputOptions) (any, error) {
+	raw, err := json.Marshal(report)
+	if err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.UseNumber()
+	var root any
+	if err := decoder.Decode(&root); err != nil {
+		return nil, err
+	}
+	if options == nil {
+		return root, nil
+	}
+	if object, ok := root.(map[string]any); ok {
+		filterObjectArrays(object, options.Filters)
+		projectObjectArrays(object, options.Fields)
+		applyPagingAndSort(object, options)
+	}
+	if options.JQ == "" {
+		return root, nil
+	}
+	values, err := jqutil.Apply(options.JQ, root)
+	if err != nil {
+		// A list command is most often queried as ".[] | .field". If the whole
+		// envelope does not support the expression, retry on its primary list.
+		if primary, ok := primaryArray(root); ok {
+			if retried, retryErr := jqutil.Apply(options.JQ, primary); retryErr == nil {
+				values, err = retried, nil
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	switch len(values) {
+	case 0:
+		return nil, nil
+	case 1:
+		return values[0], nil
+	default:
+		return values, nil
+	}
+}
+
+func filterObjectArrays(object map[string]any, filters []string) {
+	if len(filters) == 0 {
+		return
+	}
+	for key, value := range object {
+		array, ok := value.([]any)
+		if !ok {
+			continue
+		}
+		kept := make([]any, 0, len(array))
+		for _, item := range array {
+			if record, ok := item.(map[string]any); ok && matchesFilters(record, filters) {
+				kept = append(kept, item)
+			}
+		}
+		object[key] = kept
+	}
+}
+
+func matchesFilters(record map[string]any, filters []string) bool {
+	for _, filter := range filters {
+		if !matchesFilter(record, filter) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesFilter(record map[string]any, filter string) bool {
+	key, operator, want := splitFilter(filter)
+	if operator == "" {
+		// A bare term keeps records with any string field containing it.
+		for _, value := range record {
+			if text, ok := value.(string); ok && strings.Contains(strings.ToLower(text), strings.ToLower(key)) {
+				return true
+			}
+		}
+		return false
+	}
+	value, ok := lookupField(record, key)
+	if !ok {
+		return false
+	}
+	switch operator {
+	case "!=":
+		return !equalValue(value, want)
+	case ">=", "<=", ">", "<":
+		left, leftOK := numberValue(value)
+		right, rightErr := strconv.ParseFloat(want, 64)
+		if !leftOK || rightErr != nil {
+			return false
+		}
+		switch operator {
+		case ">=":
+			return left >= right
+		case "<=":
+			return left <= right
+		case ">":
+			return left > right
+		default:
+			return left < right
+		}
+	case "contains":
+		return containsValue(value, want)
+	default:
+		return equalValue(value, want)
+	}
+}
+
+func splitFilter(filter string) (key, operator, value string) {
+	for _, candidate := range []string{"!=", ">=", "<=", " contains ", "=", ">", "<"} {
+		if index := strings.Index(filter, candidate); index >= 0 {
+			return strings.TrimSpace(filter[:index]), strings.TrimSpace(candidate), strings.TrimSpace(filter[index+len(candidate):])
+		}
+	}
+	return strings.TrimSpace(filter), "", ""
+}
+
+func lookupField(record map[string]any, path string) (any, bool) {
+	current := any(record)
+	for _, part := range strings.Split(path, ".") {
+		object, ok := current.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		current, ok = object[part]
+		if !ok {
+			return nil, false
+		}
+	}
+	return current, true
+}
+
+func equalValue(value any, want string) bool {
+	switch typed := value.(type) {
+	case string:
+		return typed == want
+	case json.Number:
+		return typed.String() == want
+	case bool:
+		parsed, err := strconv.ParseBool(want)
+		return err == nil && parsed == typed
+	case nil:
+		return want == "null" || want == ""
+	default:
+		left, leftOK := numberValue(typed)
+		right, err := strconv.ParseFloat(want, 64)
+		return leftOK && err == nil && left == right
+	}
+}
+
+func containsValue(value any, want string) bool {
+	switch typed := value.(type) {
+	case string:
+		return strings.Contains(strings.ToLower(typed), strings.ToLower(want))
+	case []any:
+		for _, item := range typed {
+			if equalValue(item, want) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func numberValue(value any) (float64, bool) {
+	switch typed := value.(type) {
+	case json.Number:
+		number, err := typed.Float64()
+		return number, err == nil
+	case float64:
+		return typed, true
+	case int:
+		return float64(typed), true
+	}
+	return 0, false
+}
+
+func projectObjectArrays(object map[string]any, fields []string) {
+	if len(fields) == 0 {
+		return
+	}
+	for key, value := range object {
+		array, ok := value.([]any)
+		if !ok {
+			continue
+		}
+		projected := make([]any, 0, len(array))
+		for _, item := range array {
+			record, ok := item.(map[string]any)
+			if !ok {
+				projected = append(projected, item)
+				continue
+			}
+			next := make(map[string]any, len(fields))
+			for _, field := range fields {
+				if value, ok := lookupField(record, field); ok {
+					next[field] = value
+				}
+			}
+			projected = append(projected, next)
+		}
+		object[key] = projected
+	}
+}
+
+func primaryArray(root any) (any, bool) {
+	object, ok := root.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	for _, candidate := range primaryArrays {
+		if value, ok := object[candidate].([]any); ok && len(value) > 0 {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+var primaryArrays = []string{"constants", "xrefs", "strings", "relocations", "functions", "sections", "symbols", "related_functions", "dynamic_symbols", "lines"}
+
+func applyPagingAndSort(object map[string]any, options *outputOptions) {
+	key := ""
+	var array []any
+	for _, candidate := range primaryArrays {
+		if value, ok := object[candidate].([]any); ok && len(value) > 0 {
+			key, array = candidate, value
+			break
+		}
+	}
+	if key == "" {
+		return
+	}
+	if options.Sort != "" {
+		field, direction := options.Sort, "asc"
+		if index := strings.LastIndex(options.Sort, ":"); index >= 0 {
+			field, direction = options.Sort[:index], strings.ToLower(options.Sort[index+1:])
+		}
+		sort.SliceStable(array, func(i, j int) bool {
+			left, _ := lookupField(array[i].(map[string]any), field)
+			right, _ := lookupField(array[j].(map[string]any), field)
+			less := compareValues(left, right)
+			if direction == "desc" {
+				return !less
+			}
+			return less
+		})
+	}
+	if options.Offset > 0 {
+		if options.Offset >= len(array) {
+			array = nil
+		} else {
+			array = array[options.Offset:]
+		}
+	}
+	if options.Limit > 0 && len(array) > options.Limit {
+		array = array[:options.Limit]
+	}
+	object[key] = array
+}
+
+func compareValues(left, right any) bool {
+	if leftNumber, ok := numberValue(left); ok {
+		if rightNumber, ok := numberValue(right); ok {
+			return leftNumber < rightNumber
+		}
+	}
+	return fmt.Sprint(left) < fmt.Sprint(right)
+}
+
+func writeTransformed(w io.Writer, value any, format string) error {
+	switch format {
+	case "table":
+		return writeTable(w, value)
+	case "text":
+		return writeText(w, value)
+	default:
+		encoder := json.NewEncoder(w)
+		encoder.SetEscapeHTML(false)
+		return encoder.Encode(value)
+	}
+}
+
+func writeTable(w io.Writer, value any) error {
+	if object, ok := value.(map[string]any); ok {
+		if primary, ok := primaryArray(object); ok {
+			value = primary
+		}
+	}
+	array, ok := value.([]any)
+	if !ok || len(array) == 0 {
+		return writeTransformed(w, value, "json")
+	}
+	first, ok := array[0].(map[string]any)
+	if !ok {
+		return writeTransformed(w, value, "json")
+	}
+	columns := make([]string, 0, len(first))
+	for key := range first {
+		columns = append(columns, key)
+	}
+	sort.Strings(columns)
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	for index, column := range columns {
+		if index > 0 {
+			fmt.Fprint(tw, "\t")
+		}
+		fmt.Fprint(tw, strings.ToUpper(column))
+	}
+	fmt.Fprintln(tw)
+	for _, item := range array {
+		record, ok := item.(map[string]any)
+		if !ok {
+			fmt.Fprintln(tw, fmt.Sprint(item))
+			continue
+		}
+		for index, column := range columns {
+			if index > 0 {
+				fmt.Fprint(tw, "\t")
+			}
+			fmt.Fprint(tw, tableCell(record[column]))
+		}
+		fmt.Fprintln(tw)
+	}
+	return tw.Flush()
+}
+
+func tableCell(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return typed
+	case json.Number:
+		return typed.String()
+	case float64:
+		return strconv.FormatFloat(typed, 'g', -1, 64)
+	case bool:
+		return strconv.FormatBool(typed)
+	default:
+		raw, _ := json.Marshal(typed)
+		return string(raw)
+	}
+}
+
+func writeText(w io.Writer, value any) error {
+	if object, ok := value.(map[string]any); ok {
+		if primary, ok := primaryArray(object); ok {
+			value = primary
+		}
+	}
+	switch typed := value.(type) {
+	case []any:
+		for _, item := range typed {
+			if record, ok := item.(map[string]any); ok {
+				keys := make([]string, 0, len(record))
+				for key := range record {
+					keys = append(keys, key)
+				}
+				sort.Strings(keys)
+				parts := make([]string, 0, len(keys))
+				for _, key := range keys {
+					parts = append(parts, key+"="+tableCell(record[key]))
+				}
+				fmt.Fprintln(w, strings.Join(parts, " "))
+				continue
+			}
+			fmt.Fprintln(w, tableCell(item))
+		}
+		return nil
+	case map[string]any:
+		raw, err := json.MarshalIndent(typed, "", "  ")
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(w, string(raw))
+		return err
+	default:
+		_, err := fmt.Fprintln(w, tableCell(typed))
+		return err
+	}
+}

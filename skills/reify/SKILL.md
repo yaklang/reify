@@ -49,6 +49,9 @@ Read:
 4. `xref` — who references a string or a function.
 5. `lift --func` or `disasm --func` — one function.
 6. `extract` — decode a typed value at one address.
+7. `constants` — search a string or numeric constant across sections.
+8. `constrefs` — references to a constant address (same xref output).
+9. `relocs`, `dynamic`, `strings`, `dump`, `addr2line` — the objdump/readelf/strings surface.
 
 ```bash
 reify functions "$FILE" --filter main --json
@@ -56,7 +59,19 @@ reify functions "$FILE" --limit 0 --json          # every boundary
 reify sections "$FILE" --exec --json
 reify xref "$FILE" --address 0x13b5658 --json
 reify extract "$FILE" --addr 0x13b5658 --kind string_c --json
+reify constants "$FILE" --value 'Basic realm' --kind string_c --substring --json
+reify constrefs "$FILE" --address 0x13b5658 --progress=false --json
+reify relocs "$FILE" --limit 5 --json
+reify dynamic "$FILE" --json
+reify strings "$FILE" --min-len 8 --limit 20 --json
+reify dump "$FILE" --section .rodata --json
+reify addr2line "$FILE" --addr 0x4b63e0 --json
 ```
+
+Every command accepts `--fields a,b`, `--filter key=value` (repeatable),
+`--sort field[:desc]`, `--limit/--offset`, `--jq EXPR` and
+`--format json|table|text`. `--loader` selects the native loader; `--format`
+selects output. `--jq` uses the real gojq engine.
 
 - `functions[]` carries `address`, `size`, `source` (`symbol`, `eh_frame`,
   `function_start`, `init_array`, `plt`, `entry`, `call_target`, `scan`) and
@@ -65,8 +80,8 @@ reify extract "$FILE" --addr 0x13b5658 --kind string_c --json
 - `sections[]` fields: `name`, `vaddr`, `offset`, `file_size`, `memory_size`,
   `flags`, `executable`, `writable`, `file_backed`. Use `executable` instead of
   guessing from flags.
-- `xrefs[]` fields: `from`, `to`, `kind`, `instruction`, `function`,
-  `function_name`, `confidence`. `confidence=exact` only for direct call/jump;
+- `xrefs[]` fields: `from_address` (alias `from`), `to`, `ref_type`, `kind`,
+  `instruction`, `bytes`, `section`, `function`, `function_name`, `confidence`. `confidence=exact` only for direct call/jump;
   RIP-relative data references are `heuristic`.
 - `extract.extract` (JSON key `extract`) has `address`, `file_offset`, `kind`,
   `size`, `section`, `source`, `encoding`, `raw_bytes`, `string_value`,

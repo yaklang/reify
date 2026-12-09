@@ -649,3 +649,287 @@ MCP 工具 `reify_extract` 参数：`path`、`address`、`kind`、`size`、
   的 15 s 上限只适用于 20 MB 级样本。
 - `--data external` 需要 `--save`，因为数据文件写在 `<save>.data/`；没有
   `--save` 时返回 `usage_error`。
+
+## 10. 增补：常量搜索与常量引用（2026-12-09 19:50 需求）
+
+### 10.1 范围
+
+- 搜索：在文件字节中按值找字符串、字节串和数值。
+- 引用：拿到地址后查引用，直接复用 `core/xref`，不另写扫描器。
+- 类型直接复用第 8 节的 `ExtractKind`，数值为 1–15，不新增第二套类型。
+
+### 10.2 常量搜索
+
+`reify constants <file> --value VALUE [--kind KIND] [--min-len N]
+[--max-len N] [--section NAME ...] [--encoding utf8|ascii|utf16le|utf16be]
+[--case-sensitive=false] [--substring] [--limit N] [--offset N]
+[--max-raw-bytes N] [--max-preview N]`
+
+语义：
+
+- 默认按完整值匹配，`--substring` 才做子串匹配。
+- `string_c` 完整匹配要求值后紧跟 NUL；子串匹配从命中位置到 NUL。
+- `--case-sensitive` 默认 true；只对 utf8/ascii 生效。
+- 数值按目标字节序编码；`--endian little|big` 可覆盖。
+- `bytes` 的 `--value` 先按十六进制解析（`0xdeadbeef`、`de ad be ef`），
+  解析失败按原始文本处理。
+- `--section` 可重复；未知段返回 `E_SECTION_NOT_FOUND`。
+- `--limit` 默认 200；`-1` 返回全部；`total` 始终是过滤后的总数。
+- `same_value_group` 是 `kind:sha1(value)[:8]`；`same_value_count` 是该组
+  命中数。初版一次只搜一个值，所以所有命中同组。
+
+返回字段：`address`、`file_offset`、`section`、`kind`、`size`、`preview`、
+`raw_hex`、`raw_bytes`、`raw_truncated`、`same_value_group`、
+`same_value_count`。原始字节默认最多 64 字节。
+
+错误码沿用 extract，并新增：
+
+| code | 含义 | 退出码 |
+| --- | --- | --- |
+| `E_VALUE_REQUIRED` | 缺少 `--value` | 2 |
+| `E_VALUE_INVALID` | 数值或浮点解析失败 | 2 |
+| `E_SECTION_NOT_FOUND` | `--section` 名字不存在 | 2 |
+| `E_ENCODING_UNKNOWN` | 未知编码 | 2 |
+| `E_LIMIT_INVALID` | 非法 limit | 2 |
+
+### 10.3 常量引用
+
+`reify constrefs <file> --address 0xADDR [--max-refs N]`
+
+实现方式是参数转换：调用与 `reify xref` 相同的 `core/xref.Scan`，只把
+`IncludeRelocations`、`IncludeDataPointers`、`IncludeGOT` 打开，并校验目标
+地址。输出结构与 xref 完全一致：
+
+- `from_address`（兼容字段 `from`）、`to`
+- `function_address`、`function_name`（有符号时 demangle）
+- `instruction`、`bytes`、`size`
+- `ref_type`：`absolute`、`rip_relative`、`reloc`、`got_plt`、`data_pointer`
+- `section`、`confidence`
+
+来源：
+
+- x86-64 RIP-relative LEA/MOV：解码器直接给出目标。
+- 绝对立即数：只保留能映射到段的地址。
+- `.rela.dyn`/`.rela.plt`：读镜像重定位表，`reloc.Value` 等于目标。
+- GOT/PLT：`BoundaryHints.GOTRelocs` 槽位值等于目标。
+- 数据指针：可写、有文件字节的段，按指针宽度扫描。
+- 同一 `from` 去重，优先保留 reloc/GOT 来源。
+
+ARM64：本轮未实现 ADRP+ADD/LDR 扫描。ARM64 只会有通用立即数匹配，
+不能把结果当作完整引用集合。
+
+### 10.4 验收
+
+| 用例 | 结果 |
+| --- | --- |
+| sunshine 搜 `Basic realm="Sunshine Gamestream Host", charset="UTF-8"` | 1 条，`0x13b5658`，`.rodata`，size 55 |
+| sunshine 搜 u32 `0x69736142` | 4 条：`0x1380e30`、`0x13b5658`、`0x13eefbc`、`0x1ee036` |
+| sunshine constrefs `0x13b5658` | 1 条：`0x1ed8ac`，`rip_relative`，函数 `sub_0x1ed600` |
+| opencode 搜 `opencode-ai`（substring） | 5 条，约 0.98 s；首条 `0x11f12ac`，`.rodata` |
+| opencode constrefs `0x32d268` | 1 条：`0x4aaba2e`，`absolute`，`mov edi, 0x32d268`，约 41 s |
+| 未知 kind | 退出 2，`E_UNKNOWN_KIND` |
+| `constrefs 0xdeadbeef00` | 退出 2，`E_ADDR_UNMAPPED` |
+| `constrefs 0x1691e40`（.bss） | 退出 2，`E_ADDR_OUT_OF_RANGE` |
+
+## 11. 单函数解析语义与引用进度（2026-12-09 19:58 需求）
+
+### 11.1 单函数语义
+
+`--func REF` 只解码 REF 指向的一个函数。函数边界发现可以读符号表和
+`.eh_frame`，但不会解析第二个函数体。
+
+本轮修正：
+
+- `--callees` 不再调用 `expandCallees` 解析被调用方。改为从已解析 IR 的
+  call 操作数收集名字和地址，写入 `related_functions`。
+- `--callers` 不再调用 `expandCallers` 解析调用方。只扫描 E8 相对调用和
+  虚调用槽，输出名字、地址；不解析函数体。
+- `--class-scope` 不再调用 `expandClassScope` 解析类方法。只用 RTTI 基类
+  和符号表列出方法，写入 `related_functions`；RTTI 缺失时只列本类符号。
+- `--detail`、`--data`、`--strict-boundary`、`--no-structs` 只影响输出或
+  边界大小，不改变解析集合。
+
+`related_functions[]` 字段：`address`、`name`、`relation`
+（`caller`/`callee`/`class_method`）。这些函数体没有解析。
+
+验收：
+
+| 命令 | `stats.lowir_functions` | `related_functions` |
+| --- | --- | --- |
+| `lift sunshine --func main --mode lowir` | 1 | 0 |
+| 加 `--callees --callers` | 1 | 48 |
+| 加 `--class-scope` | 1 | 0（main 不是类方法） |
+| 加 `--strict-boundary` | 1 | 0 |
+
+`--func main` 单函数约 49 ms；加 `--callees --callers` 约 123 ms；加
+`--class-scope` 约 393 ms。全量 `functions` 是 19,682 个边界。
+
+### 11.2 引用类分析进度
+
+`core/xref.Scan` 增加 `Progress` 回调，节流规则：
+
+- 距上次输出至少 2 秒，或完成度增加至少 5%。
+- 阶段名：`boundaries`、`exec`、`relocations`、`got_plt`、
+  `data_pointers`、`done`。
+- 每条包含阶段、已处理/总数、引用数、已用时间。
+
+CLI `xref`、`constrefs` 默认把进度写到 stderr（`--progress=false` 关闭）。
+结束时引擎给出 `stats.boundaries`（函数边界总数）、`stats.xrefs_total`、
+`stats.elapsed_ms`；CLI 文本输出最后一行是 `Xrefs: N`。
+
+sunshine constrefs 实测片段：
+
+```text
+[constrefs] boundaries 1/1 (100.0%) functions=19682 refs=0 elapsed=1.5s
+[constrefs] exec 4067523/20123507 (20.2%) functions=19682 refs=0 elapsed=3.5s
+[constrefs] exec 10490051/20123507 (52.1%) functions=19682 refs=0 elapsed=6.1s
+[constrefs] relocations 2068/2068 (100.0%) functions=19682 refs=1 elapsed=9.6s
+[constrefs] done 1/1 (100.0%) functions=19682 refs=1 elapsed=9.6s
+```
+
+opencode constrefs 约 41 秒，`data_pointers` 阶段扫描 20,550,999 个指针槽。
+
+## 12. 增补：替掉 bash/objdump/python 的工具面（2026-12-09 20:05 需求）
+
+### 12.1 工具清单
+
+历史逆向记录里出现过的外部命令：
+
+| 工具/命令 | 当时的用途 |
+| --- | --- |
+| `file` | 判断 ELF/PE/Mach-O 和架构 |
+| `readelf -h/-S/-l` | 文件头、段表、program header |
+| `readelf -d` | 动态依赖、RPATH、SONAME |
+| `readelf -s` / `nm` / `nm -D` | 符号表、动态符号 |
+| `readelf -r` / `objdump -r` | 重定位表 |
+| `objdump -d` | 反汇编 |
+| `objdump -s -j SECTION` | 按段取十六进制和 ASCII |
+| `strings -t x` | 字符串池和文件偏移 |
+| `ldd` | 运行时依赖 |
+| `addr2line` | 地址到源码行 |
+| `gdb` | 运行时断点、内存和调用栈 |
+| `python3` | 解析 JSON、过滤、统计 |
+| `jq` | JSON 投影和筛选 |
+| `awk`/`sed` | 文本列处理 |
+| `xxd` | 十六进制查看 |
+
+### 12.2 覆盖表
+
+| 能力 | reify 现状 | 缺口 |
+| --- | --- | --- |
+| 格式/架构 | `detect` | 无 |
+| 段表 | `sections` | 无 |
+| 符号表 | `detect --max-symbols -1`、`symbols[].demangled` | 无 |
+| 动态依赖 | `dynamic.dynamic.libraries` | 目前只填 ELF `DT_NEEDED` |
+| 动态符号 | `dynamic.dynamic.symbols` | 只保证 ELF 完整；PE/Mach-O 未补齐 |
+| 重定位 | `relocs`（地址/类型/符号/值/段） | `.relr.dyn` 未展开；PE/Mach-O 只有基址重定位时未填类型 |
+| 反汇编 | `disasm` | 无 |
+| 段原始内容 | `dump --section` 或 `--addr/--size` | 无 |
+| 字符串池 | `strings`（地址/偏移/长度/编码） | 只做 ASCII/UTF-8/UTF-16；无正则 |
+| 地址到源码 | `addr2line` | 只读输入自带 DWARF；不读 `.gnu_debuglink` 外部文件 |
+| 运行时调试 | 无 | 不做 gdb；不在范围内 |
+| JSON 处理 | `--fields`、`--filter`、`--sort`、`--jq` | 无 |
+| 表格/文本 | `--format table|text` | 无 |
+
+### 12.3 新命令
+
+```bash
+reify relocs <file>
+reify dynamic <file>
+reify strings <file> --min-len 8 --section .rodata --encoding utf8
+reify dump <file> --section .rodata
+reify dump <file> --addr 0x13b5658 --size 32
+reify addr2line <file> --addr 0x13b5658
+```
+
+`relocs` 来源是 `core.Image.Relocations`。ELF 现在记录重定位类型
+（`R_X86_64_*`/`R_AARCH64_*`），并合并 `.rela.dyn` 与 `.rela.plt`。
+`.relr.dyn` 是压缩的相对重定位，初版不展开。
+
+`dynamic` 来源是 `Image.DynamicLibraries` 与动态符号。ELF 读
+`DT_NEEDED`；`dynamic.symbols` 去重后列出 `imported`/`dynamic` 符号。
+
+`strings` 按段扫描可打印 ASCII（0x20–0x7e 和 tab），或按
+`utf16le`/`utf16be` 解码。结果按地址排序，支持 `--limit/--offset`。
+
+`dump` 默认 16 字节一行；`--section` 取整段，`--addr/--size` 取范围；
+`--max-bytes` 默认 1 MiB。
+
+`addr2line` 用 `debug/dwarf` 的 `LineReader.SeekPC`。没有 DWARF 时返回
+`found=false`、`reason=E_NO_DEBUG_INFO`，不编造文件名和行号。
+
+### 12.4 统一输出控制
+
+所有子命令自动带：
+
+- `--fields a,b,c`：只保留列表记录的这些字段。
+- `--filter key=value|key!=value|key>=value|key<=value|key contains value`，
+  可重复；没有运算符时按任意字符串字段包含匹配。
+- `--sort field[:asc|desc]`。
+- `--limit N` / `--offset N`：作用于主列表。
+- `--jq EXPR`：在 filter、fields、sort、分页之后执行。
+- `--format json|table|text`：默认 `json`（紧凑）；`--json` 仍输出缩进
+  信封。
+- `--loader elf|pe|...`：原 `--format` 的加载器选择改名为 `--loader`，
+  避免与输出格式冲突。
+
+处理顺序固定为：
+
+```text
+report -> filter -> fields -> sort -> offset/limit -> jq -> format
+```
+
+`--jq` 包装在 yaklang `common/utils/jq`，底层是已有的
+`github.com/itchyny/gojq v0.12.8`。`Apply` 支持多结果；`ApplyJSON` 输入输出
+都是 JSON 字节。语法错误带字节偏移。
+
+示例：
+
+```bash
+reify sections <file> --jq '.[] | .name'
+reify sections <file> --jq '.sections[] | .name'
+reify constants <file> --value 'Basic realm' --kind string_c --substring \
+  --jq 'map(select(.size > 10)) | length'
+reify sections <file> --fields name,vaddr,file_size --format table
+```
+
+非法表达式：
+
+```text
+reify: usage_error: jq: unexpected EOF at offset 2 (token "")
+examples: --jq '.sections[] | .name' | --jq 'map(select(.size > 4096))' | --jq '[.[] | {addr, kind}]'
+```
+
+### 12.5 验收
+
+| 用例 | reify | 对照工具 |
+| --- | --- | --- |
+| sunshine `.text` | `vaddr=0x20100`、`file_size=20119203` | `readelf -S`：`0000000000020100`、`0x132fea3` |
+| sunshine 重定位 | 2,068 条 | `readelf -r`：`.rela.dyn` 1,878 + `.rela.plt` 190 |
+| opencode 重定位 | 441 条 | `readelf -r`：59 + 382 |
+| sunshine 动态依赖 | 30 个 | `readelf -d | grep NEEDED`：30 |
+| opencode 动态依赖 | 5 个 | `readelf -d | grep NEEDED`：5 |
+| sunshine 字符串 `Basic realm` | `file_offset=0x13b5658` | `strings -t x`：`13b5658` |
+| sunshine dump `0x13b5658` | `42617369 63207265...` | `objdump -s` 同一行 |
+| sunshine addr2line | `E_NO_DEBUG_INFO` | 样本已 strip，无 `.debug_line` |
+| opencode addr2line | `E_NO_DEBUG_INFO` | 样本已 strip |
+| 本地 debug 二进制 addr2line `0x4b63e0` | `hello.go:3` | Go 自带 DWARF |
+| sunshine 字符串池 | 37,351 条（`--min-len 8`） | 无逐条对照，抽样一致 |
+| opencode 字符串池 | 2.38 s，前 3 条来自 `.comment` | `strings` 同前缀 |
+
+「只用 reify」查询示例：
+
+```bash
+ADDR=$(reify constants /usr/bin/sunshine --value 'Basic realm' --kind string_c --substring \
+  --jq '.[0].address')
+reify constrefs /usr/bin/sunshine --address "$ADDR" --progress=false \
+  --fields from_address,ref_type,function_name,instruction --format table
+```
+
+初版限制：
+
+- `gdb` 的运行时能力不做。
+- `.relr.dyn` 未展开；PE/Mach-O 的动态依赖和重定位类型未补齐。
+- `addr2line` 不读 `.gnu_debuglink` 指向的外部 debug 文件。
+- `--jq` 输入是整个报告对象；列表表达式失败时会自动重试主列表，因此
+  `.[]` 和 `.sections[]` 两种写法都可用。

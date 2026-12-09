@@ -91,6 +91,13 @@ reify functions /bin/ls --filter main --json
 reify sections /bin/ls --exec --json
 reify xref /bin/ls --address 0x2590 --json
 reify extract /bin/ls --addr 0x2590 --kind string_c --json
+reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring --json
+reify constrefs /bin/ls --address 0x1f0000 --progress=false --json
+reify relocs /bin/ls --limit 5 --json
+reify dynamic /bin/ls --json
+reify strings /bin/ls --min-len 8 --limit 5 --json
+reify dump /bin/ls --section .rodata --json
+reify sections /bin/ls --fields name,vaddr,executable --format table
 reify mcp
 reify version
 ```

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	corexref "github.com/yaklang/yaklang/common/yak/reify/core/xref"
+
 	"github.com/yaklang/reify/internal/backend/java"
 	"github.com/yaklang/reify/internal/backend/native"
 	"github.com/yaklang/reify/internal/detect"
@@ -81,6 +83,53 @@ type Options struct {
 	// Deterministic clears timing fields so two runs of one input produce
 	// byte-identical JSON.
 	Deterministic bool
+	// ConstantKind, ConstantValue and the bounds select one constant search.
+	ConstantKind            string
+	ConstantValue           string
+	ConstantMinLen          uint64
+	ConstantMaxLen          uint64
+	ConstantSections        []string
+	ConstantEncoding        string
+	ConstantCaseInsensitive bool
+	ConstantSubstring       bool
+	ConstantLimit           int
+	ConstantOffset          int
+	ConstantMaxRawBytes     uint64
+	ConstantMaxPreview      uint64
+	ConstantEndian          string
+	// String pool controls.
+	StringsMinLen   uint64
+	StringsEncoding string
+	StringsSections []string
+	// Dump controls.
+	DumpSection  string
+	DumpAddress  uint64
+	DumpSize     uint64
+	DumpMaxBytes uint64
+	// LineAddress selects addr2line.
+	LineAddress uint64
+	// ListLimit and ListOffset page the strings pool.
+	ListLimit  int
+	ListOffset int
+	// ValidateTargets rejects an address outside a file-backed section.
+	ValidateTargets bool
+	// IncludeRelocations, IncludeDataPointers and IncludeGOT widen an xref
+	// scan. Constrefs turns them on; plain xref keeps them off.
+	IncludeRelocations  bool
+	IncludeDataPointers bool
+	IncludeGOT          bool
+	// Progress receives throttled scan ticks.
+	Progress func(Progress)
+}
+
+// Progress is one scan tick with the service's stable shape.
+type Progress struct {
+	Phase     string
+	Done      uint64
+	Total     uint64
+	Refs      int
+	Functions int
+	ElapsedMS int64
 }
 
 // Detect identifies an input and, for native images, reports symbols and
@@ -487,14 +536,225 @@ func Xref(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 5*time.Minute)
 	defer cancel()
+	var progress func(corexref.Progress)
+	if o.Progress != nil {
+		callback := o.Progress
+		progress = func(p corexref.Progress) {
+			callback(Progress{Phase: p.Phase, Done: p.Done, Total: p.Total, Refs: p.Refs, Functions: p.Functions, ElapsedMS: p.ElapsedMS})
+		}
+	}
 	output, backendErr := native.Xref(runCtx, path, native.Options{
-		Format:  o.Format,
-		Targets: o.Targets,
-		MaxRefs: o.MaxRefs,
+		Format:              o.Format,
+		Targets:             o.Targets,
+		MaxRefs:             o.MaxRefs,
+		ValidateTargets:     o.ValidateTargets,
+		IncludeRelocations:  o.IncludeRelocations,
+		IncludeDataPointers: o.IncludeDataPointers,
+		IncludeGOT:          o.IncludeGOT,
+		Progress:            progress,
 	})
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Constants searches one typed value. Default timeout: 60s.
+func Constants(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("constants")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		report.Kind, report.Format = schema.KindUnknown, "unknown"
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput,
+			fmt.Errorf("constants needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
+	}
+	if o.ConstantValue == "" {
+		return fail(report, schema.CodeUsage, fmt.Errorf("constants requires --value"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Constants(runCtx, path, native.Options{
+		Format: o.Format, ConstantKind: o.ConstantKind, ConstantValue: o.ConstantValue,
+		ConstantMinLen: o.ConstantMinLen, ConstantMaxLen: o.ConstantMaxLen, ConstantSections: o.ConstantSections,
+		ConstantEncoding: o.ConstantEncoding, ConstantCaseInsensitive: o.ConstantCaseInsensitive,
+		ConstantSubstring: o.ConstantSubstring, ConstantLimit: o.ConstantLimit, ConstantOffset: o.ConstantOffset,
+		ConstantMaxRawBytes: o.ConstantMaxRawBytes, ConstantMaxPreview: o.ConstantMaxPreview,
+		ConstantEndian: o.ConstantEndian,
+	})
+	if output != nil {
+		output.Input = input
+		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Relocations lists loader relocations. Default timeout: 60s.
+func Relocations(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("relocs")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("relocs needs a native image"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Relocations(runCtx, path, native.Options{Format: o.Format})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Dynamic lists dynamic dependencies and symbols. Default timeout: 60s.
+func Dynamic(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("dynamic")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("dynamic needs a native image"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Dynamic(runCtx, path, native.Options{Format: o.Format})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Strings extracts printable runs. Default timeout: 60s.
+func Strings(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("strings")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("strings needs a native image"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Strings(runCtx, path, native.Options{
+		Format: o.Format, StringsMinLen: o.StringsMinLen, StringsEncoding: o.StringsEncoding,
+		StringsSections: o.StringsSections, StringsLimit: o.ListLimit, StringsOffset: o.ListOffset,
+	})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Dump renders a section or range as hex and ASCII. Default timeout: 60s.
+func Dump(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("dump")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("dump needs a native image"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Dump(runCtx, path, native.Options{
+		Format: o.Format, DumpSection: o.DumpSection, DumpAddress: o.DumpAddress,
+		DumpSize: o.DumpSize, DumpMaxBytes: o.DumpMaxBytes,
+	})
+	if output != nil {
+		output.Input = input
+		report = output
+	}
+	if backendErr != nil {
+		return fail(report, classify(backendErr), backendErr)
+	}
+	return deterministic(report, o)
+}
+
+// Addr2Line maps one address through DWARF. Default timeout: 60s.
+func Addr2Line(ctx context.Context, path string, o Options) *schema.Report {
+	report := schema.New("addr2line")
+	report.Backend = schema.BackendYaklangReify
+	input, err := describe(path)
+	report.Input = input
+	if err != nil {
+		return fail(report, schema.CodeInputNotFound, err)
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		return fail(report, schema.CodeBackendFailed, err)
+	}
+	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind != schema.KindNative {
+		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("addr2line needs a native image"))
+	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	output, backendErr := native.Addr2Line(runCtx, path, native.Options{Format: o.Format, LineAddress: o.LineAddress})
+	if output != nil {
+		output.Input = input
 		report = output
 	}
 	if backendErr != nil {

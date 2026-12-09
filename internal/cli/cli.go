@@ -85,8 +85,22 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return runXref(ctx, rest, env)
 	case "extract":
 		return runExtract(ctx, rest, env)
+	case "constants":
+		return runConstants(ctx, rest, env)
+	case "constrefs":
+		return runConstrefs(ctx, rest, env)
 	case "java":
 		return runJava(ctx, rest, env)
+	case "relocs":
+		return runRelocs(ctx, rest, env)
+	case "dynamic":
+		return runDynamic(ctx, rest, env)
+	case "strings":
+		return runStrings(ctx, rest, env)
+	case "dump":
+		return runDump(ctx, rest, env)
+	case "addr2line":
+		return runAddr2Line(ctx, rest, env)
 	case "mcp":
 		return runMCP(ctx, rest, env)
 	default:
@@ -106,7 +120,7 @@ func containsHelp(args []string) bool {
 }
 
 var commandHelp = map[string]string{
-	"detect": `usage: reify detect <file> [--json] [--format F] [--max-symbols N] [--symbols-offset N] [--detail full|body|summary]
+	"detect": `usage: reify detect <file> [--json] [--loader F] [--max-symbols N] [--symbols-offset N] [--detail full|body|summary]
 
 Identify a native image and report format, architecture, language, symbols,
 sections and the recovered function table.
@@ -119,8 +133,10 @@ Recover aggregate layouts from SSA memory facts.
                    [--section NAME] [--callees] [--callers] [--class-scope [--class-scope-limit N]]
                    [--strict-boundary] [--detail full|body|summary] [--json]
 
-Render one representation layer. With --func, a heuristic boundary is extended
-to the next trusted start unless --strict-boundary is set.
+Render one representation layer. With --func only that function body is parsed;
+--callees, --callers and --class-scope add metadata to related_functions and do
+not parse another body. A heuristic boundary is extended to the next trusted
+start unless --strict-boundary is set.
 `,
 	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N] [--strict-boundary] [--detail full|body|summary] [--json]
 
@@ -136,10 +152,29 @@ symbol table does not carry. --limit -1 prints all.
 List image sections with vaddr, file offset, sizes, flags, executable and
 file_backed facts.
 `,
-	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--max-refs N] [--json]
+	"xref": `usage: reify xref <file> --address 0xADDR[,0xADDR...] [--max-refs N]
+                    [--relocations] [--data-pointers] [--got] [--progress=false] [--json]
 
 List direct references to the requested image addresses. Hits carry the
-containing function and a confidence of exact or heuristic.
+containing function and a confidence of exact or heuristic. Progress is printed
+to stderr by default.
+`,
+	"constants": `usage: reify constants <file> --value VALUE [--kind KIND] [--min-len N] [--max-len N]
+                        [--section NAME] [--encoding utf8|ascii|utf16le|utf16be]
+                        [--case-sensitive=false] [--substring] [--limit N] [--offset N]
+                        [--max-raw-bytes N] [--max-preview N] [--json]
+
+Search one exact value (or a substring) in file-backed sections. Kinds reuse
+extract: string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32,
+f64, ptr. Matches carry address, file offset, section, preview, raw_hex and a
+same-value group id.
+`,
+	"constrefs": `usage: reify constrefs <file> --address 0xADDR [--max-refs N] [--json]
+
+Find references to a constant address through the same xref scan. Relocations,
+GOT/PLT slots and data pointers are enabled by default. Output is the xref
+structure: from_address, function_address, function_name, instruction, ref_type,
+section and confidence.
 `,
 	"extract": `usage: reify extract <file> --addr 0xADDR [--kind KIND] [--size N] [--max-bytes N]
                      [--endian auto|little|big] [--file-offset] [--json]
@@ -148,6 +183,29 @@ Decode one typed value at a virtual address or file offset. Kinds:
 string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64,
 ptr, cstr_ptr. Address errors are reported as E_ADDR_UNMAPPED,
 E_ADDR_OUT_OF_RANGE or E_TRUNCATED.
+`,
+	"relocs": `usage: reify relocs <file> [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+
+List loader relocations: address, type, symbol, value and section.
+`,
+	"dynamic": `usage: reify dynamic <file> [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+
+List dynamic dependencies (DT_NEEDED) and dynamic symbols.
+`,
+	"strings": `usage: reify strings <file> [--min-len N] [--section NAME ...] [--encoding ascii|utf8|utf16le|utf16be]
+                       [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+
+Extract printable runs with address, file offset, section, length and encoding.
+`,
+	"dump": `usage: reify dump <file> [--section NAME | --addr A --size N] [--max-bytes N]
+                    [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+
+Render a section or address range as 16-byte hex rows with ASCII.
+`,
+	"addr2line": `usage: reify addr2line <file> --addr 0xADDR [--format json|table|text] [--jq EXPR] [--json]
+
+Map an address through DWARF line tables. Without debug info the answer carries
+E_NO_DEBUG_INFO instead of a fabricated file and line.
 `,
 	"java": `usage: reify java <file.class|file.jar|dir> [--class NAME] [--source] [--max-classes N] [--offset N] [--verbose] [--json]
 `,
@@ -178,6 +236,13 @@ Commands:
   sections  list image sections with vaddr, offset, flags and permissions
   xref      list direct references to an address
   extract   decode one typed value (string, integer, float, pointer) at an address
+  constants search a string or numeric constant across sections
+  constrefs find references to a constant address (xref with reloc/GOT/data sources)
+  strings   extract printable string runs with addresses
+  relocs    list loader relocations
+  dynamic   list dynamic dependencies and symbols
+  dump      dump a section or range as hex and ASCII
+  addr2line map an address through DWARF line info
   java      list classes and methods in .class/.jar, or decompile one class
   mcp       run the MCP server on stdio
   version   print the version
@@ -200,20 +265,35 @@ Exit codes:
 // flags is a tiny wrapper that allows flags before and after positionals, as
 // in "reify structs /bin/ls --json".
 type flags struct {
-	set *flag.FlagSet
+	set          *flag.FlagSet
+	fields       *string
+	filters      stringList
+	outputFormat *string
+	sortField    *string
+	jq           *string
+	limit        *int
+	offset       *int
 }
 
 func newFlags(name string) *flags {
 	set := flag.NewFlagSet(name, flag.ContinueOnError)
 	set.SetOutput(io.Discard)
 	set.Usage = func() {}
-	return &flags{set: set}
+	f := &flags{set: set}
+	f.fields = set.String("fields", "", "comma-separated field projection for list records")
+	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
+	f.outputFormat = set.String("format", "json", "output format: json, table or text")
+	f.sortField = set.String("sort", "", "sort the primary list by field[:asc|desc]")
+	f.jq = set.String("jq", "", "apply a jq expression after filter and fields, for example '.sections[] | .name'")
+	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
+	f.offset = set.Int("offset", 0, "skip the first N records of the primary list")
+	return f
 }
 
 func (f *flags) JSON() *bool      { return f.set.Bool("json", false, "print the unified JSON envelope") }
 func (f *flags) Timeout() *string { return f.set.String("timeout", "10m", "per-call deadline") }
-func (f *flags) Format() *string {
-	return f.set.String("format", "", "force a native loader: elf, pe, macho, coff, archive, mz")
+func (f *flags) Loader() *string {
+	return f.set.String("loader", "", "force a native loader: elf, pe, macho, coff, archive, mz")
 }
 func (f *flags) MaxSymbols() *int {
 	return f.set.Int("max-symbols", 500, "maximum symbols in the report; 0 keeps the default, -1 removes the cap")
@@ -221,12 +301,9 @@ func (f *flags) MaxSymbols() *int {
 func (f *flags) SymbolsOffset() *int {
 	return f.set.Int("symbols-offset", 0, "skip the first N symbols before the cap applies")
 }
-func (f *flags) Limit() *int {
-	return f.set.Int("limit", 200, "maximum functions in the report; 0 or -1 means all")
-}
-func (f *flags) Filter() *string {
-	return f.set.String("filter", "", "keep functions whose name or address contains this text")
-}
+func (f *flags) Limit() *int { return f.limit }
+
+func (f *flags) Filter() *stringList { return &f.filters }
 func (f *flags) Addr() *string {
 	return f.set.String("addr", "", "virtual address or file offset to decode")
 }
@@ -278,6 +355,70 @@ func (f *flags) ExecOnly() *bool {
 func (f *flags) MaxRefs() *int {
 	return f.set.Int("max-refs", 0, "cap the number of xref hits")
 }
+
+func (f *flags) Value() *string {
+	return f.set.String("value", "", "constant value to search: text, decimal or 0x hex")
+}
+
+func (f *flags) MinLen() *uint64 {
+	return f.set.Uint64("min-len", 0, "minimum matched value size in bytes")
+}
+
+func (f *flags) MaxLen() *uint64 {
+	return f.set.Uint64("max-len", 0, "maximum matched value size in bytes")
+}
+
+func (f *flags) Sections() *stringList {
+	values := &stringList{}
+	f.set.Var(values, "section", "restrict a constant search to this section; repeatable")
+	return values
+}
+
+func (f *flags) Encoding() *string {
+	return f.set.String("encoding", "utf8", "string encoding: utf8, ascii, utf16le or utf16be")
+}
+
+func (f *flags) CaseSensitive() *bool {
+	return f.set.Bool("case-sensitive", true, "match string case exactly")
+}
+
+func (f *flags) Substring() *bool {
+	return f.set.Bool("substring", false, "match the value as a substring instead of the whole value")
+}
+
+func (f *flags) MaxRawBytes() *uint64 {
+	return f.set.Uint64("max-raw-bytes", 0, "bound raw_hex; 0 uses 64")
+}
+
+func (f *flags) MaxPreview() *uint64 {
+	return f.set.Uint64("max-preview", 0, "bound preview text; 0 uses 80")
+}
+
+func (f *flags) Progress() *bool {
+	return f.set.Bool("progress", true, "print scan progress to stderr")
+}
+
+func (f *flags) Relocations() *bool {
+	return f.set.Bool("relocations", false, "include relocation-table references in xref")
+}
+
+func (f *flags) DataPointers() *bool {
+	return f.set.Bool("data-pointers", false, "include pointer-sized data references in xref")
+}
+
+func (f *flags) GOT() *bool {
+	return f.set.Bool("got", false, "include GOT/PLT slot references in xref")
+}
+
+// stringList is a repeatable string flag.
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(value string) error {
+	*s = append(*s, value)
+	return nil
+}
 func (f *flags) MinFields() *int {
 	return f.set.Int("min-fields", 0, "minimum recovered field count; 0 keeps the backend default of 2")
 }
@@ -318,9 +459,7 @@ func (f *flags) Save() *string {
 func (f *flags) Struct() *string {
 	return f.set.String("struct", "", "select one recovered structure by id or name")
 }
-func (f *flags) Offset() *int {
-	return f.set.Int("offset", 0, "skip the first N structures or classes")
-}
+func (f *flags) Offset() *int { return f.offset }
 func (f *flags) Deterministic() *bool {
 	return f.set.Bool("deterministic", false, "clear timing fields for byte-identical repeat runs")
 }

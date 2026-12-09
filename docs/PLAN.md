@@ -40,11 +40,19 @@ reify/
 | `sections <path>` | native 文件 | 段表（vaddr/offset/flags/executable） | 同上 |
 | `xref <path> --address A` | native 文件 | 引用 A 的指令与所属函数 | 同上 |
 | `extract <path> --addr A --kind K` | native 文件 | 按类型解码一个值 | 同上 |
+| `constants <path> --value V --kind K` | native 文件 | 常量搜索 | 同上 |
+| `constrefs <path> --address A` | native 文件 | 常量引用（复用 xref） | 同上 |
+| `relocs <path>` | native 文件 | 重定位表 | 同上 |
+| `dynamic <path>` | native 文件 | 动态依赖与动态符号 | 同上 |
+| `strings <path>` | native 文件 | 字符串池 | 同上 |
+| `dump <path>` | native 文件 | 段/范围十六进制与 ASCII | 同上 |
+| `addr2line <path> --addr A` | native 文件 | DWARF 文件+行号 | 同上 |
 | `java <jar|class|dir>` | Java 输入 | 类/方法表；`--source` 单类源码 | 同上 + `class_not_found` |
 | `mcp` | stdio | JSON-RPC | 0/1/2/5 |
 
-公共参数：`--json`、`--detail`、`--save`、`--deterministic`、`--timeout`。
-native 参数：`--format`、`--max-symbols`、`--symbols-offset`、`--func`、
+公共参数：`--json`、`--detail`、`--save`、`--deterministic`、`--timeout`、
+`--fields`、`--filter`、`--format json|table|text`、`--sort`、`--jq`。
+native 参数：`--loader`、`--max-symbols`、`--symbols-offset`、`--func`、
 `--address`、`--size`、`--asm-syntax`、`--section`、`--callers`、`--callees`、
 `--class-scope`、`--class-scope-limit`、`--strict-boundary`、`--data`。
 functions：`--filter`、`--limit`、`--offset`。sections：`--name`、`--exec`。

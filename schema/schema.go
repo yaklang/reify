@@ -64,10 +64,25 @@ type Report struct {
 
 	Symbols   []Symbol   `json:"symbols,omitempty"`
 	Functions []Function `json:"functions,omitempty"`
-	Structs   []Struct   `json:"structs,omitempty"`
-	Stack     []StackVar `json:"stack,omitempty"`
-	Sections  []Section  `json:"sections,omitempty"`
-	Xrefs     []Xref     `json:"xrefs,omitempty"`
+	// RelatedFunctions lists callers, callees or class methods without parsing
+	// their bodies.
+	RelatedFunctions []RelatedFunction `json:"related_functions,omitempty"`
+	Structs          []Struct          `json:"structs,omitempty"`
+	Stack            []StackVar        `json:"stack,omitempty"`
+	Sections         []Section         `json:"sections,omitempty"`
+	Xrefs            []Xref            `json:"xrefs,omitempty"`
+	Constants        []Constant        `json:"constants,omitempty"`
+	Relocations      []Relocation      `json:"relocations,omitempty"`
+	Dynamic          *DynamicInfo      `json:"dynamic,omitempty"`
+	Strings          []StringRecord    `json:"strings,omitempty"`
+	Dump             *DumpResult       `json:"dump,omitempty"`
+	Line             *LineInfo         `json:"line,omitempty"`
+	// ConstantError carries the stable engine code when a constant search
+	// fails. Report.Error stays the command-level usage/backend code.
+	ConstantError *ExtractError `json:"constant_error,omitempty"`
+	// ConstantGroup is the same-value group id for every match.
+	ConstantGroup      string `json:"constant_group,omitempty"`
+	ConstantGroupCount int    `json:"constant_group_count,omitempty"`
 
 	// Incomplete lists functions that could not be decoded in a multi-function
 	// request. The rest of the answer stays valid.
@@ -114,6 +129,7 @@ type Symbol struct {
 	Size      uint64 `json:"size,omitempty"`
 	Kind      string `json:"kind,omitempty"`
 	Imported  bool   `json:"imported,omitempty"`
+	Dynamic   bool   `json:"dynamic,omitempty"`
 	Library   string `json:"library,omitempty"`
 	Source    string `json:"source,omitempty"`
 }
@@ -151,14 +167,96 @@ type Section struct {
 
 // Xref is one direct reference to the requested address.
 type Xref struct {
+	// From is the compatibility spelling. FromAddress is the canonical field;
+	// both carry the same value in an emitted report.
 	From           uint64 `json:"from"`
+	FromAddress    uint64 `json:"from_address"`
 	To             uint64 `json:"to"`
 	Kind           string `json:"kind"`
+	RefType        string `json:"ref_type,omitempty"`
 	Instruction    string `json:"instruction,omitempty"`
+	Bytes          string `json:"bytes,omitempty"`
+	Size           int    `json:"size,omitempty"`
+	Section        string `json:"section,omitempty"`
 	Function       uint64 `json:"function,omitempty"`
 	FunctionName   string `json:"function_name,omitempty"`
 	BoundarySource string `json:"boundary_source,omitempty"`
 	Confidence     string `json:"confidence"`
+}
+
+// Relocation is one loader-written fix.
+type Relocation struct {
+	Address    uint64 `json:"address"`
+	FileOffset uint64 `json:"file_offset,omitempty"`
+	Type       string `json:"type,omitempty"`
+	Symbol     string `json:"symbol,omitempty"`
+	Value      uint64 `json:"value,omitempty"`
+	Section    string `json:"section,omitempty"`
+}
+
+// DynamicInfo is the dynamic dependency and symbol surface.
+type DynamicInfo struct {
+	Libraries []string `json:"libraries,omitempty"`
+	Symbols   []Symbol `json:"symbols,omitempty"`
+}
+
+// StringRecord is one printable run extracted from a section.
+type StringRecord struct {
+	Address    uint64 `json:"address"`
+	FileOffset uint64 `json:"file_offset"`
+	Section    string `json:"section"`
+	Length     uint64 `json:"length"`
+	Encoding   string `json:"encoding"`
+	Value      string `json:"value"`
+}
+
+// DumpLine is one hex row.
+type DumpLine struct {
+	Address uint64 `json:"address"`
+	Hex     string `json:"hex"`
+	ASCII   string `json:"ascii"`
+}
+
+// DumpResult is one section or address range dump.
+type DumpResult struct {
+	Address    uint64     `json:"address"`
+	FileOffset uint64     `json:"file_offset"`
+	Section    string     `json:"section,omitempty"`
+	Size       uint64     `json:"size"`
+	Lines      []DumpLine `json:"lines"`
+}
+
+// LineInfo is one addr2line answer.
+type LineInfo struct {
+	Address  uint64 `json:"address"`
+	Found    bool   `json:"found"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Function string `json:"function,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// RelatedFunction is a caller, callee or class method reported beside a
+// focused lift. It is metadata: the function body was not parsed.
+type RelatedFunction struct {
+	Address  uint64 `json:"address,omitempty"`
+	Name     string `json:"name"`
+	Relation string `json:"relation"`
+}
+
+// Constant is one searched value and its provenance.
+type Constant struct {
+	Address        uint64 `json:"address"`
+	FileOffset     uint64 `json:"file_offset"`
+	Section        string `json:"section,omitempty"`
+	Kind           string `json:"kind"`
+	Size           uint64 `json:"size"`
+	Preview        string `json:"preview,omitempty"`
+	RawHex         string `json:"raw_hex,omitempty"`
+	RawBytes       uint64 `json:"raw_bytes,omitempty"`
+	RawTruncated   bool   `json:"raw_truncated,omitempty"`
+	SameValueGroup string `json:"same_value_group,omitempty"`
+	SameValueCount int    `json:"same_value_count,omitempty"`
 }
 
 // ExtractedData is one value decoded from a file address.
@@ -311,6 +409,11 @@ type Stats struct {
 	LowIRValues        int            `json:"lowir_values,omitempty"`
 	Sections           int            `json:"sections,omitempty"`
 	XrefsTotal         int            `json:"xrefs_total,omitempty"`
+	ConstantsTotal     int            `json:"constants_total,omitempty"`
+	RelocationsTotal   int            `json:"relocations_total,omitempty"`
+	StringsTotal       int            `json:"strings_total,omitempty"`
+	DynamicSymbols     int            `json:"dynamic_symbols_total,omitempty"`
+	ConstantGroups     int            `json:"constant_groups,omitempty"`
 	ElapsedMS          int64          `json:"elapsed_ms,omitempty"`
 	LiftMS             int64          `json:"lift_ms,omitempty"`
 	RecoverMS          int64          `json:"recover_ms,omitempty"`
