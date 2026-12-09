@@ -466,8 +466,9 @@ Examples:
 
 Every result has `structuredContent` and `content[0].text`. If `isError=true`,
 read `structuredContent.error.code` before giving up. MCP defaults to
-`detail=summary`; set `detail=body` or `detail=full` when you need indexes or
-rendered text. MCP has no file side effect for `--save`/`--data external`.
+`detail=summary`; `reify_explain` keeps the full merged result when `detail` is
+omitted. Set `detail=body` or `detail=full` when you need indexes or rendered
+text. MCP has no file side effect for `--save`/`--data external`.
 
 ## Budget guidance
 
