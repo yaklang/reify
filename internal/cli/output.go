@@ -16,6 +16,7 @@ import (
 
 // outputOptions is the projection/filter/format layer shared by every command.
 type outputOptions struct {
+	Primary string
 	Fields  []string
 	Filters []string
 	Format  string
@@ -27,6 +28,7 @@ type outputOptions struct {
 
 func (f *flags) OutputOptions() *outputOptions {
 	return &outputOptions{
+		Primary: f.command,
 		Fields:  splitList(*f.fields),
 		Filters: []string(f.filters),
 		Format:  strings.ToLower(strings.TrimSpace(*f.outputFormat)),
@@ -76,7 +78,7 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 	if err != nil {
 		// A list command is most often queried as ".[] | .field". If the whole
 		// envelope does not support the expression, retry on its primary list.
-		if primary, ok := primaryArray(root); ok {
+		if primary, ok := primaryArrayFor(root, options.Primary); ok {
 			if retried, retryErr := jqutil.Apply(options.JQ, primary); retryErr == nil {
 				values, err = retried, nil
 			}
@@ -261,10 +263,17 @@ func projectObjectArrays(object map[string]any, fields []string) {
 	}
 }
 
-func primaryArray(root any) (any, bool) {
+func primaryArrayFor(root any, command string) (any, bool) {
 	object, ok := root.(map[string]any)
 	if !ok {
 		return nil, false
+	}
+	if key := primaryKey(command); key != "" {
+		if value, ok := lookupField(object, key); ok {
+			if array, ok := value.([]any); ok {
+				return array, true
+			}
+		}
 	}
 	for _, candidate := range primaryArrays {
 		if value, ok := object[candidate].([]any); ok && len(value) > 0 {
@@ -274,15 +283,49 @@ func primaryArray(root any) (any, bool) {
 	return nil, false
 }
 
+func primaryKey(command string) string {
+	switch command {
+	case "constants":
+		return "constants"
+	case "xref", "constrefs":
+		return "xrefs"
+	case "strings":
+		return "strings"
+	case "relocs":
+		return "relocations"
+	case "functions":
+		return "functions"
+	case "sections":
+		return "sections"
+	case "symbols", "detect":
+		return "symbols"
+	case "dump":
+		return "dump.lines"
+	case "dynamic":
+		return "dynamic.symbols"
+	default:
+		return ""
+	}
+}
+
 var primaryArrays = []string{"constants", "xrefs", "strings", "relocations", "functions", "sections", "symbols", "related_functions", "dynamic_symbols", "lines"}
 
 func applyPagingAndSort(object map[string]any, options *outputOptions) {
 	key := ""
 	var array []any
-	for _, candidate := range primaryArrays {
-		if value, ok := object[candidate].([]any); ok && len(value) > 0 {
-			key, array = candidate, value
-			break
+	if candidate := primaryKey(options.Primary); candidate != "" {
+		if value, ok := lookupField(object, candidate); ok {
+			if list, ok := value.([]any); ok && len(list) > 0 {
+				key, array = candidate, list
+			}
+		}
+	}
+	if key == "" {
+		for _, candidate := range primaryArrays {
+			if value, ok := object[candidate].([]any); ok && len(value) > 0 {
+				key, array = candidate, value
+				break
+			}
 		}
 	}
 	if key == "" {
@@ -313,7 +356,20 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 	if options.Limit > 0 && len(array) > options.Limit {
 		array = array[:options.Limit]
 	}
-	object[key] = array
+	setPath(object, key, array)
+}
+
+func setPath(object map[string]any, path string, value any) {
+	parts := strings.Split(path, ".")
+	current := object
+	for _, part := range parts[:len(parts)-1] {
+		next, ok := current[part].(map[string]any)
+		if !ok {
+			return
+		}
+		current = next
+	}
+	current[parts[len(parts)-1]] = value
 }
 
 func compareValues(left, right any) bool {
@@ -325,12 +381,12 @@ func compareValues(left, right any) bool {
 	return fmt.Sprint(left) < fmt.Sprint(right)
 }
 
-func writeTransformed(w io.Writer, value any, format string) error {
+func writeTransformed(w io.Writer, value any, format, primary string) error {
 	switch format {
 	case "table":
-		return writeTable(w, value)
+		return writeTable(w, value, primary)
 	case "text":
-		return writeText(w, value)
+		return writeText(w, value, primary)
 	default:
 		encoder := json.NewEncoder(w)
 		encoder.SetEscapeHTML(false)
@@ -338,19 +394,19 @@ func writeTransformed(w io.Writer, value any, format string) error {
 	}
 }
 
-func writeTable(w io.Writer, value any) error {
+func writeTable(w io.Writer, value any, command string) error {
 	if object, ok := value.(map[string]any); ok {
-		if primary, ok := primaryArray(object); ok {
-			value = primary
+		if list, ok := primaryArrayFor(object, command); ok {
+			value = list
 		}
 	}
 	array, ok := value.([]any)
 	if !ok || len(array) == 0 {
-		return writeTransformed(w, value, "json")
+		return writeTransformed(w, value, "json", command)
 	}
 	first, ok := array[0].(map[string]any)
 	if !ok {
-		return writeTransformed(w, value, "json")
+		return writeTransformed(w, value, "json", command)
 	}
 	columns := make([]string, 0, len(first))
 	for key := range first {
@@ -400,10 +456,10 @@ func tableCell(value any) string {
 	}
 }
 
-func writeText(w io.Writer, value any) error {
+func writeText(w io.Writer, value any, command string) error {
 	if object, ok := value.(map[string]any); ok {
-		if primary, ok := primaryArray(object); ok {
-			value = primary
+		if list, ok := primaryArrayFor(object, command); ok {
+			value = list
 		}
 	}
 	switch typed := value.(type) {

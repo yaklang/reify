@@ -88,7 +88,11 @@ func runStructs(ctx context.Context, args []string, env Env) int {
 }
 
 func runLift(ctx context.Context, args []string, env Env) int {
-	f := newFlags("lift")
+	return runLiftCommand(ctx, args, env, "lift")
+}
+
+func runLiftCommand(ctx context.Context, args []string, env Env, command string) int {
+	f := newFlags(command)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	format := f.Loader()
@@ -112,14 +116,14 @@ func runLift(ctx context.Context, args []string, env Env) int {
 	deterministic := f.Deterministic()
 	positionals, err := f.parse(args)
 	if err != nil {
-		return usageFail("lift", env, *jsonOut, err)
+		return usageFail(command, env, *jsonOut, err)
 	}
 	if len(positionals) != 1 {
-		return usageFail("lift", env, *jsonOut, fmt.Errorf("lift requires exactly one input\nusage: reify lift <file> --mode ssair"))
+		return usageFail(command, env, *jsonOut, fmt.Errorf("%s requires exactly one input\nusage: reify %s <file> --mode ssair", command, command))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
-		return usageFail("lift", env, *jsonOut, err)
+		return usageFail(command, env, *jsonOut, err)
 	}
 	if *dataMode != "inline" && *dataMode != "external" {
 		return usageFail("lift", env, *jsonOut, fmt.Errorf("--data must be inline or external"))
@@ -152,6 +156,7 @@ func runLift(ctx context.Context, args []string, env Env) int {
 			report.Fail(schema.CodeInternal, err.Error())
 		}
 	}
+	report.Command = command
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderLift(report, env.Stdout, *mode) })
 }
@@ -251,14 +256,6 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	timeout := f.Timeout()
 	f.timeoutDefault("2m")
 	format := f.Loader()
-	filters := f.Filter()
-	filterText := ""
-	if len(*filters) > 0 {
-		filterText = (*filters)[0]
-		if strings.ContainsAny(filterText, "=<>") {
-			filterText = ""
-		}
-	}
 	limit := f.Limit()
 	offset := f.Offset()
 	detail := f.Detail()
@@ -274,6 +271,13 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
 		return usageFail("functions", env, *jsonOut, err)
+	}
+	filterText := ""
+	if filters := f.Filter(); len(*filters) > 0 {
+		filterText = (*filters)[0]
+		if strings.ContainsAny(filterText, "=<>") {
+			filterText = ""
+		}
 	}
 	report := service.Functions(ctx, positionals[0], service.Options{
 		Timeout:        duration,
@@ -409,6 +413,10 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("constants", env, *jsonOut, err)
 	}
+	limitValue := *limit
+	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
+		limitValue = -1
+	}
 	report := service.Constants(ctx, positionals[0], service.Options{
 		Timeout:                 duration,
 		Format:                  *format,
@@ -420,7 +428,7 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 		ConstantEncoding:        *encoding,
 		ConstantCaseInsensitive: !*caseSensitive,
 		ConstantSubstring:       *substring,
-		ConstantLimit:           *limit,
+		ConstantLimit:           limitValue,
 		ConstantOffset:          *offset,
 		ConstantMaxRawBytes:     *maxRawBytes,
 		ConstantMaxPreview:      *maxPreview,
@@ -491,6 +499,42 @@ func progressReporter(command string, env Env, enabled bool) func(service.Progre
 		}
 		fmt.Fprintf(env.Stderr, "[%s] %s functions=%d refs=%d elapsed=%.1fs\n", command, p.Phase, p.Functions, p.Refs, seconds)
 	}
+}
+
+func runSymbols(ctx context.Context, args []string, env Env) int {
+	f := newFlags("symbols")
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("60s")
+	format := f.Loader()
+	maxSymbols := f.MaxSymbols()
+	*maxSymbols = -1
+	symbolsOffset := f.SymbolsOffset()
+	detail := f.Detail()
+	save := f.Save()
+	deterministic := f.Deterministic()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("symbols", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("symbols", env, *jsonOut, fmt.Errorf("symbols requires exactly one input"))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("symbols", env, *jsonOut, err)
+	}
+	report := service.Detect(ctx, positionals[0], service.Options{
+		Timeout: duration, Format: *format, MaxSymbols: *maxSymbols, SymbolsOffset: *symbolsOffset,
+		Deterministic: *deterministic,
+	})
+	report.Command = "symbols"
+	report = finish(report, *detail, *save)
+	return emit(report, *jsonOut, f, env, func() { renderSymbols(report, env.Stdout) })
+}
+
+func runSource(ctx context.Context, args []string, env Env) int {
+	return runLiftCommand(ctx, append([]string{"--mode", "source"}, args...), env, "source")
 }
 
 func runRelocs(ctx context.Context, args []string, env Env) int {
@@ -568,9 +612,13 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("strings", env, *jsonOut, err)
 	}
+	limitValue := *limit
+	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
+		limitValue = -1
+	}
 	report := service.Strings(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, StringsMinLen: *minLen, StringsSections: *sections,
-		StringsEncoding: *encoding, ListLimit: *limit, ListOffset: *offset, Deterministic: *deterministic,
+		StringsEncoding: *encoding, ListLimit: limitValue, ListOffset: *offset, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderStrings(report, env.Stdout) })
@@ -823,12 +871,12 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		(report.Dump != nil || report.Line != nil || report.Dynamic != nil):
 		render()
 	case format == "table" || format == "text":
-		if err := writeTransformed(env.Stdout, value, format); err != nil {
+		if err := writeTransformed(env.Stdout, value, format, options.Primary); err != nil {
 			fmt.Fprintf(env.Stderr, "reify: encode %s: %v\n", format, err)
 			return ExitInternal
 		}
 	case format == "json":
-		if err := writeTransformed(env.Stdout, value, "json"); err != nil {
+		if err := writeTransformed(env.Stdout, value, "json", options.Primary); err != nil {
 			fmt.Fprintf(env.Stderr, "reify: encode json: %v\n", err)
 			return ExitInternal
 		}

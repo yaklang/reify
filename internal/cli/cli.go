@@ -101,6 +101,10 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return runDump(ctx, rest, env)
 	case "addr2line":
 		return runAddr2Line(ctx, rest, env)
+	case "symbols":
+		return runSymbols(ctx, rest, env)
+	case "source":
+		return runSource(ctx, rest, env)
 	case "mcp":
 		return runMCP(ctx, rest, env)
 	default:
@@ -207,6 +211,14 @@ Render a section or address range as 16-byte hex rows with ASCII.
 Map an address through DWARF line tables. Without debug info the answer carries
 E_NO_DEBUG_INFO instead of a fabricated file and line.
 `,
+	"symbols": `usage: reify symbols <file> [--max-symbols N] [--symbols-offset N] [--fields F] [--filter K=V] [--jq EXPR] [--json]
+
+List symbols, including dynamic symbols and demangled C++ names.
+`,
+	"source": `usage: reify source <file> --func NAME|--address A --size N [--detail body|summary] [--json]
+
+Lift one function to pseudo-C reconstructed from SSA. Alias for lift --mode source.
+`,
 	"java": `usage: reify java <file.class|file.jar|dir> [--class NAME] [--source] [--max-classes N] [--offset N] [--verbose] [--json]
 `,
 	"mcp": `usage: reify mcp
@@ -233,6 +245,7 @@ Commands:
   lift      lift code to asm, lowir, ssair or source
   disasm    render assembly (shorthand for lift --mode asm)
   functions list recovered function boundaries (symbols, .eh_frame, scan)
+  symbols   list symbols with address, size, kind and demangled name
   sections  list image sections with vaddr, offset, flags and permissions
   xref      list direct references to an address
   extract   decode one typed value (string, integer, float, pointer) at an address
@@ -243,6 +256,7 @@ Commands:
   dynamic   list dynamic dependencies and symbols
   dump      dump a section or range as hex and ASCII
   addr2line map an address through DWARF line info
+  source    lift one function to pseudo-C (alias: lift --mode source)
   java      list classes and methods in .class/.jar, or decompile one class
   mcp       run the MCP server on stdio
   version   print the version
@@ -265,6 +279,7 @@ Exit codes:
 // flags is a tiny wrapper that allows flags before and after positionals, as
 // in "reify structs /bin/ls --json".
 type flags struct {
+	command      string
 	set          *flag.FlagSet
 	fields       *string
 	filters      stringList
@@ -279,13 +294,16 @@ func newFlags(name string) *flags {
 	set := flag.NewFlagSet(name, flag.ContinueOnError)
 	set.SetOutput(io.Discard)
 	set.Usage = func() {}
-	f := &flags{set: set}
+	f := &flags{command: name, set: set}
 	f.fields = set.String("fields", "", "comma-separated field projection for list records")
 	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
 	f.outputFormat = set.String("format", "json", "output format: json, table or text")
 	f.sortField = set.String("sort", "", "sort the primary list by field[:asc|desc]")
 	f.jq = set.String("jq", "", "apply a jq expression after filter and fields, for example '.sections[] | .name'")
 	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
+	if name == "detect" || name == "symbols" {
+		*f.limit = -1
+	}
 	f.offset = set.Int("offset", 0, "skip the first N records of the primary list")
 	return f
 }

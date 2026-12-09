@@ -376,3 +376,16 @@ func renderLine(report *schema.Report, w io.Writer) {
 	}
 	fmt.Fprintf(w, "0x%x: %s:%d\n", line.Address, line.File, line.Line)
 }
+
+func renderSymbols(report *schema.Report, w io.Writer) {
+	if report == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ADDRESS\tKIND\tSIZE\tNAME\tDEMANGLED")
+	for _, item := range report.Symbols {
+		fmt.Fprintf(tw, "0x%x\t%s\t%d\t%s\t%s\n", item.Address, item.Kind, item.Size, item.Name, item.Demangled)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(w, "Symbols: %d\n", len(report.Symbols))
+}
