@@ -76,7 +76,7 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		fields = append(fields, field)
 	}
 	result := &schema.TableResult{
-		Address: o.TableAddress, Stride: o.TableStride, Count: effectiveCount,
+		Address: o.TableAddress, Stride: o.TableStride, Count: 0,
 		RequestedCount: requestedCount, AvailableBytes: available, Fields: fields,
 		Truncated: effectiveCount < requestedCount,
 	}
@@ -85,6 +85,12 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	}
 	for row := 0; row < effectiveCount; row++ {
 		base := row * int(o.TableStride)
+		result.RowsScanned++
+		if !o.TableAllowZeroRows && allZeroBytes(data[base:base+int(o.TableStride)]) {
+			result.Terminated = true
+			result.Terminator = &schema.TableTerminator{Row: row, Address: o.TableAddress + uint64(base)}
+			break
+		}
 		values := map[string]any{}
 		for _, field := range fields {
 			offset := base + int(field.Offset)
@@ -127,8 +133,18 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		}
 		result.Rows = append(result.Rows, values)
 	}
+	result.Count = len(result.Rows)
 	report.Table = result
 	return report, nil
+}
+
+func allZeroBytes(data []byte) bool {
+	for _, value := range data {
+		if value != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func parseTableField(spec string) (schema.TableField, error) {

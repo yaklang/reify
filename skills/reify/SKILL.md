@@ -143,9 +143,12 @@ ADDR=0x13b5658
 reify extract "$FILE" --addr "$ADDR" --kind string_c --max-bytes 256 --context 8 --json
 ```
 
-**Read:** `extract.address`, `extract.file_offset`, `extract.section`,
-`extract.section_offset`, `extract.string_value`, `extract.uint_value`,
-`extract.pointer_value`, `extract.raw_bytes` and `extract.context`.
+**Read:** `extracts[0].address`, `extracts[0].file_offset`,
+`extracts[0].section`, `extracts[0].section_offset`,
+`extracts[0].string_value`, `extracts[0].uint_value`,
+`extracts[0].pointer_value`, `extracts[0].raw_bytes` and
+`extracts[0].context`. `extracts` is always the array, for one address or many.
+`extract` repeats the first record for older callers.
 
 **Next:** For a numeric field, repeat with `--kind u64`, `--kind i32` or
 `--kind ptr`. For an object named in the symbol table, use
@@ -175,7 +178,11 @@ reify extract "$FILE" --addrs-file /tmp/reify.addrs \
 
 **Next:** For a short list, use `--addresses 0xADDR,0xADDR`. For references,
 use `reify xref "$FILE" --addresses 0xADDR,0xADDR --json` and read
-`xrefs[].function_name` plus `coverage`.
+`xrefs[].function_name`, `xrefs[].container` and `coverage.note`. A reference
+stored in a data section has no direct caller; `function_name` is filled from a
+code reference to the pointer slot or its containing symbol, and `note` names
+the slot section when no owner exists. Owner inference costs one instruction
+scan and is skipped for an executable image over 64 MiB.
 
 ### 7. Inspect a section, its type and its program headers
 
@@ -288,8 +295,9 @@ reify disasm "$FILE" --func sub_0x1a40d00 --annotate calls --format text \
 ```
 
 **Read:** `stats.functions_total`, `stats.truncated_functions`,
-`stats.sections`, `coverage.scanned_bytes` and the section bounds. Read the
-written file when the full text is the deliverable.
+`stats.sections`, `coverage.scanned_bytes` and the section bounds. `detect`
+returns every recovered function by default; only an explicit `--limit` caps it.
+Read the written file when the full text is the deliverable.
 
 **Next:** Use `reify disasm "$FILE" --range 0xSTART:0xEND --out /tmp/slice.dis`
 for a bounded slice. Use `reify table "$FILE" --addr 0xADDR --stride 32 --count N
@@ -398,7 +406,10 @@ reify table "$FILE" --debug-file auto --addr 0x4ad0a0 --stride 32 --count 2 \
 ```
 
 **Read:** `table.fields[]`, `table.rows[].name`, `table.rows[].value`,
-`table.resolved_relocations` and `table.rows[].flag`.
+`table.resolved_relocations` and `table.rows[].flag`. The scan stops at the
+first all-zero row: `table.terminated`, `table.terminator.row` and
+`table.rows_scanned` name it, and `table.count` stays the emitted row count.
+Add `--allow-zero-rows` only when zero is a real value inside the array.
 
 **Next:** Use `reify relocs "$FILE" --limit -1 --json` to inspect the relocation
 set when a pointer is unresolved. Use
@@ -417,11 +428,15 @@ FILE=/usr/bin/git
 reify verify "$FILE" --addr 0x5a2ef --debug-file auto --json
 ```
 
-**Read:** `verification.ok` and `verification.checks[].name/ok/detail`.
+**Read:** `verification.ok`, `verification.status` and
+`verification.checks[].name/status/required/detail`. `ok` covers only the
+required checks. A missing DWARF line table is `status: skipped` with
+`required: false`, so the report is `degraded`, not failed.
 
 **Next:** When `virtual_file_bytes_equal` is false, read
 `reify sections "$FILE" --format table` and confirm the address maps to the
-expected section. When `line_table` is false, pass an explicit `--debug-file`.
+expected section. When `line_table` is `skipped`, pass an explicit
+`--debug-file` if line numbers matter; do not read it as an address mismatch.
 
 ### 18. Post-process without jq, awk or a temp file
 
@@ -458,6 +473,7 @@ and CRC must be checked."
 ```bash
 reify table "$FILE" --at 0xADDR --stride 8 --count 8 --field 's:ptr:cstr@0'
 reify table "$FILE" --at 0xADDR --stride 8 --count 8 --deref-string
+reify table "$FILE" --at 0xADDR --stride 8 --count 8 --deref-string --allow-zero-rows
 reify imports "$FILE" --with-plt --json
 reify debuglink "$FILE" --verify --json
 ```
@@ -520,6 +536,10 @@ Example:
   boundary inference.
 - `coverage.complete` says whether every selected source was scanned.
 - `stats.returned` and `stats.limit` make paging explicit.
+- `--fields` projects list records and the top-level envelope; requested keys
+  plus the machine envelope survive.
+- `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`; keep the input path
+  before the expression.
 - `truncated` lists the arrays that were capped.
 
 ## Build note

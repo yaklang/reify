@@ -260,6 +260,8 @@ type Xref struct {
 	// was requested.
 	TargetValue string `json:"target_value,omitempty"`
 	TargetKind  string `json:"target_kind,omitempty"`
+	// Note explains a data-pointer hit that has no direct code owner.
+	Note string `json:"note,omitempty"`
 }
 
 // XrefContainer is the owning storage for one xref target.
@@ -378,9 +380,12 @@ type LineInfo struct {
 }
 
 type Verification struct {
-	Address uint64        `json:"address"`
-	OK      bool          `json:"ok"`
-	Checks  []VerifyCheck `json:"checks"`
+	Address uint64 `json:"address"`
+	// OK covers the required checks only. A missing DWARF line table is
+	// optional, so its absence reports Status degraded instead of failing.
+	OK     bool          `json:"ok"`
+	Status string        `json:"status"`
+	Checks []VerifyCheck `json:"checks"`
 }
 
 type TableResult struct {
@@ -388,11 +393,21 @@ type TableResult struct {
 	Stride         uint64           `json:"stride"`
 	Count          int              `json:"count"`
 	RequestedCount int              `json:"requested_count,omitempty"`
+	RowsScanned    int              `json:"rows_scanned,omitempty"`
 	AvailableBytes uint64           `json:"available_bytes,omitempty"`
 	Fields         []TableField     `json:"fields"`
 	Rows           []map[string]any `json:"rows"`
 	Resolved       int              `json:"resolved_relocations,omitempty"`
 	Truncated      bool             `json:"truncated"`
+	// Terminated is true when an all-zero row ended the scan before --count.
+	Terminated bool             `json:"terminated"`
+	Terminator *TableTerminator `json:"terminator,omitempty"`
+}
+
+// TableTerminator names the all-zero row that stopped a table scan.
+type TableTerminator struct {
+	Row     int    `json:"row"`
+	Address uint64 `json:"address"`
 }
 
 type JumpTable struct {
@@ -413,9 +428,13 @@ type TableField struct {
 }
 
 type VerifyCheck struct {
-	Name   string `json:"name"`
-	OK     bool   `json:"ok"`
-	Detail string `json:"detail,omitempty"`
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`
+	// Status is ok, failed or skipped. Required marks a check whose failure
+	// fails Verification.OK.
+	Status   string `json:"status"`
+	Required bool   `json:"required"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 type InlineFrame struct {

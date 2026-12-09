@@ -196,6 +196,18 @@ reify --help
 | `strings` | `--match`, `--address-range` | regex and mapped-address filter |
 | `xref` | `--from-strings`, `--with-values` | reverse lookup by string value |
 
+### Round-6 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `detect` | all functions by default, `--offset` | no silent 500-function cap; offset skips functions too |
+| `--jq-lines` | `--jq-lines EXPR` | expression as an argument, not a second input |
+| `extract` | `extracts[]` always | one shape for single and batch; `extract` is the first record |
+| `table` | `--allow-zero-rows`, `terminated`, `terminator`, `rows_scanned` | stop at an all-zero terminator row and name it |
+| `--fields` | top-level envelope projection | `detect --fields format,arch` drops the other keys |
+| `xref` | `function_name` on data hits, `note`, `coverage.note` | container and owner attribution for stored pointers |
+| `verify` | `status`, `checks[].status/required` | missing DWARF is `skipped`, not a failed verification |
+
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the
 sunshine/git run log.
@@ -254,13 +266,13 @@ Every command accepts the same flags:
 ```sh
 --json                          # force the complete JSON envelope
 --format json|table|tsv|text    # text is the default for disasm/source/explain
---fields name,vaddr,size
+--fields name,vaddr,size     # project list records and the top-level envelope
 --filter 'size>=16'             # =, !=, >=, <=, >, <, contains, ~, !~; repeatable
 --filter 'value contains realm' # bare term matches top-level string fields; ~ is a case-insensitive substring
 --sort name[:asc|desc]
 --limit N --offset N            # page the primary list; -1 means all when supported
 --jq '.sections[] | .name'
---jq-lines                      # one raw result per line for pipelines
+--jq-lines [EXPR]               # one raw result per line; EXPR is shorthand for --jq EXPR
 --summary                       # counts plus first/last samples of large lists
 --detail summary|body|full
 --save PATH                     # write the full report before --detail
@@ -304,12 +316,14 @@ Do not read the returned page as the total:
 | `constants` | `constants[]` | `stats.constants_total` | `stats.returned`, `stats.limit` |
 | `relocs` | `relocations[]` | `stats.relocations_total` | `stats.returned`, `stats.limit`, `truncated` |
 | `disasm` | `instructions[]` | `stats.total` | `stats.returned`, `stats.limit`, `truncated:["instructions"]` |
+| `detect` | `functions[]`, `symbols[]` | `stats.functions_total`, `stats.symbols_total` | `stats.clipped`, `truncated` |
 | `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | current page |
 | `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
 
 `--limit` defaults to 200 for paginated lists; `0` keeps 200 and `-1` means all.
-`disasm` and `detect` and `symbols` default to all. `stats.returned` and
-`stats.limit` make the page size explicit.
+`disasm` and `detect` and `symbols` default to all. `detect` returns every
+recovered function unless `--limit` is set. `stats.returned` and `stats.limit`
+make the page size explicit.
 
 ```sh
 reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
@@ -323,7 +337,11 @@ reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 
 `--jq` sees the complete envelope (`.extract.string_value`, `.sections[]`). If a
 list expression fails on the envelope, the command retries it on the primary
-list. `--fields` projects top-level record fields.
+list. `--fields` projects list records and also cuts the top-level envelope: the
+requested keys plus `schema_version`, `ok`, `command`, `stats`, `truncated`,
+`error` and non-empty `diagnostics` survive. `--jq-lines EXPR` is shorthand for
+`--jq EXPR --jq-lines`; put the input path first so the expression is not read
+as a second input.
 
 ### v0.2 contract examples
 

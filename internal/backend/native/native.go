@@ -107,6 +107,10 @@ type Options struct {
 	TableFields             []string
 	TableResolveRelocations bool
 	TableDerefString        bool
+	// TableAllowZeroRows keeps all-zero rows inside a table. The default stops
+	// at the first all-zero row, because C arrays of structs use one as the
+	// terminator and the bytes after it belong to the next object.
+	TableAllowZeroRows bool
 	// FunctionsView is "" (normal), "fde" (raw .eh_frame list) or "count".
 	FunctionsView  string
 	FunctionsCount bool
@@ -1330,10 +1334,148 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report.Stats.Total = len(result.Refs)
 	report.Stats.Returned = len(result.Refs)
 	report.Stats.Limit = o.MaxRefs
+	annotateDataRefOwners(ctx, artifact, report.Xrefs)
 	report.Coverage = xrefCoverage(report, artifact, o, result)
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
 	return report, nil
+}
+
+// annotateDataRefOwners attributes a data-stored reference to the function
+// that references its container. A pointer array element often has no direct
+// code reference; the code references the array base instead. The note keeps
+// the remaining cases explicit instead of leaving function_name silently empty.
+func annotateDataRefOwners(ctx context.Context, artifact *core.Artifact, refs []schema.Xref) {
+	anchors := make([]uint64, 0, len(refs))
+	seen := map[uint64]bool{}
+	add := func(address uint64) {
+		if address != 0 && !seen[address] {
+			seen[address] = true
+			anchors = append(anchors, address)
+		}
+	}
+	for index := range refs {
+		if !ownerlessDataRef(artifact, &refs[index]) {
+			continue
+		}
+		add(refs[index].From)
+		if symbol, ok := artifact.Image.SymbolAt(refs[index].From); ok {
+			add(symbol.Address)
+		}
+	}
+	if len(anchors) == 0 {
+		return
+	}
+	if executableBytes(artifact) > dataOwnerScanBudget {
+		for index := range refs {
+			if ownerlessDataRef(artifact, &refs[index]) {
+				refs[index].Note = dataRefNote(artifact, &refs[index], true)
+			}
+		}
+		return
+	}
+	parents := scanRefs(ctx, artifact, anchors)
+	for index := range refs {
+		ref := &refs[index]
+		if !ownerlessDataRef(artifact, ref) {
+			continue
+		}
+		owner, anchor := corexref.Ref{}, uint64(0)
+		candidates := []uint64{ref.From}
+		if symbol, ok := artifact.Image.SymbolAt(ref.From); ok {
+			candidates = append(candidates, symbol.Address)
+		}
+		for _, candidate := range candidates {
+			for _, parent := range parents[candidate] {
+				if parent.FuncName != "" {
+					owner, anchor = parent, candidate
+					break
+				}
+			}
+			if owner.FuncName != "" {
+				break
+			}
+		}
+		if owner.FuncName != "" {
+			ref.Function = owner.FuncAddress
+			ref.FunctionName = owner.FuncName
+			ref.Note = fmt.Sprintf("owner inferred from a code reference at 0x%x to the data container", anchor)
+			continue
+		}
+		ref.Note = dataRefNote(artifact, ref, false)
+	}
+}
+
+// dataOwnerScanBudget bounds the extra instruction scan that owner inference
+// costs. A data-only xref on a very large image stays cheap and reports the
+// stored pointer without a guessed owner.
+const dataOwnerScanBudget = 64 << 20
+
+func dataRefNote(artifact *core.Artifact, ref *schema.Xref, skipped bool) string {
+	slot := dataSlotSection(artifact, ref.From)
+	if skipped {
+		if slot != "" {
+			return fmt.Sprintf("absolute data pointer stored in %s; owner inference skipped because the executable image exceeds the 64 MiB budget", slot)
+		}
+		return "absolute data pointer; owner inference skipped because the executable image exceeds the 64 MiB budget"
+	}
+	if slot != "" {
+		return fmt.Sprintf("absolute data pointer stored in %s; no code reference to the slot or its containing symbol, so no function owner", slot)
+	}
+	return "absolute data pointer; no code reference to the slot or its containing symbol, so no function owner"
+}
+
+func executableBytes(artifact *core.Artifact) uint64 {
+	if artifact == nil {
+		return 0
+	}
+	if artifact.Hints != nil {
+		var total uint64
+		for _, region := range artifact.Hints.ExecSections {
+			total += region.Size
+		}
+		if total > 0 {
+			return total
+		}
+	}
+	if artifact.Image == nil {
+		return 0
+	}
+	var total uint64
+	for _, section := range artifact.Image.Sections {
+		if section.Flags&0x4 != 0 {
+			total += section.FileSize
+		}
+	}
+	return total
+}
+
+// ownerlessDataRef reports a reference stored in a non-executable section that
+// the scanner could not attribute to a recovered function.
+func ownerlessDataRef(artifact *core.Artifact, ref *schema.Xref) bool {
+	if artifact == nil || artifact.Image == nil || ref == nil {
+		return false
+	}
+	if ref.FunctionName != "" || ref.Function != 0 {
+		return false
+	}
+	switch corexref.RefType(ref.RefType) {
+	case corexref.RefTypeDataPointer, corexref.RefTypeReloc, corexref.RefTypeAbsolute:
+	default:
+		return false
+	}
+	return dataSlotSection(artifact, ref.From) != ""
+}
+
+func dataSlotSection(artifact *core.Artifact, address uint64) string {
+	if artifact == nil || artifact.Image == nil {
+		return ""
+	}
+	section, ok := artifact.Image.SectionAt(address)
+	if !ok || section.Flags&0x4 != 0 {
+		return ""
+	}
+	return section.Name
 }
 
 func xrefTargetValue(artifact *core.Artifact, address uint64) (string, string) {
@@ -1449,6 +1591,14 @@ func xrefCoverage(report *schema.Report, artifact *core.Artifact, o Options, res
 	if len(result.Refs) >= maxRefs {
 		note = fmt.Sprintf("max-refs %d reached; more references may exist", maxRefs)
 	}
+	if ownerless := countOwnerlessDataRefs(artifact, report); ownerless > 0 {
+		detail := fmt.Sprintf("%d data hit(s) have no function owner; the slot is stored data (see each xref note)", ownerless)
+		if note == "" {
+			note = detail
+		} else {
+			note += "; " + detail
+		}
+	}
 	if unmatched == nil {
 		unmatched = []string{}
 	}
@@ -1461,6 +1611,19 @@ func xrefCoverage(report *schema.Report, artifact *core.Artifact, o Options, res
 		ExecSections: execSections, ExecBytes: execBytes, MaxRefs: maxRefs,
 		Truncated: len(result.Refs) >= maxRefs, Complete: complete, Note: note,
 	}
+}
+
+func countOwnerlessDataRefs(artifact *core.Artifact, report *schema.Report) int {
+	if report == nil {
+		return 0
+	}
+	count := 0
+	for index := range report.Xrefs {
+		if ownerlessDataRef(artifact, &report.Xrefs[index]) {
+			count++
+		}
+	}
+	return count
 }
 
 func validateXrefTargets(artifact *core.Artifact, targets []uint64, report *schema.Report) error {
@@ -1714,9 +1877,12 @@ func Extract(ctx context.Context, path string, o Options) (*schema.Report, error
 	if len(converted) > 0 {
 		report.Extract = &converted[0]
 	}
-	if len(converted) > 1 {
-		report.Extracts = converted
+	// extracts is the canonical collection for both a single address and a
+	// batch. extract stays as the first record for older callers.
+	if converted == nil {
+		converted = []schema.ExtractedData{}
 	}
+	report.Extracts = converted
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
 }

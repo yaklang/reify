@@ -61,7 +61,7 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 
 | CLI | MCP | 行为 |
 | --- | --- | --- |
-| `extract --addresses` | `addresses` | 一次加载，`extract` + `extracts[]` |
+| `extract --addresses` | `addresses` | 一次加载；`extracts[]` 是规范集合，`extract` 为首条记录 |
 | `extract --addrs-file` | `addrs_file` | 文件地址列表 |
 | `extract --section` | `section` | 从节起点读 |
 | `extract --context` | `context` | 前后字节窗口 |
@@ -78,6 +78,8 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `functions --count` | `count` | 只返回计数 |
 | `imports --with-plt` | `with_plt` | 额外扫描 PLT 边界；`plt`/`got` 默认已由 loader 连接 |
 | `debuglink --verify` | `verify` | 校验目标文件与 CRC32 |
+| `detect --limit/--offset` | `limit`/`offset` | 默认返回全部函数；`limit` 同时限制符号与函数，`offset` 跳过函数 |
+| `table --allow-zero-rows` | `allow_zero_rows` | 默认第一个全零行结束扫描并写 `terminated`/`terminator` |
 | `calls --all` | `all` | 返回全量调用边 |
 | `calls --reverse` | `reverse` | 反向遍历调用者 |
 | `calls --depth N` | `depth` | 多跳深度；0 为全部可达跳 |
@@ -107,7 +109,17 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 
 MCP `reify_extract` 的 `required` 只有 `path`，因为地址、节或批量三选一；
 handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
-`addresses` 或 `addrs_file`。
+`addresses` 或 `addrs_file`。单条和批量都填 `extracts[]`（空数组不为 null），
+`extract` 固定为首条记录，便于旧调用方迁移。
+
+`verify` 的 `verification.ok` 只覆盖 `required=true` 的检查；缺 DWARF 行号表时
+`line_table` 记为 `skipped`，整体 `status=degraded` 而 `ok=true`。每个检查同时
+给出 `status`（`ok`/`failed`/`skipped`）与 `required`。`--fields` 是 CLI 投影，
+同时裁剪顶层信封；MCP 始终返回完整 `structuredContent`。
+
+`xref` 对数据节中的引用补 `function_name`：先看槽位本身，再看该槽位所属符号
+是否有代码引用；仍无归属时在 `xrefs[].note` 写明存储节，并在 `coverage.note`
+计数。归属推断会额外扫一次指令；可执行映像超过 64 MiB 时跳过并写明原因。
 
 做法：CLI 用 `cli.Run` 取 JSON；MCP 走真实 `tools/call`；两边用
 `--deterministic` 去掉耗时字段后序列化，逐字节比较（含 `imports`、

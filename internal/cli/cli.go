@@ -356,11 +356,11 @@ Common flags:
                       (detect/symbols default to all; other commands may change it)
   --offset N          skip the first N list records
   --format FORMAT     json, table, tsv or text (disasm/source default text)
-  --fields A,B        keep only these fields in list records
+  --fields A,B        keep these fields in list records and the envelope
   --filter K=V        keep matching list records; repeatable
   --sort FIELD[:asc|desc]
   --jq EXPR           run jq after filter/fields/sort/limit
-  --jq-lines          print one raw jq result per line
+  --jq-lines [EXPR]   print one raw jq result per line (EXPR defaults to --jq)
   --summary           keep counts and first/last samples of large lists
   --detail LEVEL      summary, body or full
   Unknown flags are ignored with a warning that names the likely typo.
@@ -402,12 +402,12 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 		warn = stderr[0]
 	}
 	f := &flags{command: name, set: set, warn: warn, provided: map[string]bool{}}
-	f.fields = set.String("fields", "", "comma-separated field projection for list records")
+	f.fields = set.String("fields", "", "comma-separated field projection for list records and the top-level envelope")
 	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
 	f.outputFormat = set.String("format", "json", "output format: json, table, tsv or text")
 	f.sortField = set.String("sort", "", "sort the primary list by field[:asc|desc]")
 	f.jq = set.String("jq", "", "apply a jq expression after filter and fields, for example '.sections[] | .name'")
-	f.jqLines = set.Bool("jq-lines", false, "print each jq result as one compact JSON line")
+	f.jqLines = set.Bool("jq-lines", false, "print each jq result as one compact JSON line; --jq-lines EXPR is shorthand for --jq EXPR")
 	f.summary = set.Bool("summary", false, "keep only counts and first/last samples of large lists")
 	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
 	if name == "detect" || name == "symbols" {
@@ -630,6 +630,9 @@ func (f *flags) AddrAlias() *string {
 func (f *flags) DerefString() *bool {
 	return f.set.Bool("deref-string", false, "decode every ptr field as a NUL-terminated string")
 }
+func (f *flags) AllowZeroRows() *bool {
+	return f.set.Bool("allow-zero-rows", false, "keep all-zero rows; by default the first one ends the scan")
+}
 func (f *flags) TableCount() *int {
 	return f.set.Int("count", 0, "number of table rows")
 }
@@ -780,6 +783,25 @@ func (f *flags) parse(args []string) ([]string, error) {
 			name := strings.TrimLeft(arg, "-")
 			if eq := strings.IndexByte(name, '='); eq >= 0 {
 				name = name[:eq]
+			}
+			if name == "jq-lines" {
+				// --jq-lines EXPR is shorthand for --jq EXPR --jq-lines. The expression
+				// is only consumed after the input path, so the legacy "--jq EXPR
+				// --jq-lines" spelling still works.
+				expression := ""
+				if eq := strings.IndexByte(arg, '='); eq >= 0 {
+					expression = arg[eq+1:]
+				} else if len(positionals) >= 1 && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+					index++
+					expression = args[index]
+				}
+				flagArgs = append(flagArgs, "--jq-lines")
+				f.provided["jq-lines"] = true
+				if expression != "" {
+					flagArgs = append(flagArgs, "--jq="+expression)
+					f.provided["jq"] = true
+				}
+				continue
 			}
 			definition := f.set.Lookup(name)
 			if definition == nil {

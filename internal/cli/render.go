@@ -425,10 +425,22 @@ func renderConstants(report *schema.Report, w io.Writer) {
 }
 
 func renderExtract(report *schema.Report, w io.Writer) {
-	if report == nil || report.Extract == nil {
+	if report == nil {
 		return
 	}
-	data := report.Extract
+	items := report.Extracts
+	if len(items) == 0 && report.Extract != nil {
+		items = []schema.ExtractedData{*report.Extract}
+	}
+	for index, data := range items {
+		if index > 0 {
+			fmt.Fprintln(w)
+		}
+		renderExtractItem(data, w)
+	}
+}
+
+func renderExtractItem(data schema.ExtractedData, w io.Writer) {
 	fmt.Fprintf(w, "Address: 0x%x\n", data.Address)
 	fmt.Fprintf(w, "FileOffset: 0x%x\n", data.FileOffset)
 	fmt.Fprintf(w, "Kind: %s\n", data.Kind)
@@ -659,9 +671,10 @@ func renderVerify(report *schema.Report, w io.Writer) {
 	}
 	fmt.Fprintf(w, "Address: 0x%x\n", report.Verification.Address)
 	for _, check := range report.Verification.Checks {
-		fmt.Fprintf(w, "%s\t%v\t%s\n", check.Name, check.OK, check.Detail)
+		fmt.Fprintf(w, "%s\t%v\t%s\trequired=%v\t%s\n", check.Name, check.OK, check.Status, check.Required, check.Detail)
 	}
 	fmt.Fprintf(w, "OK: %v\n", report.Verification.OK)
+	fmt.Fprintf(w, "Status: %s\n", report.Verification.Status)
 }
 
 func renderTable(report *schema.Report, w io.Writer) {

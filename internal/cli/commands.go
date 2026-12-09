@@ -44,10 +44,9 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 		return usageFail("detect", env, *jsonOut, err)
 	}
 	effectiveMax := *maxSymbols
-	functionLimit := 500
+	functionLimit := *limit // detect defaults to all recovered functions
 	if f.IsSet("limit") {
 		effectiveMax = *limit
-		functionLimit = *limit
 	}
 	if effectiveMax == 0 {
 		effectiveMax = 200
@@ -1612,6 +1611,7 @@ func runTable(ctx context.Context, args []string, env Env) int {
 	fields := f.TableFields()
 	resolve := f.ResolveRelocations()
 	derefString := f.DerefString()
+	allowZeroRows := f.AllowZeroRows()
 	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
@@ -1640,7 +1640,7 @@ func runTable(ctx context.Context, args []string, env Env) int {
 	report := service.Table(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, TableAddress: value, TableStride: *stride,
 		TableCount: *count, TableFields: *fields, TableResolveRelocations: *resolve,
-		TableDerefString: *derefString, DebugFile: *debugFile, Deterministic: *deterministic,
+		TableDerefString: *derefString, TableAllowZeroRows: *allowZeroRows, DebugFile: *debugFile, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderTable(report, env.Stdout) })

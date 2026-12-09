@@ -226,19 +226,22 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
 		maxSymbols := args.MaxSymbols
-		functionLimit := 500
-		if args.Limit != 0 {
-			maxSymbols = args.Limit
-			functionLimit = args.Limit
+		functionLimit := -1
+		if args.Limit != nil {
+			functionLimit = *args.Limit
+			if functionLimit == 0 {
+				functionLimit = 200
+			}
+			maxSymbols = functionLimit
 		} else if maxSymbols == 0 {
 			maxSymbols = 500
 		}
 		report = service.Detect(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), MaxSymbols: maxSymbols, SymbolsOffset: args.SymbolsOffset,
-			FunctionLimit: functionLimit, FunctionOffset: args.SymbolsOffset,
+			FunctionLimit: functionLimit, FunctionOffset: args.Offset,
 			Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_entry":
 		var args entryArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -290,7 +293,8 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		report = service.Table(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), TableAddress: address, TableStride: args.Stride,
 			TableCount: args.Count, TableFields: args.Fields, TableResolveRelocations: args.Resolve,
-			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
+			TableAllowZeroRows: args.AllowZeroRows,
+			DebugFile:          args.DebugFile, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_structs":
@@ -702,7 +706,8 @@ func decodeArgs(raw json.RawMessage, target any) error {
 
 type detectArgs struct {
 	Path           string  `json:"path"`
-	Limit          int     `json:"limit"`
+	Limit          *int    `json:"limit"`
+	Offset         int     `json:"offset"`
 	MaxSymbols     int     `json:"max_symbols"`
 	SymbolsOffset  int     `json:"symbols_offset"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
@@ -754,6 +759,7 @@ type tableArgs struct {
 	Count          int      `json:"count"`
 	Fields         []string `json:"fields"`
 	Resolve        bool     `json:"resolve_relocations"`
+	AllowZeroRows  bool     `json:"allow_zero_rows"`
 	DebugFile      string   `json:"debug_file"`
 	TimeoutSeconds float64  `json:"timeout_seconds"`
 	Detail         string   `json:"detail"`
@@ -1086,7 +1092,8 @@ func tools() []map[string]any {
 			"description": "Classify an input as native (ELF/PE/Mach-O/COFF/ar) or Java (.class/.jar), then report format, architecture, language, symbols and functions. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
-				"limit":           map[string]any{"type": "integer", "description": "cap symbols and functions; -1 returns all"},
+				"limit":           map[string]any{"type": "integer", "description": "cap symbols and functions; functions default to all, 0 caps at 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N recovered functions"},
 				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols when limit is absent"},
 				"symbols_offset":  map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols"},
 				"timeout_seconds": timeout,
@@ -1156,6 +1163,7 @@ func tools() []map[string]any {
 				"count":               map[string]any{"type": "integer", "minimum": 1, "description": "row count"},
 				"fields":              map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "NAME:TYPE@OFFSET"},
 				"resolve_relocations": map[string]any{"type": "boolean", "description": "apply loader relocations to pointer fields"},
+				"allow_zero_rows":     map[string]any{"type": "boolean", "description": "keep all-zero rows; by default the first one ends the scan"},
 				"debug_file":          map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds":     timeout,
 				"detail":              detail,

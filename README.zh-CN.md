@@ -187,6 +187,18 @@ reify --help
 | `functions` | `--check-boundary`、`--addr`、`boundary_issues[]` | 重叠、零长度与重复边界证据 |
 | `source`、`lift` | `--code-only` | 把内联数据初始化替换成一行说明 |
 
+### 第六轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `detect` | 默认返回全部函数、`--offset` | 不再静默截到 500；偏移同时跳过函数 |
+| `--jq-lines` | `--jq-lines EXPR` | 表达式作为参数，不再被算成第二个输入 |
+| `extract` | 始终返回 `extracts[]` | 单条与批量形状一致；`extract` 是首条记录 |
+| `table` | `--allow-zero-rows`、`terminated`、`terminator`、`rows_scanned` | 遇全零终止项即停，并给出终止位置 |
+| `--fields` | 顶层信封投影 | `detect --fields format,arch` 丢掉其余键 |
+| `xref` | 数据命中的 `function_name`、`note`、`coverage.note` | 为存储型指针补容器与函数归属 |
+| `verify` | `status`、`checks[].status/required` | 缺 DWARF 记为 `skipped`，不再判整体失败 |
+
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。
 
@@ -242,13 +254,13 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 ```sh
 --json                          # 强制完整 JSON 信封
 --format json|table|tsv|text    # disasm/source/explain 默认 text
---fields name,vaddr,size
+--fields name,vaddr,size     # 投影列表记录，同时裁剪顶层信封
 --filter 'size>=16'             # =、!=、>=、<=、>、<、contains、~、!~，可重复
 --filter 'value contains realm' # 裸词匹配顶层字符串字段；~ 是不区分大小写的子串
 --sort name[:asc|desc]
 --limit N --offset N            # 对主列表分页；支持时 -1 表示全部
 --jq '.sections[] | .name'
---jq-lines
+--jq-lines [EXPR]               # 每行一个原始结果；EXPR 等价于 --jq EXPR
 --summary
 --detail summary|body|full
 --save PATH                     # 先写完整报告，再应用 --detail
@@ -284,11 +296,13 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 | `constants` | `constants[]` | `stats.constants_total` | `stats.returned`、`stats.limit` |
 | `relocs` | `relocations[]` | `stats.relocations_total` | `stats.returned`、`stats.limit`、`truncated` |
 | `disasm` | `instructions[]` | `stats.total` | `stats.returned`、`stats.limit`、`truncated:["instructions"]` |
+| `detect` | `functions[]`、`symbols[]` | `stats.functions_total`、`stats.symbols_total` | `stats.clipped`、`truncated` |
 | `dynamic` | `dynamic.symbols[]` | `stats.dynamic_symbols_total` | 当前页 |
 | `dump` | `dump.lines[]` | `dump.size` | `--max-bytes` |
 
 `--limit` 对分页列表默认 200；`0` 保持 200，`-1` 表示全部。`disasm`、`detect`
-和 `symbols` 默认全部。`stats.returned` 与 `stats.limit` 显式给出当前页大小。
+和 `symbols` 默认全部。`detect` 默认返回全部函数，除非显式指定 `--limit`。
+`stats.returned` 与 `stats.limit` 显式给出当前页大小。
 
 ```sh
 reify sections "$FILE" --filter 'executable=true' --fields name,vaddr --format table
@@ -301,7 +315,10 @@ reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 ```
 
 `--jq` 使用完整信封路径（`.extract.string_value`、`.sections[]`）；表达式在
-信封上失败时，会在主列表上重试。`--fields` 按记录顶层字段投影。
+信封上失败时，会在主列表上重试。`--fields` 投影列表记录，同时裁剪顶层信封：
+只保留请求的键，以及 `schema_version`、`ok`、`command`、`stats`、`truncated`、
+`error` 和非空 `diagnostics`。`--jq-lines EXPR` 等价于 `--jq EXPR --jq-lines`；
+输入路径要写在前面，否则表达式会被当成第二个输入。
 
 ### v0.2 契约示例
 

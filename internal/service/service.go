@@ -98,6 +98,7 @@ type Options struct {
 	TableFields             []string
 	TableResolveRelocations bool
 	TableDerefString        bool
+	TableAllowZeroRows      bool
 	Mode                    string
 	AsmSyntax               string
 	Annotate                string
@@ -1283,7 +1284,7 @@ func Table(ctx context.Context, path string, o Options) *schema.Report {
 		Format: o.Format, TableAddress: o.TableAddress, TableStride: o.TableStride,
 		TableCount: o.TableCount, TableFields: o.TableFields,
 		TableResolveRelocations: o.TableResolveRelocations, TableDerefString: o.TableDerefString,
-		DebugFile: o.DebugFile,
+		TableAllowZeroRows: o.TableAllowZeroRows, DebugFile: o.DebugFile,
 	})
 	if output != nil {
 		output.Input = input

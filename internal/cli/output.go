@@ -73,6 +73,7 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 		if options.Summary {
 			summarizeObject(object)
 		}
+		projectEnvelope(object, options)
 	}
 	if options.JQ == "" {
 		return root, nil
@@ -377,6 +378,36 @@ func projectObjectArrays(object map[string]any, fields []string) {
 			projected = append(projected, next)
 		}
 		object[key] = projected
+	}
+}
+
+func projectEnvelope(object map[string]any, options *outputOptions) {
+	if len(options.Fields) == 0 {
+		return
+	}
+	// The machine envelope and the counters survive every projection. --fields
+	// then also cuts the top level, so "detect --fields format,arch" is small.
+	keep := map[string]bool{"schema_version": true, "ok": true, "command": true, "stats": true, "truncated": true}
+	for _, field := range options.Fields {
+		keep[strings.SplitN(field, ".", 2)[0]] = true
+	}
+	if options.Format != "json" || options.JQ != "" {
+		// Table, TSV and text render from the primary list, and a jq expression
+		// may use its list scope, so keep that key.
+		if key := primaryKey(options.Primary); key != "" {
+			keep[strings.SplitN(key, ".", 2)[0]] = true
+		}
+	}
+	if array, ok := object["diagnostics"].([]any); ok && len(array) > 0 {
+		keep["diagnostics"] = true
+	}
+	if object["error"] != nil {
+		keep["error"] = true
+	}
+	for key := range object {
+		if !keep[key] {
+			delete(object, key)
+		}
 	}
 }
 

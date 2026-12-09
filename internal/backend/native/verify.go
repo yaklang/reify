@@ -25,19 +25,36 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 	fillArtifactMeta(report, artifact)
 
 	result := &schema.Verification{Address: o.LineAddress}
-	check := func(name string, ok bool, detail string) {
-		result.Checks = append(result.Checks, schema.VerifyCheck{Name: name, OK: ok, Detail: detail})
-		if !ok {
-			result.OK = false
+	failedRequired := false
+	degraded := false
+	check := func(name string, required bool, status, detail string) {
+		result.Checks = append(result.Checks, schema.VerifyCheck{
+			Name: name, OK: status == "ok", Status: status, Required: required, Detail: detail,
+		})
+		switch status {
+		case "ok":
+		case "skipped":
+			degraded = true
+		default:
+			if required {
+				failedRequired = true
+			} else {
+				degraded = true
+			}
 		}
 	}
-	result.OK = true
+	checkStatus := func(ok bool) string {
+		if ok {
+			return "ok"
+		}
+		return "failed"
+	}
 	section, mapped := artifact.Image.SectionAt(o.LineAddress)
 	sectionText := ""
 	if mapped {
 		sectionText = section.Name
 	}
-	check("address_mapped", mapped, "section="+sectionText)
+	check("address_mapped", true, checkStatus(mapped), "section="+sectionText)
 
 	virtual := reify.ExtractFromArtifact(artifact, reify.ExtractRequest{
 		Address: o.LineAddress, Kind: reify.ExtractKindBytes, Size: 8,
@@ -45,7 +62,7 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 	fileOffset := reify.ExtractFromArtifact(artifact, reify.ExtractRequest{
 		Address: virtual.FileOffset, FileOffset: true, Kind: reify.ExtractKindBytes, Size: 8,
 	})
-	check("virtual_file_bytes_equal", bytes.Equal(virtual.RawBytes, fileOffset.RawBytes),
+	check("virtual_file_bytes_equal", true, checkStatus(bytes.Equal(virtual.RawBytes, fileOffset.RawBytes)),
 		fmt.Sprintf("virtual=%x file=%x", virtual.RawBytes, fileOffset.RawBytes))
 
 	boundaries, _, discoverErr := asm2lowir.Discover(artifact, asm2lowir.WithAll())
@@ -61,7 +78,7 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 			}
 		}
 	}
-	check("function_boundary", owner != "", "function="+owner)
+	check("function_boundary", true, checkStatus(owner != ""), "function="+owner)
 
 	lineFound := false
 	lineDetail := ""
@@ -83,8 +100,25 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 		lineFound = line.Found
 		lineDetail = fmt.Sprintf("file=%s line=%d", line.File, line.Line)
 	}
-	check("line_table", lineFound, lineDetail)
+	if !lineFound {
+		if artifact.DWARF == nil {
+			check("line_table", false, "skipped", "no DWARF line info on this input or its debug file")
+		} else {
+			check("line_table", false, "failed", fmt.Sprintf("no line entry for 0x%x", o.LineAddress))
+		}
+	} else {
+		check("line_table", false, "ok", lineDetail)
+	}
 
+	result.OK = !failedRequired
+	switch {
+	case !result.OK:
+		result.Status = "failed"
+	case degraded:
+		result.Status = "degraded"
+	default:
+		result.Status = "ok"
+	}
 	report.Verification = result
 	return report, nil
 }
