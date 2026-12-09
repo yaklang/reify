@@ -5,6 +5,7 @@
 - 触发任务：用 reify 逆向 `/usr/bin/sunshine`（22.6 MiB）与 `/usr/bin/opencode`（260.8 MiB），分析登录与运行机制
 - 产物目录：`/mnt/data/scan-outputs/reify-login-20261209/`
 - 结论：reify 的解析与按地址提升可用。交叉引用缺失；段表与函数边界引擎已有，但入口未暴露。这导致一半工作靠 objdump 与自写脚本补
+- 当前状态：`xref` 与 `explain` 已实现，本文第 2.4 节的“没有 xref”是当时状态；当前命令面与流程以 [skills/reify/SKILL.md](../skills/reify/SKILL.md) 为准
 
 ## 0. 修订摘要（2026-12-09 审计）
 

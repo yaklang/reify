@@ -269,7 +269,7 @@ Current tools: 18 data tools. `reify_detect`, `reify_structs`, `reify_lift`,
 contract adds `reify_capabilities`, `reify_index`, `reify_show`, `reify_search`,
 `reify_evidence`, `reify_program`, and the control-plane tool `reify_job`.
 
-MCP defaults to `detail=summary`; `tools/list` returns JSON Schemas; stdout
+MCP defaults to `detail=summary`; `reify_explain` keeps the full merged result when `detail` is omitted; `tools/list` returns JSON Schemas; stdout
 carries JSON-RPC only. The smoke test is:
 
 ```sh

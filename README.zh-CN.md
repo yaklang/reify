@@ -259,7 +259,7 @@ reify mcp
 契约新增 `reify_capabilities`、`reify_index`、`reify_show`、`reify_search`、
 `reify_evidence`、`reify_program`，以及控制面工具 `reify_job`。
 
-MCP 默认 `detail=summary`；`tools/list` 返回 JSON Schema；stdout 只走
+MCP 默认 `detail=summary`；`reify_explain` 省略 `detail` 时保留完整合并结果；`tools/list` 返回 JSON Schema；stdout 只走
 JSON-RPC。冒烟测试：
 
 ```sh

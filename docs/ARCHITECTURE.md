@@ -219,7 +219,7 @@ stdout 只写协议消息；日志写 stderr。
 | `reify_extract` | `path`, `address`, `kind`, `size`, `max_bytes`, `endian`, `file_offset`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
 | `reify_disasm` | `path`, `function`, `address`, `size`, `detail`, `deterministic`, `timeout_seconds` | yaklang reify |
 
-`detail` 在 MCP 默认 `summary`；在 CLI 默认 `full`。`deterministic` 清除
+`detail` 在 MCP 默认 `summary`；`reify_explain` 省略 `detail` 时保留完整合并结果；在 CLI 默认 `full`。`deterministic` 清除
 `stats` 里的耗时字段。CLI 的 `disasm`、`source`、`explain` 默认 text；
 MCP 始终返回 JSON envelope。
 
