@@ -1,7 +1,7 @@
 ---
 name: reify
 description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. This is a problem-to-command cookbook for entry recovery, strings and references, call graphs, symbolization, data reads, batch addresses, section dumps, boundary confidence, empty-result diagnosis, large files, external debuginfo and DWARF line lookup. Use it when the answer must be structured, reproducible and carry provenance.
-allowed-tools: Bash(reify:*) Bash(jq:*) Read
+allowed-tools: Bash(reify:*) Read
 ---
 
 # reify cookbook
@@ -12,7 +12,44 @@ by the question an analyst asks. Each section gives a command, the fields to
 read and the next command when the first answer is incomplete.
 
 Use reify for binary facts. Shell commands remain useful for file-system work,
-report assembly and joins across unrelated data.
+report assembly and joins across unrelated data. Never pipe reify output into
+`jq`, `grep`, `sed` or `awk`; the Output shaping section maps every such
+pipeline to a reify flag.
+
+## Output shaping (输出整形)
+
+One rule: shape output with reify flags, not with a second process. Do not start
+`jq`, `grep`, `sed` or `awk`; every JSON reshaping task below has a built-in
+flag.
+
+- `--jq EXPR` runs jq inside reify after filter, fields, sort and limit.
+- `--jq-lines` prints each jq result on its own line.
+- `--fields A,B` keeps only these list-record fields and top-level keys.
+- `--filter K=V` keeps matching records; `contains`, `~` and `!~` match text.
+- `--sort FIELD[:asc|desc]` orders the primary list before paging.
+- `--summary` keeps counts and first/last samples instead of the full list.
+
+`--jq` accepts numeric `0x` literals. `strings --jq` also accepts the direct
+array scope (`.[] | .value`).
+
+| External jq pipeline | reify built-in |
+| --- | --- |
+| `reify sections "$FILE" --json \| jq -r '.sections[].name'` | `reify sections "$FILE" --jq '.sections[].name' --jq-lines` |
+| `reify functions "$FILE" --json \| jq -r '.functions[] \| select(.size > 64) \| [.address,.name] \| @tsv'` | `reify functions "$FILE" --filter 'size>64' --fields address,name --format tsv` |
+| `reify detect "$FILE" --json \| jq '{format,arch}'` | `reify detect "$FILE" --fields format,arch --json` |
+| `reify functions "$FILE" --json \| jq '.functions \| sort_by(.size) \| reverse \| .[0:5]'` | `reify functions "$FILE" --sort size:desc --limit 5 --fields address,name,size --format table` |
+| `reify sections "$FILE" --json \| jq -r '.sections[] \| select(.vaddr == 4194304) \| .name'` | `reify sections "$FILE" --jq '.sections[] \| select(.vaddr == 0x400000) \| .name' --jq-lines` |
+
+- `--fields` cuts the top-level envelope too. `schema_version`, `ok`,
+  `command`, `stats`, `truncated`, `error` and non-empty `diagnostics` remain,
+  so counters and clipping state survive the projection.
+- `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`; put the input path
+  before the expression. The old `--jq EXPR --jq-lines` spelling stays valid.
+- `--sort` runs before `--limit` and `--offset`, so the page holds the first
+  rows in the requested order.
+- The `0x400000` in the last row is a stand-in; use the address from the
+  current answer. The point is that `--jq` accepts the hex form directly.
+- A count is `--jq 'length'` or a `stats` field; do not pipe to `wc -l`.
 
 ## Three-step localization
 
@@ -462,6 +499,7 @@ reify constants "$FILE" --value KEY --json   --jq '.constants[] | {address,s:_se
 
 **Read:** `stats.output_bytes`, `stats.clipped`, `truncated`, and the projected
 rows. `--summary` leaves `stats` intact and adds field names to `truncated`.
+See Output shaping for the full flag-to-pipeline mapping.
 
 ### 19. Decode pointer tables and verify debuglink files
 
