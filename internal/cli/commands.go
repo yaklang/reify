@@ -1325,42 +1325,6 @@ func validOutputFormat(command, format string) bool {
 	}
 }
 
-func fillOutputStats(value any, report *schema.Report, options *outputOptions) {
-	object, ok := value.(map[string]any)
-	if !ok {
-		return
-	}
-	stats, ok := object["stats"].(map[string]any)
-	if !ok {
-		return
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return
-	}
-	stats["output_bytes"] = len(raw)
-	clipped := false
-	if report != nil {
-		clipped = len(report.Truncated) > 0
-	}
-	if options != nil && options.Summary {
-		clipped = true
-	}
-	if list, ok := object["truncated"].([]any); ok && len(list) > 0 {
-		clipped = true
-	}
-	if returned, ok := stats["returned"].(json.Number); ok {
-		if total, totalOK := stats["total"].(json.Number); totalOK {
-			left, leftErr := returned.Int64()
-			right, rightErr := total.Int64()
-			if leftErr == nil && rightErr == nil && left < right {
-				clipped = true
-			}
-		}
-	}
-	stats["clipped"] = clipped
-}
-
 func writeJQLines(w io.Writer, value any) error {
 	if array, ok := value.([]any); ok {
 		for _, item := range array {
@@ -1444,7 +1408,7 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		fmt.Fprintln(env.Stderr, `examples: --jq '.sections[] | .name' | --jq 'map(select(.size > 4096))' | --jq '[.[] | {addr, kind}]'`)
 		return ExitUsage
 	}
-	fillOutputStats(value, report, options)
+	schema.MeasureOutput(value, report, options != nil && options.Summary)
 	if options != nil && options.JQLines {
 		if err := writeJQLines(env.Stdout, value); err != nil {
 			fmt.Fprintf(env.Stderr, "reify: encode json lines: %v\n", err)

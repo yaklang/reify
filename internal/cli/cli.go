@@ -280,6 +280,18 @@ List dynamic dependencies (DT_NEEDED) and dynamic symbols.
 
 Extract printable runs with address, file offset, section, length and encoding.
 `,
+	"imports": `usage: reify imports <file> [--with-plt] [--limit N] [--offset N] [--format json|table|text]
+                    [--fields F] [--filter K=V] [--jq EXPR] [--json]
+
+List dynamic imports, deduplicated by name. --with-plt joins each import to a
+recovered PLT stub and sorts PLT hits first. Default --limit is 200.
+`,
+	"debuglink": `usage: reify debuglink <file> [--verify] [--format json|table|text]
+                       [--fields F] [--filter K=V] [--jq EXPR] [--json]
+
+Report the .gnu_debuglink name and CRC. --verify locates the referenced file
+and compares its CRC32.
+`,
 	"dump": `usage: reify dump <file> [--section NAME | --addr A --size N] [--max-bytes N]
                     [--format json|table|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 

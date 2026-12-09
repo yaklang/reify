@@ -467,8 +467,9 @@ Call a tool with the JSON-RPC `tools/call` method. The data tools are
 `reify_disasm`, `reify_functions`, `reify_symbols`, `reify_sections`,
 `reify_xref`, `reify_explain`, `reify_extract`, `reify_constants`,
 `reify_strings`, `reify_relocs`, `reify_dynamic`, `reify_dump`,
-`reify_addr2line`, `reify_verify`, `reify_table`, `reify_source` and
-`reify_java`.
+`reify_addr2line`, `reify_verify`, `reify_table`, `reify_source`,
+`reify_java`, `reify_imports` and `reify_debuglink`. The CLI and MCP fill the
+same `stats` fields, including `output_bytes` and `clipped`.
 
 Example:
 

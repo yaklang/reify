@@ -469,6 +469,31 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_imports":
+		var args importsArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		limit := args.Limit
+		if limit == 0 {
+			limit = 200
+		}
+		report = service.Imports(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), ImportsWithPLT: args.WithPLT,
+			ListLimit: limit, ListOffset: args.Offset, DebugFile: args.DebugFile,
+			Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
+	case "reify_debuglink":
+		var args debuglinkArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.Debuglink(ctx, args.Path, service.Options{
+			Timeout: args.timeout(), DebugFile: args.DebugFile,
+			DebuglinkVerify: args.Verify, Deterministic: args.Deterministic,
+		})
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_strings":
 		var args stringsArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -617,7 +642,12 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		return nil, &rpcError{Code: -32602, Message: "unknown tool: " + params.Name}
 	}
 
-	text, err := json.MarshalIndent(report, "", "  ")
+	value, err := schema.OutputValue(report)
+	if err != nil {
+		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
+	}
+	schema.MeasureOutput(value, report, false)
+	text, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
 	}
@@ -627,7 +657,7 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 	}}
 	result := map[string]any{
 		"content":           content,
-		"structuredContent": report,
+		"structuredContent": value,
 	}
 	if !report.OK {
 		result["isError"] = true
@@ -941,6 +971,30 @@ type dynamicArgs struct {
 
 func (a dynamicArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 
+type importsArgs struct {
+	Path           string  `json:"path"`
+	WithPLT        bool    `json:"with_plt"`
+	Limit          int     `json:"limit"`
+	Offset         int     `json:"offset"`
+	DebugFile      string  `json:"debug_file"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a importsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
+type debuglinkArgs struct {
+	Path           string  `json:"path"`
+	Verify         bool    `json:"verify"`
+	DebugFile      string  `json:"debug_file"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a debuglinkArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
 type stringsArgs struct {
 	Path           string   `json:"path"`
 	MinLen         uint64   `json:"min_len"`
@@ -1225,6 +1279,34 @@ func tools() []map[string]any {
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},
 		{
+			"name":        "reify_imports",
+			"title":       "List dynamic imports",
+			"description": "List dynamically imported symbols, optionally joined to recovered PLT stubs. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"with_plt":        map[string]any{"type": "boolean", "description": "join each import to a recovered PLT boundary by name"},
+				"limit":           map[string]any{"type": "integer", "description": "cap returned imports; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N imports"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_debuglink",
+			"title":       "Report .gnu_debuglink",
+			"description": "Report the .gnu_debuglink name and CRC, and optionally verify the referenced file and CRC32. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"verify":          map[string]any{"type": "boolean", "description": "locate the target file and compare its CRC32"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
 			"name":        "reify_strings",
 			"title":       "Extract strings",
 			"description": "Extract printable runs with address, file offset, section, length and encoding. Read-only.",
@@ -1419,6 +1501,9 @@ func outputSchema() map[string]any {
 			"xrefs":       map[string]any{"type": "array"},
 			"constants":   map[string]any{"type": "array"},
 			"relocations": map[string]any{"type": "array"},
+			"imports":     map[string]any{"type": "array"},
+			"debuglink":   map[string]any{"type": "object"},
+			"stats":       map[string]any{"type": "object"},
 			"strings":     map[string]any{"type": "array"},
 			"dynamic":     map[string]any{"type": "object"},
 			"dump":        map[string]any{"type": "object"},

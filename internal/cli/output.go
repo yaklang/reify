@@ -59,14 +59,8 @@ func splitList(value string) []string {
 // transformReport applies filter, projection, sort, paging and jq in the order
 // documented in the plan. It returns a JSON-shaped value.
 func transformReport(report *schema.Report, options *outputOptions) (any, error) {
-	raw, err := json.Marshal(report)
+	root, err := schema.OutputValue(report)
 	if err != nil {
-		return nil, err
-	}
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.UseNumber()
-	var root any
-	if err := decoder.Decode(&root); err != nil {
 		return nil, err
 	}
 	if options == nil {

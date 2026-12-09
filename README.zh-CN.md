@@ -345,12 +345,12 @@ reify program save /bin/ls --name ls-ssa --json
 reify mcp
 ```
 
-当前有 22 个数据工具：`reify_detect`、`reify_entry`、`reify_calls`、
+当前有 24 个数据工具：`reify_detect`、`reify_entry`、`reify_calls`、
 `reify_structs`、`reify_lift`、`reify_source`、`reify_java`、`reify_symbols`、
 `reify_functions`、`reify_sections`、`reify_relocs`、`reify_dynamic`、
-`reify_strings`、`reify_dump`、`reify_addr2line`、`reify_constants`、
-`reify_xref`、`reify_explain`、`reify_extract`、`reify_disasm`、`reify_verify`、
-`reify_table`。v0.2
+`reify_imports`、`reify_debuglink`、`reify_strings`、`reify_dump`、
+`reify_addr2line`、`reify_constants`、`reify_xref`、`reify_explain`、
+`reify_extract`、`reify_disasm`、`reify_verify`、`reify_table`。v0.2
 契约新增 `reify_capabilities`、`reify_index`、`reify_show`、`reify_search`、
 `reify_evidence`、`reify_program`，以及控制面工具 `reify_job`。
 

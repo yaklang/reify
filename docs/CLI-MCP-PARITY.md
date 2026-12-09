@@ -7,8 +7,8 @@
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
 | CLI 命令 | 27 | 24 个数据命令 + `mcp`、`version`、`help` |
-| MCP 工具 | 22 | CLI 新增 `imports`、`debuglink` 暂只走 CLI |
-| 数据命令差异 | 2 | `imports`、`debuglink` 是 CLI-only 输出层；`command.MCP()` 与 `tools()` 仍相等 |
+| MCP 工具 | 24 | 与 24 个 CLI 数据命令一一对应 |
+| 数据命令差异 | 0 | `command.MCP()`、实际 `tools/list` 与 CLI 数据命令集合相等 |
 
 本轮新增 `entry`、`calls`、`verify`、`table` 四个数据命令，并为已有命令增加
 参数：`sections --program-headers`、`symbols --include/--debuglink/--debug-file`、
@@ -17,8 +17,8 @@
 第 4 轮还增加 `--jq-lines`、`--summary`、`--fields`（全局）、`disasm --range/
 --annotate-only/--func-file/--format tsv`、`dump --clamp`、`table --at/
 --deref-string`、`strings --match/--address-range`、`xref --from-strings/
---with-values`。这些是 CLI/JSON 输出层；`imports` 与 `debuglink` 同样只在
-CLI 暴露，MCP 数据工具仍为 22 个。
+--with-values`。这些是 CLI/JSON 输出层；`imports` 与 `debuglink` 同时暴露为
+MCP 工具，两个表面共用同一 service 路径。
 
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。
@@ -76,6 +76,8 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `symbols --debug-file` | `debug_file` | 显式外部调试文件 |
 | `functions --view fde` | `view` | 原始 FDE 列表 |
 | `functions --count` | `count` | 只返回计数 |
+| `imports --with-plt` | `with_plt` | 与 PLT 名连接 |
+| `debuglink --verify` | `verify` | 校验目标文件与 CRC32 |
 | `constants --with-refs` | `with_refs` | 每条常量带引用 |
 | `strings --with-refs` | `with_refs` | 每条字符串带引用 |
 | `strings --match-regex` | `match_regex` | 正则过滤 |
@@ -84,21 +86,26 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `disasm --resolve-targets` | `resolve_targets` | text 行追加目标 |
 | `addr2line --inline` | `inline` | 内联栈 |
 
-## CLI-only 输出层
+## 共享输出层
 
-`imports` 与 `debuglink` 是第 4 轮输出层新增命令，不改变后端能力，也不新增
-MCP 工具。`disasm --func-file`、`--annotate-only`、`--format tsv`、`dump --clamp`
-同样是 CLI 投影。`stats.output_bytes` 与 `stats.clipped` 由 CLI 编码前测量；
-MCP 返回服务层报告，因此一致性测试忽略这两个字段。
+`imports` 与 `debuglink` 是第 4 轮输出层新增命令，不改变后端能力；它们同时
+注册为 MCP 工具，共用 `service.Imports` 与 `service.Debuglink`。
+`disasm --func-file`、`--annotate-only`、`--format tsv`、`dump --clamp`
+仍是 CLI 投影。`stats.output_bytes` 与 `stats.clipped` 由
+`schema.MeasureOutput` 在同一个 JSON 值上计算；CLI 与 MCP 都调用它，因此两个
+表面的数值一致，一致性测试不再忽略这两个字段。
 
 MCP `reify_extract` 的 `required` 只有 `path`，因为地址、节或批量三选一；
 handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 `addresses` 或 `addrs_file`。
 
 做法：CLI 用 `cli.Run` 取 JSON；MCP 走真实 `tools/call`；两边用
-`--deterministic` 去掉耗时字段后序列化，逐字节比较。20 个子测试当前全 PASS。
+`--deterministic` 去掉耗时字段后序列化，逐字节比较（含 `imports`、
+`debuglink` 与 `stats.output_bytes`/`clipped`）。子测试当前全 PASS。
 
-`TestCommandSetsMatch` 额外验证每个 MCP 数据命令都有可运行的 CLI `--help`。
+`TestCommandSetsMatch` 验证每个 MCP 数据命令都有可运行的 CLI `--help`；
+`TestCLICommandNamesMatchMCPTools` 读取真实 `tools/list`，排除 `mcp`、
+`version`、`help` 后与 CLI 数据命令集合逐个比较。
 
 ## 真实 MCP stdio 记录
 
@@ -113,13 +120,13 @@ handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"reify_explain","arguments":{"path":"/bin/ls","address":"0x3040"}}}
 ```
 
-`tools/list` 返回 22 个工具：
+`tools/list` 返回 24 个工具：
 
 ```text
 reify_detect reify_entry reify_calls reify_verify reify_table reify_structs
 reify_lift reify_source reify_java reify_symbols reify_functions reify_sections
-reify_relocs reify_dynamic reify_strings reify_dump reify_addr2line
-reify_constants reify_xref reify_explain reify_extract reify_disasm
+reify_relocs reify_dynamic reify_imports reify_debuglink reify_strings reify_dump
+reify_addr2line reify_constants reify_xref reify_explain reify_extract reify_disasm
 ```
 
 `reify_xref` 响应片段：

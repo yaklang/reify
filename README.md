@@ -256,7 +256,8 @@ Every command accepts the same flags:
 ```
 
 Order: `filter -> fields -> sort -> offset/limit -> summary -> jq -> format`.
-Every JSON answer carries `stats.output_bytes` and `stats.clipped`; `clipped`
+Every JSON answer, on the CLI and on MCP, carries `stats.output_bytes` and
+`stats.clipped`; both surfaces measure the same JSON value. `clipped`
 is true when a list was reduced by a limit, `--summary` or a section clamp.
 `--jq` runs on the full envelope. `strings --jq` also accepts the direct
 strings-array scope (`.[] | .value`).
@@ -368,12 +369,12 @@ handle `job:<ULID>`.
 reify mcp
 ```
 
-Current tools: 22 data tools. `reify_detect`, `reify_entry`, `reify_calls`,
+Current tools: 24 data tools. `reify_detect`, `reify_entry`, `reify_calls`,
 `reify_structs`, `reify_lift`, `reify_source`, `reify_java`, `reify_symbols`,
 `reify_functions`, `reify_sections`, `reify_relocs`, `reify_dynamic`,
-`reify_strings`, `reify_dump`, `reify_addr2line`, `reify_constants`,
-`reify_xref`, `reify_explain`, `reify_extract`, `reify_disasm`, `reify_verify`,
-`reify_table`. The v0.2
+`reify_imports`, `reify_debuglink`, `reify_strings`, `reify_dump`,
+`reify_addr2line`, `reify_constants`, `reify_xref`, `reify_explain`,
+`reify_extract`, `reify_disasm`, `reify_verify`, `reify_table`. The v0.2
 contract adds `reify_capabilities`, `reify_index`, `reify_show`, `reify_search`,
 `reify_evidence`, `reify_program`, and the control-plane tool `reify_job`.
 

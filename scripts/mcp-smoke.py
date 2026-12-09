@@ -56,13 +56,28 @@ try:
     send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     tools = [tool["name"] for tool in recv()["result"]["tools"]]
     print("tools:", tools)
-    if len(tools) != 5:
-        raise SystemExit(f"want 5 tools, got {len(tools)}")
+    if len(tools) != 24:
+        raise SystemExit(f"want 24 tools, got {len(tools)}")
 
     is_error, report = call(3, "reify_detect", {"path": "/bin/ls", "detail": "summary"})
     if is_error or not report.get("ok"):
         raise SystemExit(f"reify_detect failed: {report.get('error')}")
+    if report.get("stats", {}).get("output_bytes", 0) <= 0:
+        raise SystemExit("reify_detect missing stats.output_bytes")
     print("detect:", report["format"], report.get("arch"), report["stats"]["symbols_total"])
+
+    is_error, report = call(6, "reify_imports", {
+        "path": "/bin/ls", "limit": 5, "deterministic": True})
+    if is_error or not report.get("ok"):
+        raise SystemExit(f"reify_imports failed: {report.get('error')}")
+    print("imports:", len(report.get("imports") or []), "returned",
+          report.get("stats", {}).get("imports_total", 0), "total")
+
+    is_error, report = call(7, "reify_debuglink", {
+        "path": "/bin/ls", "verify": True, "deterministic": True})
+    if is_error or not report.get("ok"):
+        raise SystemExit(f"reify_debuglink failed: {report.get('error')}")
+    print("debuglink:", report.get("debuglink"))
 
     structs_sample = os.environ.get("REIFY_STRUCTS_SAMPLE", "")
     if structs_sample:

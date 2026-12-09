@@ -59,17 +59,65 @@ func callMCP(t *testing.T, name string, args map[string]any) map[string]any {
 
 func normalized(t *testing.T, value map[string]any) string {
 	t.Helper()
-	// output_bytes and clipped are CLI output-layer measurements. MCP returns
-	// the service report before projection and pretty encoding.
-	if stats, ok := value["stats"].(map[string]any); ok {
-		delete(stats, "output_bytes")
-		delete(stats, "clipped")
-	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func listMCPTools(t *testing.T) []string {
+	t.Helper()
+	payload := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}` + "\n"
+	var out bytes.Buffer
+	server := mcp.NewServer(strings.NewReader(payload), &out, io.Discard)
+	if err := server.Serve(context.Background()); err != nil && err != io.EOF {
+		t.Fatal(err)
+	}
+	var response struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil {
+		t.Fatalf("MCP tools/list JSON: %v\n%s", err, out.String())
+	}
+	names := make([]string, 0, len(response.Result.Tools))
+	for _, tool := range response.Result.Tools {
+		names = append(names, tool.Name)
+	}
+	return names
+}
+
+func TestCLICommandNamesMatchMCPTools(t *testing.T) {
+	// Infrastructure commands do not read an image and are not data tools.
+	infra := map[string]bool{"mcp": true, "version": true, "help": true}
+	want := make(map[string]bool, len(command.CLI()))
+	for _, spec := range command.CLI() {
+		if infra[spec.Name] {
+			continue
+		}
+		want[spec.MCPName()] = true
+	}
+	got := make(map[string]bool)
+	for _, name := range listMCPTools(t) {
+		got[name] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("tool count: got %d want %d (%v vs %v)", len(got), len(want), got, want)
+	}
+	for name := range want {
+		if !got[name] {
+			t.Errorf("CLI command has no MCP tool: %s", name)
+		}
+	}
+	for name := range got {
+		if !want[name] {
+			t.Errorf("MCP tool has no CLI command: %s", name)
+		}
+	}
 }
 
 func TestCLIAndMCPAreEquivalent(t *testing.T) {
@@ -114,6 +162,9 @@ func TestCLIAndMCPAreEquivalent(t *testing.T) {
 		{"sections-limit", []string{"sections", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}, "reify_sections"},
 		{"dynamic-limit", []string{"dynamic", path, "--limit", "5", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 5, "deterministic": true}, "reify_dynamic"},
 		{"constants-limit", []string{"constants", path, "--value", "GNU", "--substring", "--limit", "1", "--json", "--deterministic"}, map[string]any{"path": path, "value": "GNU", "substring": true, "limit": 1, "deterministic": true}, "reify_constants"},
+		{"imports", []string{"imports", path, "--limit", "10", "--json", "--deterministic"}, map[string]any{"path": path, "limit": 10, "deterministic": true}, ""},
+		{"imports-plt", []string{"imports", path, "--with-plt", "--json", "--deterministic"}, map[string]any{"path": path, "with_plt": true, "deterministic": true}, "reify_imports"},
+		{"debuglink", []string{"debuglink", path, "--verify", "--json", "--deterministic"}, map[string]any{"path": path, "verify": true, "deterministic": true}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
