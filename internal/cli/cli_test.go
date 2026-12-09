@@ -276,16 +276,16 @@ func TestXrefDefaultsAndAddressErrors(t *testing.T) {
 	}
 }
 
-func TestUnknownFlagWarnsAndContinues(t *testing.T) {
+func TestUnknownFlagIsUsageError(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses /bin/ls")
 	}
 	code, report, stderr := runCLI(t, "sections", "/bin/ls", "--bogus", "--json")
-	if code != ExitOK || !report.OK {
+	if code != ExitUsage || report.OK {
 		t.Fatalf("code=%d report=%+v stderr=%s", code, report, stderr)
 	}
 	if !strings.Contains(stderr, "unknown flag") || !strings.Contains(stderr, "--bogus") {
-		t.Fatalf("missing warning: %q", stderr)
+		t.Fatalf("missing usage error: %q", stderr)
 	}
 	code, _, _ = runCLI(t, "nosuchcmd")
 	if code == ExitOK {

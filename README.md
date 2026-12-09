@@ -170,7 +170,7 @@ reify --help
 | --- | --- | --- |
 | `entry` | `entry_report`, `--debug-file` | entry stub, `__libc_start_main` site and `rdi` main candidate |
 | `calls` | `--direction`, `--depth`, `--sites` | one-level callers/callees with call sites and resolution |
-| `sections` | `--program-headers`, `type_name`, `entsize`, `link`, `info` | section and program-header structure |
+| `sections` | `--program-headers`, `type_name`, `entsize`, `link`, `info`, `size` | section and program-header structure; `size` is the declared size (readelf's Size) |
 | `symbols` | `--include`, `--debuglink`, `--debug-file`, `source` | local/dynamic symbols and external debuginfo |
 | `functions` | `--view fde`, `--count`, `has_fde` | raw `.eh_frame` FDE list and count |
 | `disasm` | `--all`, `--range`, `--resolve-targets`, `--out`, `function` | bounded or full text with resolved targets |
@@ -226,6 +226,17 @@ reify --help
 | `--summary` | text form prints samples and every `stats.*` line | nested `stats.boundaries.*` stay visible; no second command reads the tail |
 | `--jq` | `keys` returns envelope keys on every command | `strings --jq keys` no longer returns `[0]` |
 
+### Round-9 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `dump`, `disasm`, `detect` | `--file PATH` | named form of the positional input; both forms together must name the same path |
+| every address flag | `--addr` and `--address` | one spelling works everywhere, including `extract`, `xref` and `explain`; two different values are rc=2 |
+| unknown flags | rc=2 usage error | a misspelled flag no longer warns and produces misleading empty output |
+| `dump` | required target | without `--section` or `--addr`/`--address` it is a usage error with usage text |
+| `disasm` | `--funcs A,B` | one image load, merged instructions, `function`/`function_name` per row and a `; function` text header per block |
+| `sections` | `size` | declared section size (ELF `sh_size`); equals `memory_size` and stays nonzero for `.bss` |
+
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the
 sunshine/git run log.
@@ -244,6 +255,7 @@ columns and order with `--filter`, `--fields`, `--sort` and `--format`; use
 | --- | --- | --- |
 | Save `sections --json`, then `jq`/`awk` select executables | `reify sections "$FILE" --exec --fields name,vaddr,offset --format table` | One process, no temp file, loader's executable fact used directly. |
 | Save `disasm`, `functions`, `relocs`, `symbols`, then awk-join names | `reify disasm "$FILE" --func main --annotate calls,imports,strings --format text` | Boundaries and relocation slots are resolved once; target/bytes stay consistent. |
+| Loop `reify disasm --func` for each function | `reify disasm "$FILE" --funcs sub_0x1d7470,sub_0x1d6e80 --json` | One image load, one merged report, `function`/`function_name` on every row. |
 | Loop `reify extract --addr` for each address | `reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --context 8 --json` (also `--addresses`, `--section`, `--range`) | One image load, ordered `extracts[]`, shared hash/section map. |
 | Save `xref --json`, then awk/grep/uniq for counts | `reify xref "$FILE" --addresses 0x3040,0x3050 --fields from_address,function_name --format table` | One scan for all targets; `--fields` trims rows; `coverage` proves the answer. |
 | `strings --json` then grep, then extract each hit | `reify constants "$FILE" --value 'Authorization' --substring --around 8 --json` or `reify strings "$FILE" --filter 'value contains Authorization' --fields address,section,value --format table` | Typed section search returns address/offset/context; no JSON escaping or binary false positives. |
@@ -303,6 +315,9 @@ Order: `filter -> fields -> sort -> offset/limit -> summary -> jq -> format`.
 Every JSON answer, on the CLI and on MCP, carries `stats.output_bytes` and
 `stats.clipped`; both surfaces measure the same JSON value. `clipped`
 is true when a list was reduced by a limit, `--summary` or a section clamp.
+The positional path and `--file PATH` are interchangeable; `--addr` and
+`--address` are synonyms wherever an address is accepted. A misspelled flag is
+a usage error (rc=2) with a suggestion, never a warning.
 `--jq` runs on the full envelope; `--jq keys` returns its top-level field
 names on every command, including `strings`. `--summary` keeps the first and
 last samples of each list; with `--format text` it prints those samples and

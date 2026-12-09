@@ -34,13 +34,11 @@ func TestFlagsBoolDoesNotEatValue(t *testing.T) {
 	}
 }
 
-func TestFlagsIgnoreUnknownWithWarning(t *testing.T) {
+func TestFlagsRejectUnknown(t *testing.T) {
 	var warnings bytes.Buffer
 	f := newFlags("detect", &warnings)
-	if _, err := f.parse([]string{"--nope"}); err != nil {
-		t.Fatalf("err=%v", err)
-	}
-	if !strings.Contains(warnings.String(), "unknown flag") || !strings.Contains(warnings.String(), "--nope") {
-		t.Fatalf("warnings=%q", warnings.String())
+	_, err := f.parse([]string{"--nope"})
+	if err == nil || !strings.Contains(err.Error(), "unknown flag") || !strings.Contains(err.Error(), "--nope") {
+		t.Fatalf("err=%v warnings=%q", err, warnings.String())
 	}
 }

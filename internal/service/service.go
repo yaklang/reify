@@ -1295,3 +1295,87 @@ func Table(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	return deterministic(report, o)
 }
+
+// SplitFunctionList parses the comma-separated --funcs form. Empty entries are
+// dropped and duplicates keep their first position, so one function cannot make
+// the merged report print the same block twice.
+func SplitFunctionList(value string) []string {
+	names := make([]string, 0, 4)
+	seen := make(map[string]bool, 4)
+	for _, item := range strings.Split(value, ",") {
+		name := strings.TrimSpace(item)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	return names
+}
+
+// DisasmFunctions renders several functions into one report. Every instruction
+// keeps function and function_name; a batch of more than one function also
+// starts each text block with a "; function NAME (0xADDR)" header, so plain
+// text still says which function a row belongs to.
+func DisasmFunctions(ctx context.Context, path string, names []string, o Options) *schema.Report {
+	merged := schema.New("disasm")
+	merged.Backend = schema.BackendYaklangReify
+	hasBase := false
+	lastFailure := ""
+	o.WithFunction = true
+	for _, name := range names {
+		itemOptions := o
+		itemOptions.Func = name
+		itemOptions.Address = ""
+		itemOptions.Size = ""
+		itemOptions.All = false
+		item := Disasm(ctx, path, itemOptions)
+		if !item.OK {
+			lastFailure = item.Error.Message
+			merged.AddDiagnostic("warning", "function_failed", fmt.Sprintf("%s: %s", name, lastFailure))
+			continue
+		}
+		block := item.Disassembly
+		if block != "" && len(names) > 1 {
+			block = functionBlockHeader(item, name) + "\n" + block
+		}
+		if !hasBase {
+			merged = item
+			hasBase = true
+			merged.Disassembly = block
+			continue
+		}
+		merged.Instructions = append(merged.Instructions, item.Instructions...)
+		if block != "" {
+			if merged.Disassembly != "" {
+				merged.Disassembly += "\n"
+			}
+			merged.Disassembly += block
+		}
+		for _, truncated := range item.Truncated {
+			merged.MarkTruncated(truncated)
+		}
+		merged.Diagnostics = append(merged.Diagnostics, item.Diagnostics...)
+	}
+	if !hasBase {
+		merged.Fail(schema.CodeUsage, "no function disassembled; last error: "+lastFailure)
+		return merged
+	}
+	merged.Stats.Instructions = len(merged.Instructions)
+	merged.Stats.Returned = len(merged.Instructions)
+	return merged
+}
+
+func functionBlockHeader(item *schema.Report, requested string) string {
+	name, address := requested, uint64(0)
+	if len(item.Instructions) > 0 {
+		if item.Instructions[0].FunctionName != "" {
+			name = item.Instructions[0].FunctionName
+		}
+		address = item.Instructions[0].Function
+	}
+	if address != 0 {
+		return fmt.Sprintf("; function %s (0x%x)", name, address)
+	}
+	return "; function " + name
+}

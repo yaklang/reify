@@ -2072,6 +2072,7 @@ func fillSections(report *schema.Report, artifact *core.Artifact) {
 			VirtualAddress: section.VirtualAddress,
 			FileOffset:     section.FileOffset,
 			FileSize:       section.FileSize,
+			Size:           section.MemorySize,
 			MemorySize:     section.MemorySize,
 			Flags:          sectionFlagNames(section.Flags),
 			FlagsRaw:       section.Flags,
@@ -2566,7 +2567,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		if target >= section.VirtualAddress && target < section.VirtualAddress+section.MemorySize {
 			report.Sections = append(report.Sections, schema.Section{
 				Name: section.Name, VirtualAddress: section.VirtualAddress, FileOffset: section.FileOffset,
-				FileSize: section.FileSize, MemorySize: section.MemorySize,
+				FileSize: section.FileSize, Size: section.MemorySize, MemorySize: section.MemorySize,
 				Flags: sectionFlagNames(section.Flags), FlagsRaw: section.Flags,
 				Executable: section.Executable, Writable: section.Writable, FileBacked: section.FileBacked,
 			})

@@ -290,6 +290,10 @@ func annotateDisassembly(text string, report *schema.Report) string {
 	lines := strings.Split(text, "\n")
 	for index, line := range lines {
 		trimmed := strings.TrimLeft(line, " \t")
+		// A "; function NAME (0xADDR)" header keeps its literal address.
+		if strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
 		if !strings.HasPrefix(trimmed, "0x") {
 			lines[index] = replace(line)
 			continue
@@ -401,11 +405,11 @@ func renderSections(report *schema.Report, w io.Writer) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tVADDR\tOFFSET\tFILE_SIZE\tMEM_SIZE\tFLAGS\tEXEC\tWRITE")
+	fmt.Fprintln(tw, "NAME\tVADDR\tOFFSET\tFILE_SIZE\tSIZE\tMEM_SIZE\tFLAGS\tEXEC\tWRITE")
 	for _, section := range report.Sections {
-		fmt.Fprintf(tw, "%s\t0x%x\t0x%x\t0x%x\t0x%x\t%s\t%v\t%v\n",
+		fmt.Fprintf(tw, "%s\t0x%x\t0x%x\t0x%x\t0x%x\t0x%x\t%s\t%v\t%v\n",
 			section.Name, section.VirtualAddress, section.FileOffset, section.FileSize,
-			section.MemorySize, strings.Join(section.Flags, ","), section.Executable, section.Writable)
+			section.Size, section.MemorySize, strings.Join(section.Flags, ","), section.Executable, section.Writable)
 	}
 	_ = tw.Flush()
 	fmt.Fprintf(w, "Sections: %d\n", len(report.Sections))

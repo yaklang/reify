@@ -22,6 +22,9 @@ One rule: shape output with reify flags, not with a second process. Do not start
 `jq`, `grep`, `sed` or `awk`; every JSON reshaping task below has a built-in
 flag.
 
+- `--addr` and `--address` are synonyms wherever an address is accepted. The
+  input may be the positional path or `--file PATH`. A misspelled flag is a
+  usage error (rc=2), never a warning.
 - `--jq EXPR` runs jq inside reify after filter, fields, sort and limit.
 - `--jq-lines` prints each jq result on its own line.
 - `--lines A-B` prints disasm body lines A-B (1-based, inclusive); `A-` and
@@ -43,6 +46,7 @@ array scope (`.[] | .value`); only `keys` reads the envelope instead.
 | --- | --- |
 | `reify sections "$FILE" --json \| jq -r '.sections[].name'` | `reify sections "$FILE" --jq '.sections[].name' --jq-lines` |
 | `reify sections "$FILE" --json \| jq 'keys'` | `reify sections "$FILE" --jq keys` |
+| `for f in a b; do reify disasm "$FILE" --func "$f" --json; done` | `reify disasm "$FILE" --funcs a,b --json` |
 | `reify functions "$FILE" --json \| jq -r '.functions[] \| select(.size > 64) \| [.address,.name] \| @tsv'` | `reify functions "$FILE" --filter 'size>64' --fields address,name --format tsv` |
 | `reify detect "$FILE" --json \| jq '{format,arch}'` | `reify detect "$FILE" --fields format,arch --json` |
 | `reify functions "$FILE" --json \| jq '.functions \| sort_by(.size) \| reverse \| .[0:5]'` | `reify functions "$FILE" --sort size:desc --limit 5 --fields address,name,size --format table` |
@@ -66,7 +70,7 @@ array scope (`.[] | .value`); only `keys` reads the envelope instead.
 FILE=/usr/bin/sunshine
 ENTRY=$(reify detect "$FILE" --json --jq '.entry.address')
 reify detect "$FILE" --detail summary --json
-reify sections "$FILE" --exec --fields name,vaddr,offset,file_size,type_name --format table
+reify sections "$FILE" --exec --fields name,vaddr,offset,file_size,size,type_name --format table
 reify functions "$FILE" --limit 50 --fields address,name,size,source,trusted,confidence --format table
 ```
 
@@ -168,10 +172,13 @@ FUNC=sub_0x5172
 reify disasm "$FILE" --func "$FUNC" \
   --annotate calls,imports,strings --with-function --resolve-targets \
   --format text
+reify disasm "$FILE" --funcs sub_0xADDR,sub_0xADDR --format text
 ```
 
 **Read:** the address and bytes columns, the mnemonic, `target`/`target_address`
-in JSON, and the appended `; target=0x...` comment in text. Every instruction is
+in JSON, and the appended `; target=0x...` comment in text. `--funcs` takes a
+comma-separated list and renders one report: every instruction has `function`
+and `function_name`, and text starts each block with `; function NAME (0xADDR)`. Every instruction is
 returned by default; an explicit `--limit` pages `instructions[]` and sets
 `stats.returned`, `stats.total` and `truncated:["instructions"]`. In text mode
 `--limit` and `--offset` page body lines instead, and `--lines A-B` selects one
@@ -261,7 +268,8 @@ reify dump "$FILE" --section .rodata --max-bytes 128 --json
 ```
 
 **Read:** `sections[].type_name`, `sections[].entsize`, `sections[].link`,
-`sections[].info`, `program_headers[].type_name`,
+`sections[].info`, `sections[].size` (declared size, readelf's Size column;
+equals `memory_size` and stays nonzero for `.bss`), `program_headers[].type_name`,
 `program_headers[].vaddr`, `dump.dump.lines[].hex` and
 `dump.dump.lines[].ascii`.
 

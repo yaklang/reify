@@ -358,6 +358,24 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 		}
 		instructionLimit, instructionOffset = args.Limit, args.Offset
 		address, size := args.Address, args.Size
+		if args.Functions != "" {
+			if args.Function != "" || args.Address != "" || args.Size != "" || args.Range != "" || args.All {
+				return nil, &rpcError{Code: -32602, Message: "functions is mutually exclusive with function, address, size, range and all"}
+			}
+			names := service.SplitFunctionList(args.Functions)
+			if len(names) == 0 {
+				return nil, &rpcError{Code: -32602, Message: "functions contains no function names"}
+			}
+			report = service.DisasmFunctions(ctx, args.Path, names, service.Options{
+				Timeout: args.timeout(), MaxSymbols: -1,
+				ResolveTargets: args.ResolveTargets, WithFunction: args.WithFunction,
+				JumpTables: args.JumpTables, DebugFile: args.DebugFile,
+				Annotate: args.Annotate, StrictBoundary: args.StrictBoundary,
+				IncludeCallTargets: true, Deterministic: args.Deterministic,
+			})
+			report = service.ApplyDetail(report, detail(args.Detail, "full"))
+			break
+		}
 		if args.Range != "" {
 			parts := strings.SplitN(args.Range, ":", 2)
 			if len(parts) != 2 {
@@ -728,6 +746,7 @@ func (a entryArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 type callsArgs struct {
 	Path           string  `json:"path"`
 	Function       string  `json:"function"`
+	Functions      string  `json:"functions"`
 	Address        string  `json:"address"`
 	Direction      string  `json:"direction"`
 	Depth          *int    `json:"depth"`
@@ -812,6 +831,7 @@ type disasmArgs struct {
 	Offset         int     `json:"offset"`
 	Path           string  `json:"path"`
 	Function       string  `json:"function"`
+	Functions      string  `json:"functions"`
 	Address        string  `json:"address"`
 	Size           string  `json:"size"`
 	Range          string  `json:"range"`
@@ -1198,6 +1218,7 @@ func tools() []map[string]any {
 				"mode":            map[string]any{"type": "string", "enum": []string{"asm", "lowir", "ssair", "source", "all"}, "description": "deepest layer to render; default ssair"},
 				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols copied into the report; default -1 returns all"},
 				"function":        map[string]any{"type": "string", "description": "function name or symbol"},
+				"functions":       map[string]any{"type": "string", "description": "comma-separated function names rendered into one report; mutually exclusive with function, address, range and all"},
 				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
 				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
 				"code_only":       map[string]any{"type": "boolean", "description": "source: replace every data initializer with a one-line note"},
@@ -1494,10 +1515,11 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_disasm",
 			"title":       "Disassemble",
-			"description": "Render assembly for a whole native image, one function, or an address range. Read-only.",
+			"description": "Render assembly for a whole native image, one function, several comma-separated functions, or an address range. Every instruction carries function and function_name. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"function":        map[string]any{"type": "string", "description": "function name or symbol"},
+				"functions":       map[string]any{"type": "string", "description": "comma-separated function names rendered into one report; mutually exclusive with function, address, range and all"},
 				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
 				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
 				"limit":           map[string]any{"type": "integer", "minimum": -1, "description": "cap instructions[]; omitted, 0 or -1 returns all rows"},

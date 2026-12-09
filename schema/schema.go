@@ -222,21 +222,25 @@ type Function struct {
 // Executable comes from the loader's executable ranges, not from
 // format-specific flags. FileBacked is false for a zero-fill section.
 type Section struct {
-	Name           string   `json:"name"`
-	VirtualAddress uint64   `json:"vaddr"`
-	FileOffset     uint64   `json:"offset"`
-	FileSize       uint64   `json:"file_size"`
-	MemorySize     uint64   `json:"memory_size"`
-	Flags          []string `json:"flags"`
-	FlagsRaw       uint64   `json:"flags_raw"`
-	Type           uint32   `json:"type,omitempty"`
-	TypeName       string   `json:"type_name,omitempty"`
-	EntSize        uint64   `json:"entsize,omitempty"`
-	Link           uint32   `json:"link,omitempty"`
-	Info           uint32   `json:"info,omitempty"`
-	Executable     bool     `json:"executable"`
-	Writable       bool     `json:"writable"`
-	FileBacked     bool     `json:"file_backed"`
+	Name           string `json:"name"`
+	VirtualAddress uint64 `json:"vaddr"`
+	FileOffset     uint64 `json:"offset"`
+	FileSize       uint64 `json:"file_size"`
+	// Size is the section's declared size (ELF sh_size), the number readelf
+	// prints. It equals MemorySize and stays nonzero for .bss, where FileSize
+	// is 0 because the section has no file-backed bytes.
+	Size       uint64   `json:"size"`
+	MemorySize uint64   `json:"memory_size"`
+	Flags      []string `json:"flags"`
+	FlagsRaw   uint64   `json:"flags_raw"`
+	Type       uint32   `json:"type,omitempty"`
+	TypeName   string   `json:"type_name,omitempty"`
+	EntSize    uint64   `json:"entsize,omitempty"`
+	Link       uint32   `json:"link,omitempty"`
+	Info       uint32   `json:"info,omitempty"`
+	Executable bool     `json:"executable"`
+	Writable   bool     `json:"writable"`
+	FileBacked bool     `json:"file_backed"`
 }
 
 // Xref is one direct reference to the requested address.

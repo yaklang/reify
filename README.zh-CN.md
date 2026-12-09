@@ -168,7 +168,7 @@ reify --help
 | --- | --- | --- |
 | `entry` | `entry_report`、`--debug-file` | 入口桩、`__libc_start_main` 调用点与 `rdi` main 候选 |
 | `calls` | `--direction`、`--depth`、`--sites` | 一层调用者/被调用者、调用点与解析状态 |
-| `sections` | `--program-headers`、`type_name`、`entsize`、`link`、`info` | 节与 program header 结构 |
+| `sections` | `--program-headers`、`type_name`、`entsize`、`link`、`info`、`size` | 节与 program header 结构；`size` 为声明大小（readelf 的 Size 列） |
 | `symbols` | `--include`、`--debuglink`、`--debug-file`、`source` | 本地/动态符号与外部调试文件 |
 | `functions` | `--view fde`、`--count`、`has_fde` | 原始 `.eh_frame` FDE 列表与计数 |
 | `disasm` | `--all`、`--range`、`--resolve-targets`、`--out`、`function` | 有界或全量反汇编，目标解析 |
@@ -217,6 +217,17 @@ reify --help
 | `--summary` | text 模式打印样本与全部 `stats.*` | 嵌套 `stats.boundaries.*` 直接可见，不必再看输出尾部 |
 | `--jq` | `keys` 在任意命令返回信封顶层键 | `strings --jq keys` 不再返回 `[0]` |
 
+### 第九轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `dump`、`disasm`、`detect` | `--file PATH` | 位置参数的文件名写法；两者同时给出时必须指向同一路径 |
+| 所有地址参数 | `--addr` 与 `--address` | 任意命令统一可用，含 `extract`、`xref`、`explain`；两个不同值返回 rc=2 |
+| 未知 flag | rc=2 用法错误 | 拼错的参数不再只警告后继续跑出误导性空结果 |
+| `dump` | 必填目标 | 缺 `--section` 或 `--addr`/`--address` 时报用法错误并打印 usage |
+| `disasm` | `--funcs A,B` | 一次加载、合并输出；每条指令带 `function`/`function_name`，text 每块前有 `; function` 头 |
+| `sections` | `size` | 声明大小（ELF `sh_size`）；等于 `memory_size`，`.bss` 的 `file_size` 为 0 时仍非零 |
+
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。
 
@@ -234,6 +245,7 @@ Bun/Node SEA 不开子命令。用 `sections` + `constants` + `extract` + `dump`
 | --- | --- | --- |
 | `sections --json` 存盘，再用 `jq`/`awk` 过滤可执行节 | `reify sections "$FILE" --exec --fields name,vaddr,offset --format table` | 一个进程、无临时文件，直接用 loader 的 executable 事实。 |
 | 保存 `disasm`、`functions`、`relocs`、`symbols`，再用 awk 拼名字 | `reify disasm "$FILE" --func main --annotate calls,imports,strings --format text` | 边界和重定位槽一次解析，target/bytes 不会错位。 |
+| 对每个函数循环 `reify disasm --func` | `reify disasm "$FILE" --funcs sub_0x1d7470,sub_0x1d6e80 --json` | 只加载一次镜像，合并成一份报告，每行带 `function`/`function_name`。 |
 | 循环单地址调用 `extract` | `reify extract "$FILE" --addrs-file /tmp/addrs.txt --kind string_c --context 8 --json`（也支持 `--addresses`、`--section`、`--range`） | 镜像只加载一次，`extracts[]` 保持顺序并共享 hash 与节映射。 |
 | 保存 `xref --json`，再用 awk/grep/uniq 计数 | `reify xref "$FILE" --addresses 0x3040,0x3050 --fields from_address,function_name --format table` | 一次扫描覆盖全部目标，`--fields` 去噪，`coverage` 证明结果是否完整。 |
 | `strings --json` 后 grep，再逐个 extract | `reify constants "$FILE" --value 'Authorization' --substring --around 8 --json`；或 `reify strings "$FILE" --filter 'value contains Authorization' --fields address,section,value --format table` | 类型化搜索直接给出地址、节内偏移和上下文，避免 JSON 转义和二进制误报。 |
@@ -286,6 +298,9 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 --loader elf|pe|macho|coff|archive|mz
 --timeout 90s
 ```
+
+位置参数与 `--file PATH` 等价；`--addr` 与 `--address` 在所有接受地址的命令
+上互为别名。拼错的 flag 是用法错误（rc=2），会给出建议，不再只警告。
 
 顺序：`filter -> fields -> sort -> offset/limit -> jq -> format`。
 

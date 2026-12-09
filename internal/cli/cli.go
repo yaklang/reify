@@ -200,7 +200,7 @@ Decode a fixed-stride array. Types: u8/i8/u16/i16/u32/i32/u64/i64, ptr, string.
 Read one address through virtual-address and file-offset paths, check the
 owning function boundary and line table, and return each comparison.
 `,
-	"detect": `usage: reify detect <file> [--json] [--loader F] [--max-symbols N] [--symbols-offset N] [--detail full|body|summary]
+	"detect": `usage: reify detect <file|--file PATH> [--json] [--loader F] [--max-symbols N] [--symbols-offset N] [--detail full|body|summary]
 
 Identify a native image and report format, architecture, language, entry,
 ELF header fields (e_entry/e_phoff/e_shoff...), symbols, sections and the
@@ -223,7 +223,7 @@ not parse another body. --code-only drops inline data initializers from source.
 A heuristic boundary is extended to the next trusted start unless
 --strict-boundary is set.
 `,
-	"disasm": `usage: reify disasm <file> [--func NAME|--address A --size N | --range A-B | --func-file PATH | --all]
+	"disasm": `usage: reify disasm <file|--file PATH> [--func NAME|--addr|--address A --size N | --range A-B | --funcs A,B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]
                    [--lines A-B | --offset N --limit N] [--strict-boundary]
                    [--detail full|body|summary]
@@ -237,6 +237,9 @@ resolves direct calls, relocation-backed imports and string targets.
 --lines and --offset/--limit page the rendered text by body line, and page
 instructions[] the same way for --json. --lines is 1-based and inclusive;
 "A-" runs to the last line and "-B" starts at line 1.
+--funcs takes a comma-separated list; every instruction carries function and
+function_name, and text output starts each block with a "; function" header.
+--addr and --address are synonyms on every command that takes an address.
 `,
 	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N]
                           [--check-boundary [--addr 0xADDR]] [--json]
@@ -250,7 +253,8 @@ all. The output sets stats.truncated_functions when the list is cut.
 	"sections": `usage: reify sections <file> [--name NAME] [--exec] [--json]
 
 List image sections with vaddr, file offset, sizes, flags, executable and
-file_backed facts.
+file_backed facts. size is the declared section size (ELF sh_size, readelf's
+Size column); it equals memory_size and stays nonzero for .bss.
 `,
 	"explain": `usage: reify explain <file> --addr 0xADDR [--json]
 
@@ -327,10 +331,11 @@ boundaries and sorts PLT hits first. Default --limit is 200.
 Report the .gnu_debuglink name and CRC. --verify locates the referenced file
 and compares its CRC32.
 `,
-	"dump": `usage: reify dump <file> [--section NAME | --addr A --size N] [--max-bytes N]
+	"dump": `usage: reify dump <file|--file PATH> [--section NAME | --addr|--address A --size N] [--max-bytes N]
                     [--format json|table|tsv|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
-Render a section or address range as 16-byte hex rows with ASCII.
+Render a section or address range as 16-byte hex rows with ASCII. One of
+--section, --addr or --address is required. --size needs an address.
 `,
 	"addr2line": `usage: reify addr2line <file> --addr 0xADDR [--format json|table|tsv|text] [--jq EXPR] [--json]
 
@@ -415,6 +420,9 @@ type flags struct {
 	limit        *int
 	offset       *int
 	provided     map[string]bool
+	addr         *string
+	addrAlias    *string
+	file         *string
 }
 
 func newFlags(name string, stderr ...io.Writer) *flags {
@@ -489,8 +497,44 @@ func (f *flags) IsSet(name string) bool {
 }
 
 func (f *flags) Filter() *stringList { return &f.filters }
-func (f *flags) Addr() *string {
-	return f.set.String("addr", "", "virtual address or file offset to decode")
+
+func (f *flags) addressFlags() {
+	if f.addr != nil {
+		return
+	}
+	f.addr = f.set.String("addr", "", "virtual address or file offset to decode")
+	f.addrAlias = f.set.String("address", "", "alias for --addr")
+}
+
+func (f *flags) Addr() *string { f.addressFlags(); return f.addr }
+
+// File registers --file, the named form of the single positional input.
+func (f *flags) File() *string {
+	if f.file == nil {
+		f.file = f.set.String("file", "", "input file path; same as the positional input")
+	}
+	return f.file
+}
+
+// Input resolves the single input from one positional argument or from --file.
+// Both forms may appear together only when they name the same path.
+func (f *flags) Input(positionals []string) (string, error) {
+	named := ""
+	if f.file != nil {
+		named = strings.TrimSpace(*f.file)
+	}
+	switch {
+	case named == "" && len(positionals) == 1:
+		return positionals[0], nil
+	case named == "":
+		return "", fmt.Errorf("%s requires exactly one input", f.command)
+	case len(positionals) == 0:
+		return named, nil
+	case len(positionals) == 1 && positionals[0] == named:
+		return named, nil
+	default:
+		return "", fmt.Errorf("--file %q conflicts with positional input %q", named, positionals[0])
+	}
 }
 func (f *flags) Kind() *string {
 	return f.set.String("kind", "string_c", "extract kind: string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64, ptr, cstr_ptr")
@@ -636,6 +680,9 @@ func (f *flags) MaxStructs() *int {
 	return f.set.Int("max-structs", 0, "maximum recovered structures; 0 means all")
 }
 func (f *flags) Func() *string { return f.set.String("func", "", "select one recovered function") }
+func (f *flags) Funcs() *string {
+	return f.set.String("funcs", "", "comma-separated function names; render them into one report")
+}
 func (f *flags) Out() *string {
 	return f.set.String("out", "", "write the rendered result to this path")
 }
@@ -750,9 +797,7 @@ func (f *flags) All() *bool { return f.set.Bool("all", false, "disassemble every
 func (f *flags) FuncFile() *string {
 	return f.set.String("func-file", "", "read one function name per line and disassemble each")
 }
-func (f *flags) Address() *string {
-	return f.set.String("address", "", "start virtual address or symbol name")
-}
+func (f *flags) Address() *string { f.addressFlags(); return f.addr }
 func (f *flags) Size() *string {
 	return f.set.String("size", "", "region size in bytes; requires --address")
 }
@@ -828,29 +873,13 @@ func (f *flags) parse(args []string) ([]string, error) {
 			}
 			definition := f.set.Lookup(name)
 			if definition == nil {
-				suggestion := f.suggestFlag(name)
-				consumed := ""
-				if suggestion != "" && !strings.Contains(arg, "=") && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
-					if candidate := f.set.Lookup(suggestion); candidate != nil && !isBoolFlag(candidate) {
-						index++
-						consumed = args[index]
-					}
+				// A misspelled flag used to warn and then run with different
+				// semantics, which silently produced empty or wrong results.
+				message := fmt.Sprintf("unknown flag %q", arg)
+				if suggestion := f.suggestFlag(name); suggestion != "" {
+					message += fmt.Sprintf("; did you mean %q?", "--"+suggestion)
 				}
-				if f.warn != nil {
-					message := fmt.Sprintf("reify: warning: unknown flag %q has no effect", arg)
-					if consumed != "" {
-						message += fmt.Sprintf("; its value %q was also ignored", consumed)
-					} else if strings.Contains(arg, "=") {
-						message += "; its inline value was also ignored"
-					} else {
-						message += "; a following value is treated as an input"
-					}
-					if suggestion != "" {
-						message += fmt.Sprintf("; did you mean %q?", "--"+suggestion)
-					}
-					fmt.Fprintln(f.warn, message)
-				}
-				continue
+				return nil, fmt.Errorf("%s", message)
 			}
 			f.provided[name] = true
 			flagArgs = append(flagArgs, arg)
@@ -878,7 +907,28 @@ func (f *flags) parse(args []string) ([]string, error) {
 	if err := f.parseShared(flagArgs); err != nil {
 		return nil, err
 	}
+	if err := f.reconcileAddress(); err != nil {
+		return nil, err
+	}
 	return positionals, nil
+}
+
+// reconcileAddress copies the value of --addr or its --address alias onto both
+// spellings. Two different values are a usage error, not a silent preference.
+func (f *flags) reconcileAddress() error {
+	if f.addr == nil || f.addrAlias == nil {
+		return nil
+	}
+	short, long := *f.addr, *f.addrAlias
+	if f.IsSet("addr") && f.IsSet("address") && strings.TrimSpace(short) != strings.TrimSpace(long) {
+		return fmt.Errorf("--addr %q and --address %q disagree", short, long)
+	}
+	effective := short
+	if strings.TrimSpace(effective) == "" {
+		effective = long
+	}
+	*f.addr, *f.addrAlias = effective, effective
+	return nil
 }
 
 func (f *flags) suggestFlag(name string) string {

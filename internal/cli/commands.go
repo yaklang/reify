@@ -19,6 +19,7 @@ import (
 
 func runDetect(ctx context.Context, args []string, env Env) int {
 	f := newFlags("detect", env.Stderr)
+	f.File()
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -36,8 +37,9 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("detect", env, *jsonOut, err)
 	}
-	if len(positionals) != 1 {
-		return usageFail("detect", env, *jsonOut, fmt.Errorf("detect requires exactly one input\nusage: reify detect <file>"))
+	path, err := f.Input(positionals)
+	if err != nil {
+		return usageFail("detect", env, *jsonOut, fmt.Errorf("%v\nusage: reify detect <file> [--file PATH]", err))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
@@ -54,7 +56,7 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 	if functionLimit == 0 {
 		functionLimit = 200
 	}
-	report := service.Detect(ctx, positionals[0], service.Options{
+	report := service.Detect(ctx, path, service.Options{
 		Timeout:         duration,
 		Format:          *format,
 		MaxSymbols:      effectiveMax,
@@ -195,6 +197,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 
 func runDisasm(ctx context.Context, args []string, env Env) int {
 	f := newFlags("disasm", env.Stderr)
+	f.File()
 	f.defaultOutputFormat("text")
 	f.defaultInt("limit", -1)
 	limit := f.Limit()
@@ -205,6 +208,7 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	maxSymbols := f.MaxSymbols()
 	f.defaultInt("max-symbols", -1)
 	function := f.Func()
+	funcs := f.Funcs()
 	address := f.Address()
 	size := f.Size()
 	all := f.All()
@@ -227,8 +231,9 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("disasm", env, *jsonOut, err)
 	}
-	if len(positionals) != 1 {
-		return usageFail("disasm", env, *jsonOut, fmt.Errorf("disasm requires exactly one input\nusage: reify disasm <file>"))
+	path, err := f.Input(positionals)
+	if err != nil {
+		return usageFail("disasm", env, *jsonOut, fmt.Errorf("%v\nusage: reify disasm <file> [--file PATH]", err))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
@@ -263,11 +268,16 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 			*limit = -1
 		}
 	}
-	if strings.TrimSpace(*funcFile) != "" {
-		if strings.TrimSpace(*function) != "" || strings.TrimSpace(*address) != "" || *all {
-			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--func-file is mutually exclusive with --func, --address/--size and --all"))
+	if strings.TrimSpace(*funcs) != "" {
+		if strings.TrimSpace(*function) != "" || strings.TrimSpace(*funcFile) != "" ||
+			strings.TrimSpace(*address) != "" || strings.TrimSpace(*size) != "" || *all {
+			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--funcs is mutually exclusive with --func, --func-file, --addr/--address/--size and --all"))
 		}
-		report := serviceDisasmFile(ctx, positionals[0], *funcFile, service.Options{
+		names := service.SplitFunctionList(*funcs)
+		if len(names) == 0 {
+			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--funcs contains no function names"))
+		}
+		report := service.DisasmFunctions(ctx, path, names, service.Options{
 			Timeout: duration, Format: *format, MaxSymbols: *maxSymbols,
 			ResolveTargets: *resolveTargets, WithFunction: *withFunction,
 			JumpTables: *jumpTables, AsmSyntax: *asmSyntax, Annotate: *annotate,
@@ -280,7 +290,24 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 		}
 		return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout, *offset, *limit) })
 	}
-	report := service.Disasm(ctx, positionals[0], service.Options{
+	if strings.TrimSpace(*funcFile) != "" {
+		if strings.TrimSpace(*function) != "" || strings.TrimSpace(*address) != "" || *all {
+			return usageFail("disasm", env, *jsonOut, fmt.Errorf("--func-file is mutually exclusive with --func, --address/--size and --all"))
+		}
+		report := serviceDisasmFile(ctx, path, *funcFile, service.Options{
+			Timeout: duration, Format: *format, MaxSymbols: *maxSymbols,
+			ResolveTargets: *resolveTargets, WithFunction: *withFunction,
+			JumpTables: *jumpTables, AsmSyntax: *asmSyntax, Annotate: *annotate,
+			AnnotateOnly: *annotateOnly, StrictBoundary: *strictBoundary,
+			Deterministic: *deterministic, DebugFile: *debugFile, IncludeCallTargets: true,
+		})
+		report = finish(report, *detail, *save)
+		if strings.TrimSpace(*outPath) != "" {
+			return writeCommandOutput(report, *jsonOut, f, env, *outPath, func(w io.Writer) { renderDisasm(report, w, *offset, *limit) })
+		}
+		return emit(report, *jsonOut, f, env, func() { renderDisasm(report, env.Stdout, *offset, *limit) })
+	}
+	report := service.Disasm(ctx, path, service.Options{
 		Timeout:            duration,
 		Format:             *format,
 		MaxSymbols:         *maxSymbols,
@@ -326,46 +353,7 @@ func serviceDisasmFile(ctx context.Context, path, listPath string, options servi
 		report.Fail(schema.CodeUsage, "--func-file contains no function names")
 		return report
 	}
-	merged := schema.New("disasm")
-	merged.Backend = schema.BackendYaklangReify
-	hasBase := false
-	lastFailure := ""
-	for _, name := range names {
-		itemOptions := options
-		itemOptions.Func = name
-		itemOptions.Address = ""
-		itemOptions.Size = ""
-		itemOptions.All = false
-		item := service.Disasm(ctx, path, itemOptions)
-		if !item.OK {
-			lastFailure = item.Error.Message
-			merged.AddDiagnostic("warning", "function_failed", fmt.Sprintf("%s: %s", name, lastFailure))
-			continue
-		}
-		if !hasBase {
-			merged = item
-			hasBase = true
-			continue
-		}
-		merged.Instructions = append(merged.Instructions, item.Instructions...)
-		if item.Disassembly != "" {
-			if merged.Disassembly != "" {
-				merged.Disassembly += "\n"
-			}
-			merged.Disassembly += item.Disassembly
-		}
-		for _, name := range item.Truncated {
-			merged.MarkTruncated(name)
-		}
-		merged.Diagnostics = append(merged.Diagnostics, item.Diagnostics...)
-	}
-	if !hasBase {
-		merged.Fail(schema.CodeUsage, "--func-file: every function failed; last error: "+lastFailure)
-		return merged
-	}
-	merged.Stats.Instructions = len(merged.Instructions)
-	merged.Stats.Returned = len(merged.Instructions)
-	return merged
+	return service.DisasmFunctions(ctx, path, names, options)
 }
 
 func parseAddressRange(value string) (uint64, uint64, error) {
@@ -1006,6 +994,7 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 
 func runDump(ctx context.Context, args []string, env Env) int {
 	f := newFlags("dump", env.Stderr)
+	f.File()
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -1022,8 +1011,18 @@ func runDump(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("dump", env, *jsonOut, err)
 	}
-	if len(positionals) != 1 {
-		return usageFail("dump", env, *jsonOut, fmt.Errorf("dump requires exactly one input"))
+	path, err := f.Input(positionals)
+	if err != nil {
+		return usageFail("dump", env, *jsonOut, fmt.Errorf("%v\nusage: reify dump <file> [--file PATH] --section NAME | --addr 0xADDR --size N", err))
+	}
+	if strings.TrimSpace(*size) != "" && strings.TrimSpace(*address) == "" {
+		if *section != "" {
+			return usageFail("dump", env, *jsonOut, fmt.Errorf("--size cannot be combined with --section; the whole section is dumped"))
+		}
+		return usageFail("dump", env, *jsonOut, fmt.Errorf("--size requires --addr\nusage: reify dump <file> --addr 0xADDR --size N"))
+	}
+	if *section == "" && strings.TrimSpace(*address) == "" {
+		return usageFail("dump", env, *jsonOut, fmt.Errorf("dump requires --section NAME or --addr 0xADDR\nusage: reify dump <file> [--file PATH] --section NAME | --addr 0xADDR --size N"))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
@@ -1042,7 +1041,7 @@ func runDump(ctx context.Context, args []string, env Env) int {
 			return usageFail("dump", env, *jsonOut, fmt.Errorf("invalid --size %q", *size))
 		}
 	}
-	report := service.Dump(ctx, positionals[0], service.Options{
+	report := service.Dump(ctx, path, service.Options{
 		Timeout: duration, Format: *format, DumpSection: *section, DumpAddress: addressValue,
 		DumpSize: sizeValue, DumpMaxBytes: *maxBytes, DumpClamp: *clamp, Deterministic: *deterministic,
 	})

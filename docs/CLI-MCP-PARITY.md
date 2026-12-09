@@ -36,6 +36,17 @@ MCP 描述与 SKILL 列出全部 `calls[]` 字段名，且 `site_offset` 改为�
 `--jq keys` 在包括 `strings` 在内的所有命令返回信封顶层键。MCP 工具集与
 命令集不变。
 
+第 9 轮统一输入与地址写法：`dump`、`disasm`、`detect` 同时接受位置参数和
+`--file PATH`，两者同时出现必须指向同一路径；所有接受地址的命令同时接受
+`--addr` 与 `--address`（含 `extract`、`xref`、`explain`），两个不同值
+返回 rc=2。未知 flag 从“警告后继续”改为 rc=2 用法错误，并保留拼写建议。
+`dump` 缺 `--section` 或 `--addr`/`--address` 时返回用法错误；`--size`
+不能与 `--section` 组合。`disasm --funcs A,B` 一次加载并合并多个函数，
+每条指令带 `function`/`function_name`，text 每个块前写
+`; function NAME (0xADDR)`；MCP 对应参数为 `functions`。`sections[]` 新增
+`size`，等于 `memory_size`（ELF `sh_size`），`.bss` 上仍非零。MCP 工具集
+与命令集不变。
+
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。
 
@@ -84,6 +95,9 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `extract --context` | `context` | 前后字节窗口 |
 | `extract --range` | `range` | START:END 范围 |
 | `disasm --annotate` | `annotate` | calls/imports/strings 目标 |
+| `disasm --funcs A,B` | `functions` | 一次加载并合并多个函数；每行带 `function`/`function_name` |
+| `disasm --addr`、`--address` | `address` | 地址别名；CLI 两种拼写等价 |
+| `--file PATH`（dump/disasm/detect） | `path` | 位置参数的命名写法，MCP 始终用 `path` |
 | `constants --around` | `around` | 匹配前后字节窗口 |
 | `xref --addresses` | `addresses` | 批量覆盖统计 |
 | `xref --addrs-file` | `addrs_file` | 批量覆盖统计 |
