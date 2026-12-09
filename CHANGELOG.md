@@ -12,7 +12,12 @@
 ### Added
 
 - Draft CI and release workflows. CI requires `YAKLANG_REF` and
-  `JAVAJIVE_REF` repository variables; release creates a draft release.
+  `JAVAJIVE_REF` repository variables; release creates a draft release and
+  publishes `install.sh` beside the archives.
+- The reify skill now has a runtime preflight: `npx skills add` installs
+  `skills/reify/SKILL.md` only, so the CLI binary must already be on `PATH`.
+  The docs and site state this explicitly; platform binaries are not copied
+  into the skill folder.
 - Contract examples for `detect`, `index`, `show`, `lift`, `search`, `evidence`
   and `program` in both READMEs.
 

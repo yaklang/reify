@@ -58,7 +58,9 @@ curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.
 
 The script selects `linux`/`darwin` and `amd64`/`arm64`, downloads the archive,
 checks `sha256sums.txt`, and installs to `~/.local/bin`. Override with
-`REIFY_VERSION`, `REIFY_INSTALL_DIR`, or `REIFY_REPO`.
+`REIFY_VERSION`, `REIFY_INSTALL_DIR`, or `REIFY_REPO`. On Windows, download the
+matching `.zip` release, extract `reify.exe`, and put it on `PATH`; the shell
+installer covers Linux and macOS only.
 
 ### Build from source
 
@@ -171,6 +173,19 @@ python3 scripts/mcp-smoke.py ./bin/reify
 The agent-facing skill is [skills/reify/SKILL.md](skills/reify/SKILL.md). It
 only routes to MCP tools and states evidence discipline; it is not a second CLI
 manual. Target length is 120–160 lines.
+
+Install the binary first, then the skill. Until the first release, build from
+source as above and put `bin/reify` on `PATH`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
+npx skills add yaklang/reify --skill reify -g -y
+```
+
+`npx skills add` copies `skills/reify/SKILL.md`; it does not install the
+`reify` binary or add it to `PATH`. The skill's preflight stops if `reify` is
+missing. Do not put platform binaries in the skill folder: the release matrix
+serves all platforms, and the skill stays one reviewable file.
 
 ## Data and reproducibility
 

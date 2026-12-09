@@ -55,7 +55,8 @@ curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.
 
 脚本按 `linux`/`darwin` 与 `amd64`/`arm64` 选择产物，校验
 `sha256sums.txt`，默认安装到 `~/.local/bin`。可用 `REIFY_VERSION`、
-`REIFY_INSTALL_DIR`、`REIFY_REPO` 覆盖。
+`REIFY_INSTALL_DIR`、`REIFY_REPO` 覆盖。Windows 请下载对应的 `.zip`，
+解压 `reify.exe` 并加入 `PATH`；shell 安装脚本只覆盖 Linux 与 macOS。
 
 ### 从源码构建
 
@@ -165,6 +166,18 @@ python3 scripts/mcp-smoke.py ./bin/reify
 
 代理使用的 skill 在 [skills/reify/SKILL.md](skills/reify/SKILL.md)。它只负责
 路由到 MCP 工具并约束证据，不重复 CLI 手册。目标长度 120–160 行。
+
+先安装二进制，再安装 skill。首个 release 之前，按上面的源码方式构建，
+并把 `bin/reify` 加入 `PATH`：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
+npx skills add yaklang/reify --skill reify -g -y
+```
+
+`npx skills add` 只复制 `skills/reify/SKILL.md`；它不会安装 `reify` 二进制，
+也不会把二进制加入 `PATH`。skill 的 preflight 会在缺失时停止。不要把各平台
+二进制放进 skill 目录：发布矩阵按平台提供二进制，skill 保持单文件可审阅。
 
 ## 数据与复现
 

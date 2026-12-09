@@ -1,6 +1,6 @@
 ---
 name: reify
-description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. Use for format/arch/language detection, symbol and function indexes, struct/stack layout recovery, disassembly, lift to LowIR/SSAIR/pseudo-C, and Java class listing or single-class decompilation. Prefer this over ad-hoc objdump/readelf when the answer must be structured JSON for an agent.
+description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. Use for format/arch/language detection, symbol and function indexes, struct/stack layout recovery, disassembly, lift to LowIR/SSAIR/pseudo-C, and Java class listing or single-class decompilation. Prefer this over ad-hoc objdump/readelf when the answer must be structured JSON for an agent. Requires the reify binary on PATH.
 allowed-tools: Bash(reify:*) Read
 ---
 
@@ -9,6 +9,10 @@ allowed-tools: Bash(reify:*) Read
 Use `reify` when you need a **structured** answer about a binary or a Java
 archive. It is an orchestrator: native parsing comes from yaklang reify, Java
 from javajive. Every command returns the same JSON envelope.
+
+## Runtime check
+Run `reify version` first. If missing, stop and ask the user to install the
+release binary or put a local build on `PATH`; do not build or download.
 
 ## Choose the entry point
 

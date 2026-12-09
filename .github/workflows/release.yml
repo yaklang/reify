@@ -167,6 +167,12 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Stage installer
+        run: |
+          set -euo pipefail
+          cp scripts/install.sh dist/install.sh
+          chmod +x dist/install.sh
+
       - name: Build checksum file
         run: |
           set -euo pipefail
@@ -180,6 +186,7 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/*.zip
+            dist/install.sh
             dist/sha256sums.txt
           generate_release_notes: true
           body_path: docs/RELEASE_NOTES_TEMPLATE.md
