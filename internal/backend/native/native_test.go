@@ -29,8 +29,8 @@ func TestFillSymbolsUnlimitedAndPaged(t *testing.T) {
 	if len(all.Symbols) != 4 || all.Stats.TruncatedSymbols != 0 {
 		t.Fatalf("unlimited: symbols=%d truncated=%d", len(all.Symbols), all.Stats.TruncatedSymbols)
 	}
-	if all.Stats.FunctionsTotal != 3 || len(all.Functions) != 3 {
-		t.Fatalf("functions: total=%d listed=%d", all.Stats.FunctionsTotal, len(all.Functions))
+	if all.Stats.FunctionsTotal != 0 || len(all.Functions) != 0 {
+		t.Fatalf("symbols-only functions: total=%d listed=%d", all.Stats.FunctionsTotal, len(all.Functions))
 	}
 
 	page := schema.New("detect")
@@ -39,8 +39,8 @@ func TestFillSymbolsUnlimitedAndPaged(t *testing.T) {
 	if len(page.Symbols) != 2 || page.Stats.TruncatedSymbols != 2 {
 		t.Fatalf("page: symbols=%d truncated=%d", len(page.Symbols), page.Stats.TruncatedSymbols)
 	}
-	if len(page.Functions) != 2 || page.Stats.TruncatedFunctions != 1 {
-		t.Fatalf("functions page: listed=%d truncated=%d", len(page.Functions), page.Stats.TruncatedFunctions)
+	if len(page.Functions) != 0 || page.Stats.TruncatedFunctions != 0 {
+		t.Fatalf("symbols-only page: listed=%d truncated=%d", len(page.Functions), page.Stats.TruncatedFunctions)
 	}
 	found := false
 	for _, field := range page.Truncated {

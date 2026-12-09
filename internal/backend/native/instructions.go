@@ -1,11 +1,14 @@
 package native
 
 import (
+	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/yaklang/yaklang/common/yak/reify/core"
+	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -59,6 +62,22 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 				instruction.FileOffset = section.FileOffset + (address - section.VirtualAddress)
 			}
 		}
+		if target, ok := ripTargetAddress(instruction, text); ok {
+			instruction.TargetAddress = target
+			instruction.TargetKind = "data"
+			for _, item := range artifactSymbols(artifact) {
+				if item.Address == target {
+					instruction.Target = item.Name
+					instruction.TargetKind = "symbol"
+					break
+				}
+			}
+			if selected["strings"] && artifact != nil {
+				if value, ok := artifact.StringAt(target, 80); ok && value != "" {
+					instruction.Annotations = append(instruction.Annotations, "string:"+strconv.Quote(value))
+				}
+			}
+		}
 		if match := branchOperand.FindStringSubmatch(text); match != nil {
 			operand := strings.Trim(match[2], "[]()")
 			instruction.TargetKind = strings.ToLower(match[1])
@@ -91,6 +110,53 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 		}
 		report.Instructions = append(report.Instructions, instruction)
 	}
+	fillInstructionFunctions(report, artifact)
+}
+
+func fillInstructionFunctions(report *schema.Report, artifact *core.Artifact) {
+	if report == nil || artifact == nil || len(report.Instructions) == 0 {
+		return
+	}
+	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	if err != nil || len(boundaries) == 0 {
+		return
+	}
+	sort.Slice(boundaries, func(i, j int) bool { return boundaries[i].Address < boundaries[j].Address })
+	for index := range report.Instructions {
+		instruction := &report.Instructions[index]
+		pos := sort.Search(len(boundaries), func(i int) bool { return boundaries[i].Address > instruction.Address })
+		for candidate := pos - 1; candidate >= 0; candidate-- {
+			boundary := boundaries[candidate]
+			if boundary.Size == 0 || instruction.Address >= boundary.Address+boundary.Size {
+				break
+			}
+			name := boundary.Name
+			if name == "" {
+				name = fmt.Sprintf("sub_0x%x", boundary.Address)
+			}
+			instruction.Function = boundary.Address
+			instruction.FunctionName = name
+			break
+		}
+	}
+}
+
+func ripTargetAddress(instruction schema.Instruction, text string) (uint64, bool) {
+	index := strings.Index(text, "[rip")
+	if index < 0 {
+		return 0, false
+	}
+	rest := text[index+len("[rip"):]
+	end := strings.IndexAny(rest, "]")
+	if end < 0 {
+		return 0, false
+	}
+	disp, err := parseRIPDisplacement(strings.TrimSpace(rest[:end]))
+	if err != nil {
+		return 0, false
+	}
+	length := uint64(len(strings.ReplaceAll(instruction.Bytes, " ", "")) / 2)
+	return uint64(int64(instruction.Address+length) + disp), true
 }
 
 func indirectImport(artifact *core.Artifact, instruction schema.Instruction, text string) (string, uint64, bool) {
@@ -181,4 +247,15 @@ func isHex(value string) bool {
 		}
 	}
 	return true
+}
+
+func parseRIPDisplacement(raw string) (int64, error) {
+	value, err := strconv.ParseUint(strings.TrimPrefix(raw, "+"), 0, 64)
+	if err != nil {
+		return 0, err
+	}
+	if value > 0x7fffffff {
+		return int64(int32(uint32(value))), nil
+	}
+	return int64(value), nil
 }

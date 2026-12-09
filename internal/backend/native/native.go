@@ -5,6 +5,7 @@ package native
 
 import (
 	"context"
+	"debug/elf"
 	"errors"
 	"fmt"
 	"github.com/yaklang/yaklang/common/yak/reify"
@@ -15,6 +16,10 @@ import (
 	"github.com/yaklang/yaklang/common/yak/reify/core/structrecover"
 	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
 	corexref "github.com/yaklang/yaklang/common/yak/reify/core/xref"
+	"github.com/yaklang/yaklang/common/yak/reify/loader/arch"
+	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +35,17 @@ type Options struct {
 	// MaxSymbols caps the symbol list copied into the report. 0 keeps the
 	// default of 500; -1 removes the cap.
 	MaxSymbols int
+	// SymbolInclude filters symbols by origin: all, dynamic, local, imported.
+	SymbolInclude string
+	// SymbolKind keeps one symbol kind (function, object, unknown).
+	SymbolKind string
+	// Debuglink merges symbols from the file named by .gnu_debuglink.
+	Debuglink string
+	// DebugFile is an explicit external debug file, or "auto" to discover one
+	// from Build ID and .gnu_debuglink.
+	DebugFile string
+	// Inline requests an inline frame stack from addr2line.
+	Inline bool
 	// SymbolsOffset skips the first N symbols before applying MaxSymbols.
 	SymbolsOffset int
 	// FunctionLimit caps the functions list. 0 keeps the default of 500; -1
@@ -54,6 +70,31 @@ type Options struct {
 	Function string
 	Address  string
 	Size     string
+	// All decodes every executable section.
+	All bool
+	// ResolveTargets makes the text renderer append target=0x...
+	ResolveTargets bool
+	// WithFunction fills the owning function on every instruction.
+	WithFunction bool
+	// CallDirection and CallDepth select the calls command.
+	CallDirection string
+	CallDepth     int
+	// JumpTables asks the disassembler to recover switch dispatch tables.
+	JumpTables bool
+	// TableAddress, TableStride, TableCount and TableFields select a table decode.
+	TableAddress            uint64
+	TableStride             uint64
+	TableCount              int
+	TableFields             []string
+	TableResolveRelocations bool
+	// FunctionsView is "" (normal), "fde" (raw .eh_frame list) or "count".
+	FunctionsView  string
+	FunctionsCount bool
+	// SkipFunctions keeps a symbols-only report from embedding the recovered
+	// function table. Detect leaves it false; symbols sets it true.
+	SkipFunctions bool
+	// SectionsProgramHeaders adds the ELF program-header table to sections.
+	SectionsProgramHeaders bool
 	// Section selects one named executable section.
 	Section string
 	// Callers, Callees and ClassScope widen a function lift.
@@ -71,6 +112,7 @@ type Options struct {
 	ExtractAddresses  []uint64
 	ExtractContext    int
 	ExtractSection    string
+	ExtractSymbol     string
 	ExtractFileOffset bool
 	ExtractKind       string
 	ExtractSize       uint64
@@ -83,6 +125,7 @@ type Options struct {
 	Annotate string
 	// Constant search fields.
 	ConstantKind            string
+	ConstantWithRefs        bool
 	ConstantValue           string
 	ConstantMinLen          uint64
 	ConstantMaxLen          uint64
@@ -112,6 +155,11 @@ type Options struct {
 	StringsSections []string
 	StringsLimit    int
 	StringsOffset   int
+	StringsMatch    string
+	StringsExact    string
+	StringsCount    bool
+	StringsUsedBy   string
+	StringsWithRefs bool
 	// Dump controls.
 	DumpSection  string
 	DumpAddress  uint64
@@ -185,8 +233,17 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 		return report, err
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 
 	fillArtifact(report, artifact, o)
+	if o.SkipFunctions {
+		report.Functions = []schema.Function{}
+	} else {
+		fillFunctionBoundaries(report, artifact, o)
+	}
+	// Detect's primary list is symbols; keep returned/total aligned with it.
+	report.Stats.Returned = report.Stats.SymbolsReturned
+	report.Stats.Total = report.Stats.SymbolsTotal
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
 }
@@ -213,6 +270,7 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 		return report, err
 	}
 	defer result.Close()
+	applyDebugFile(result.Artifact, o)
 	liftDone := time.Now()
 
 	fillArtifact(report, result.Artifact, o)
@@ -274,6 +332,7 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 		return report, mapBackendError(err)
 	}
 	defer result.Close()
+	applyDebugFile(result.Artifact, o)
 
 	fillArtifact(report, result.Artifact, o)
 	if o.IncludeCallTargets {
@@ -307,6 +366,16 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	started := time.Now()
 	report := schema.New("disasm")
 	report.Backend = schema.BackendYaklangReify
+	if o.Function != "" && (o.DebugFile != "" || o.Debuglink != "") {
+		if address, size, ok := externalFunctionAddress(ctx, path, o); ok {
+			o.Address = fmt.Sprintf("0x%x", address)
+			if size == 0 {
+				size = 0x100
+			}
+			o.Size = fmt.Sprintf("0x%x", size)
+			o.Function = ""
+		}
+	}
 
 	options := append(liftOptions(o), reify.WithMode(reify.ModeASM))
 	if o.AsmSyntax != "" {
@@ -321,14 +390,19 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 		return report, mapBackendError(err)
 	}
 	defer result.Close()
+	applyDebugFile(result.Artifact, o)
 
-	fillArtifact(report, result.Artifact, o)
+	fillArtifactMeta(report, result.Artifact)
 	if o.IncludeCallTargets {
 		fillCallTargets(report, result.Artifact)
 	}
 	report.Disassembly = result.Assembly
 	report.Stats.Instructions = result.Instructions
 	fillInstructions(report, result.Artifact, result.Assembly, o.Annotate)
+	report.ResolveTargets = o.ResolveTargets
+	if o.JumpTables {
+		fillJumpTables(report, result.Artifact)
+	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
 	fillIncomplete(report, result.Incomplete)
@@ -364,6 +438,7 @@ func Relocations(ctx context.Context, path string, o Options) (*schema.Report, e
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	relocations := reify.RelocationsFromArtifact(artifact)
 	total := len(relocations)
@@ -385,6 +460,7 @@ func Relocations(ctx context.Context, path string, o Options) (*schema.Report, e
 		})
 	}
 	report.Stats.RelocationsTotal = total
+	report.Stats.Total = total
 	report.Stats.Returned = len(page)
 	report.Stats.Limit = o.ListLimit
 	if len(page) < total {
@@ -404,15 +480,100 @@ func Dynamic(ctx context.Context, path string, o Options) (*schema.Report, error
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	info := reify.DynamicFromArtifact(artifact)
-	report.Dynamic = &schema.DynamicInfo{Libraries: info.Libraries}
-	for _, item := range info.Symbols {
+	report.Dynamic = &schema.DynamicInfo{Libraries: []string{}, Symbols: []schema.Symbol{}}
+	report.Dynamic.Libraries = append(report.Dynamic.Libraries, info.Libraries...)
+	total := len(info.Symbols)
+	offset := o.ListOffset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	page := info.Symbols[offset:]
+	if o.ListLimit > 0 && len(page) > o.ListLimit {
+		page = page[:o.ListLimit]
+	}
+	for _, item := range page {
 		report.Dynamic.Symbols = append(report.Dynamic.Symbols, schemaSymbol(item))
 	}
-	report.Stats.DynamicSymbols = len(report.Dynamic.Symbols)
+	report.Stats.DynamicSymbols = total
+	report.Stats.Total = total
+	report.Stats.Returned = len(report.Dynamic.Symbols)
+	report.Stats.Limit = o.ListLimit
+	if total > offset+len(report.Dynamic.Symbols) {
+		report.MarkTruncated("dynamic_symbols")
+	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
+}
+
+func referenceTarget(artifact *core.Artifact, address uint64) uint64 {
+	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
+		return address
+	}
+	for _, section := range artifact.Image.Sections {
+		if address < section.VirtualAddress || address >= section.VirtualAddress+section.FileSize {
+			continue
+		}
+		offset := section.FileOffset + (address - section.VirtualAddress)
+		const window = 256
+		start := offset
+		if offset > window {
+			start = offset - window
+		}
+		data, err := artifact.Reader.Bytes(start, offset-start+1)
+		if err != nil {
+			return address
+		}
+		index := len(data) - 1
+		for index > 0 {
+			value := data[index-1]
+			if value < 0x20 || value > 0x7e {
+				break
+			}
+			index--
+		}
+		return address - uint64(len(data)-1-index)
+	}
+	return address
+}
+
+func expandRefOwners(ctx context.Context, artifact *core.Artifact, refs []corexref.Ref) []corexref.Ref {
+	result := append([]corexref.Ref(nil), refs...)
+	for _, ref := range refs {
+		if ref.FuncName != "" || ref.From == 0 {
+			continue
+		}
+		parents := scanRefs(ctx, artifact, []uint64{ref.From})
+		for _, parent := range parents[ref.From] {
+			if parent.FuncName != "" {
+				result = append(result, parent)
+			}
+		}
+	}
+	return result
+}
+
+func scanRefs(ctx context.Context, artifact *core.Artifact, targets []uint64) map[uint64][]corexref.Ref {
+	result := map[uint64][]corexref.Ref{}
+	if len(targets) == 0 || artifact == nil {
+		return result
+	}
+	scan, err := corexref.Scan(ctx, artifact, corexref.Options{
+		Targets: targets, Discover: true, IncludeRelocations: true,
+		IncludeDataPointers: true, IncludeGOT: true,
+	})
+	if err != nil {
+		return result
+	}
+	for _, ref := range scan.Refs {
+		result[ref.To] = append(result[ref.To], ref)
+	}
+	return result
 }
 
 // Strings extracts printable runs.
@@ -425,10 +586,58 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	all := reify.StringsFromArtifact(artifact, reify.StringOptions{
 		MinLen: o.StringsMinLen, Sections: o.StringsSections, Encoding: o.StringsEncoding,
 	})
+	var pattern *regexp.Regexp
+	if strings.TrimSpace(o.StringsMatch) != "" {
+		compiled, compileErr := regexp.Compile(o.StringsMatch)
+		if compileErr != nil {
+			report.Fail(schema.CodeUsage, compileErr.Error())
+			return report, nil
+		}
+		pattern = compiled
+	}
+	filtered := make([]reify.StringInfo, 0, len(all))
+	for _, item := range all {
+		if pattern != nil && !pattern.MatchString(item.Value) {
+			continue
+		}
+		if o.StringsExact != "" && item.Value != o.StringsExact {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	all = filtered
+	refsByTarget := map[uint64][]schema.StringRef{}
+	if strings.TrimSpace(o.StringsUsedBy) != "" || o.StringsWithRefs {
+		targets := make([]uint64, 0, len(all))
+		for _, item := range all {
+			targets = append(targets, referenceTarget(artifact, item.Address))
+		}
+		for target, refs := range scanRefs(ctx, artifact, targets) {
+			for _, ref := range expandRefOwners(ctx, artifact, refs) {
+				if !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(o.StringsUsedBy)) {
+					continue
+				}
+				refsByTarget[target] = append(refsByTarget[target], schema.StringRef{
+					From: ref.From, Function: ref.FuncAddress, FunctionName: ref.FuncName,
+					Instruction: ref.Instruction, Kind: string(ref.Kind),
+				})
+			}
+		}
+		if strings.TrimSpace(o.StringsUsedBy) != "" {
+			filtered = filtered[:0]
+			for _, item := range all {
+				if len(refsByTarget[referenceTarget(artifact, item.Address)]) > 0 {
+					filtered = append(filtered, item)
+				}
+			}
+			all = filtered
+		}
+	}
 	total := len(all)
 	offset := o.StringsOffset
 	if offset < 0 {
@@ -446,14 +655,44 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 			Address: item.Address, FileOffset: item.FileOffset, Section: item.Section,
 			SectionOffset: sectionOffset(artifact, item.Address),
 			Length:        item.Length, Encoding: item.Encoding, Value: item.Value,
-			Source: "byte_scan", Confidence: "exact",
+			Source: "byte_scan", Confidence: "exact", UsedBy: refsByTarget[referenceTarget(artifact, item.Address)],
 		})
 	}
 	report.Stats.StringsTotal = total
+	report.Stats.Total = total
 	report.Stats.Returned = len(page)
 	report.Stats.Limit = o.StringsLimit
 	if len(page) < total {
 		report.MarkTruncated("strings")
+	}
+	if o.StringsCount {
+		report.Count = total
+		report.CountOnly = true
+	}
+	sections := o.StringsSections
+	if len(sections) == 0 {
+		for _, section := range artifact.Image.Sections {
+			if section.FileSize > 0 {
+				sections = append(sections, section.Name)
+			}
+		}
+	}
+	var scannedBytes uint64
+	for _, name := range sections {
+		for _, section := range artifact.Image.Sections {
+			if section.Name == name {
+				scannedBytes += section.FileSize
+				break
+			}
+		}
+	}
+	report.Coverage = &schema.Coverage{
+		RequestedTargets: 1, MappedTargets: 1, MatchedTargets: total,
+		Sources: []string{"strings"}, ScannedSections: len(sections), ScannedBytes: scannedBytes,
+		Complete: true, Note: "all selected sections were scanned; an empty result means no matching run",
+	}
+	if total == 0 {
+		report.Coverage.Note = "all selected sections were scanned; no string matched the request"
 	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
@@ -469,6 +708,7 @@ func Dump(ctx context.Context, path string, o Options) (*schema.Report, error) {
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	result, err := reify.DumpFromArtifact(artifact, reify.DumpOptions{
 		Section: o.DumpSection, Address: o.DumpAddress, Size: o.DumpSize, MaxBytes: o.DumpMaxBytes,
@@ -494,7 +734,26 @@ func Addr2Line(ctx context.Context, path string, o Options) (*schema.Report, err
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
+	debugPath := strings.TrimSpace(o.DebugFile)
+	if debugPath == "" && strings.EqualFold(strings.TrimSpace(o.Debuglink), "auto") {
+		debugPath = "auto"
+	}
+	if debugPath == "auto" {
+		debugPath = discoverDebugFile(artifact)
+	}
+	if debugPath != "" {
+		if file, line, function, ok := externalLine(debugPath, o.LineAddress); ok {
+			lineInfo := &schema.LineInfo{Address: o.LineAddress, Found: true, File: file, Line: line, Function: function}
+			if o.Inline && function != "" {
+				lineInfo.InlineStack = []schema.InlineFrame{{Function: function, File: file, Line: line, Depth: 0}}
+			}
+			report.Line = lineInfo
+			report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+			return report, nil
+		}
+	}
 	line := reify.Addr2LineFromArtifact(artifact, o.LineAddress)
 	report.Line = &schema.LineInfo{Address: line.Address, Found: line.Found, File: line.File, Line: line.Line, Function: line.Function, Reason: line.Reason}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
@@ -542,6 +801,18 @@ func mapBackendError(err error) error {
 	return err
 }
 
+func rawFDEs(artifact *core.Artifact) []schema.FDE {
+	if artifact == nil || artifact.Hints == nil || len(artifact.Hints.EHFrame) == 0 {
+		return nil
+	}
+	entries := arch.FrameDescriptionEntries(artifact.Hints.EHFrame, artifact.Hints.EHFrameAddr)
+	result := make([]schema.FDE, 0, len(entries))
+	for _, entry := range entries {
+		result = append(result, schema.FDE{PCBegin: entry.Location, PCRange: entry.Range})
+	}
+	return result
+}
+
 // Functions lists the recovered function table, including .eh_frame and other
 // metadata boundaries that the symbol table does not carry.
 func Functions(ctx context.Context, path string, o Options) (*schema.Report, error) {
@@ -554,11 +825,54 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
+	fdes := rawFDEs(artifact)
+	fdeStarts := make(map[uint64]bool, len(fdes))
+	for _, entry := range fdes {
+		fdeStarts[entry.PCBegin] = true
+	}
+	if o.FunctionsView == "fde" || o.FunctionsCount {
+		report.Stats.FDETotal = len(fdes)
+		offset := o.ListOffset
+		if offset < 0 {
+			offset = 0
+		}
+		if offset > len(fdes) {
+			offset = len(fdes)
+		}
+		page := fdes[offset:]
+		fdeLimit := o.ListLimit
+		if fdeLimit == 0 {
+			fdeLimit = o.FunctionLimit
+		}
+		if fdeLimit > 0 && len(page) > fdeLimit {
+			page = page[:fdeLimit]
+		}
+		report.FDEs = page
+		report.Stats.Returned = len(page)
+		report.Stats.Limit = fdeLimit
+		if len(page) < len(fdes) {
+			report.MarkTruncated("fdes")
+		}
+	}
+	if o.FunctionsCount {
+		report.Count = len(fdes)
+		report.CountOnly = true
+	}
 
+	fillFunctionBoundaries(report, artifact, o)
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	return report, nil
+}
+
+// fillFunctionBoundaries maps the recovered function table, applies the
+// requested filter/page and records the matching totals. It is shared by
+// functions and detect so the same binary reports one functions_total.
+func fillFunctionBoundaries(report *schema.Report, artifact *core.Artifact, o Options) {
 	boundaries, stats, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
 	if err != nil {
-		return report, mapBackendError(err)
+		return
 	}
 	filter := strings.ToLower(strings.TrimSpace(o.FuncFilter))
 	functions := make([]schema.Function, 0, len(boundaries))
@@ -574,17 +888,12 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 			}
 		}
 		functions = append(functions, schema.Function{
-			ID:              functionID(boundary.Address, name),
-			Name:            name,
-			Address:         boundary.Address,
-			Size:            boundary.Size,
-			Source:          string(boundary.Source),
-			Trusted:         boundary.Confidence == core.BoundaryTrusted,
-			Confidence:      boundaryConfidence(boundary.Confidence == core.BoundaryTrusted),
-			Mode:            boundary.Mode,
-			Extended:        boundary.Extended,
-			ExtensionCapped: boundary.ExtensionCapped,
-			OriginalSize:    boundary.OriginalSize,
+			ID: functionID(boundary.Address, name), Name: name,
+			Address: boundary.Address, Size: boundary.Size,
+			Source: string(boundary.Source), Trusted: boundary.Confidence == core.BoundaryTrusted,
+			Confidence: boundaryConfidence(boundary.Confidence == core.BoundaryTrusted),
+			Mode:       boundary.Mode, Extended: boundary.Extended, ExtensionCapped: boundary.ExtensionCapped,
+			OriginalSize: boundary.OriginalSize,
 		})
 	}
 	sort.SliceStable(functions, func(i, j int) bool {
@@ -598,24 +907,25 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 	if offset < 0 {
 		offset = 0
 	}
-	if offset > len(functions) {
-		offset = len(functions)
+	if offset > total {
+		offset = total
 	}
-	functions = functions[offset:]
-	if limit := o.functionLimit(); limit > 0 && len(functions) > limit {
-		functions = functions[:limit]
+	page := functions[offset:]
+	limit := o.functionLimit()
+	if limit > 0 && len(page) > limit {
+		page = page[:limit]
 	}
-	report.Functions = functions
+	report.Functions = page
 	report.Stats.FunctionsTotal = total
-	report.Stats.Returned = len(functions)
-	report.Stats.Limit = o.FunctionLimit
-	report.Stats.TruncatedFunctions = total - offset - len(functions)
+	report.Stats.FunctionsReturned = len(page)
+	report.Stats.Total = total
+	report.Stats.Returned = len(page)
+	report.Stats.Limit = limit
+	report.Stats.TruncatedFunctions = total - offset - len(page)
 	if report.Stats.TruncatedFunctions > 0 {
 		report.MarkTruncated("functions")
 	}
 	report.Stats.Boundaries = boundaryStats(stats)
-	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
-	return report, nil
 }
 
 // Sections lists every image section with the derived executable and file-backed
@@ -630,7 +940,37 @@ func Sections(ctx context.Context, path string, o Options) (*schema.Report, erro
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
+	if o.SectionsProgramHeaders && artifact.Image != nil {
+		for _, program := range artifact.Image.ProgramHeaders {
+			report.ProgramHeaders = append(report.ProgramHeaders, schema.ProgramHeader{
+				Type: program.Type, TypeName: elf.ProgType(program.Type).String(), Flags: program.Flags, Offset: program.Offset,
+				Vaddr: program.Vaddr, Paddr: program.Paddr, FileSize: program.FileSize,
+				MemSize: program.MemSize, Align: program.Align,
+			})
+		}
+	}
+	total := len(report.Sections)
+	offset := o.ListOffset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	page := report.Sections[offset:]
+	if o.ListLimit > 0 && len(page) > o.ListLimit {
+		page = page[:o.ListLimit]
+	}
+	report.Sections = page
+	report.Stats.Sections = total
+	report.Stats.Total = total
+	report.Stats.Returned = len(page)
+	report.Stats.Limit = o.ListLimit
+	if total > offset+len(page) {
+		report.MarkTruncated("sections")
+	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
 }
@@ -647,6 +987,7 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	report.Xrefs = []schema.Xref{}
 	if err := validateXrefTargets(artifact, o.Targets, report); err != nil {
@@ -691,6 +1032,7 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 		})
 	}
 	report.Stats.XrefsTotal = len(result.Refs)
+	report.Stats.Total = len(result.Refs)
 	report.Stats.Returned = len(result.Refs)
 	report.Stats.Limit = o.MaxRefs
 	report.Coverage = xrefCoverage(report, artifact, o, result)
@@ -777,6 +1119,9 @@ func xrefCoverage(report *schema.Report, artifact *core.Artifact, o Options, res
 	if len(result.Refs) >= maxRefs {
 		note = fmt.Sprintf("max-refs %d reached; more references may exist", maxRefs)
 	}
+	if unmatched == nil {
+		unmatched = []string{}
+	}
 	return &schema.Coverage{
 		RequestedTargets: len(requested), MappedTargets: len(requested),
 		MatchedTargets: len(matched), UnmatchedTargets: unmatched,
@@ -824,6 +1169,7 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 
 	kindName := o.ConstantKind
@@ -868,6 +1214,21 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		}
 		return report, nil
 	}
+	refsByTarget := map[uint64][]schema.ConstantRef{}
+	if o.ConstantWithRefs {
+		targets := make([]uint64, 0, len(result.Matches))
+		for _, match := range result.Matches {
+			targets = append(targets, referenceTarget(artifact, match.Address))
+		}
+		for target, refs := range scanRefs(ctx, artifact, targets) {
+			for _, ref := range expandRefOwners(ctx, artifact, refs) {
+				refsByTarget[target] = append(refsByTarget[target], schema.ConstantRef{
+					From: ref.From, Function: ref.FuncAddress, FunctionName: ref.FuncName,
+					Instruction: ref.Instruction, Kind: string(ref.Kind), Confidence: ref.Confidence,
+				})
+			}
+		}
+	}
 	for _, match := range result.Matches {
 		item := schema.Constant{
 			Address: match.Address, FileOffset: match.FileOffset, Section: match.Section,
@@ -875,6 +1236,7 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 			RawHex: match.RawHex, RawBytes: match.RawBytes, RawTruncated: match.RawTruncated,
 			SameValueGroup: match.SameValueGroup, SameValueCount: match.SameValueCount,
 			Source: "section_scan", Confidence: constantConfidence(o.ConstantSubstring),
+			Refs: refsByTarget[referenceTarget(artifact, match.Address)],
 		}
 		if o.ConstantAround > 0 {
 			item.Context = extractContext(artifact, match.Address, match.FileOffset, match.Size, o.ConstantAround)
@@ -882,12 +1244,22 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		report.Constants = append(report.Constants, item)
 	}
 	report.Stats.ConstantsTotal = result.Total
+	report.Stats.Total = result.Total
 	report.Stats.Returned = len(report.Constants)
 	report.Stats.Limit = o.ConstantLimit
+	if result.Total > o.ConstantOffset+len(report.Constants) {
+		report.MarkTruncated("constants")
+	}
 	report.Stats.ConstantGroups = result.GroupCount
 	report.ConstantGroup = result.Group
 	report.ConstantGroupCount = result.GroupCount
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	report.Coverage = &schema.Coverage{
+		RequestedTargets: 1, MappedTargets: 1, MatchedTargets: result.Total,
+		Sources: []string{"constants"}, ScannedSections: result.Stats.ScannedSections,
+		ScannedBytes: result.Stats.ScannedBytes, Complete: true,
+		Note: "all selected sections were scanned; an empty result means no matching constant",
+	}
 	addCoreDiagnostics(report, result.Diagnostics)
 	return report, nil
 }
@@ -903,6 +1275,7 @@ func Extract(ctx context.Context, path string, o Options) (*schema.Report, error
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 
 	kindName := o.ExtractKind
@@ -922,6 +1295,30 @@ func Extract(ctx context.Context, path string, o Options) (*schema.Report, error
 	addresses := o.ExtractAddresses
 	if len(addresses) == 0 {
 		addresses = []uint64{o.ExtractAddress}
+	}
+	if o.ExtractSymbol != "" {
+		if artifact.Image == nil {
+			report.Fail(schema.CodeUsage, "symbol resolution requires an image")
+			return report, nil
+		}
+		var found *symbol.Symbol
+		for index := range artifact.Image.Symbols {
+			symbol := &artifact.Image.Symbols[index]
+			if symbol.Name != o.ExtractSymbol {
+				continue
+			}
+			if found == nil || symbol.Size > found.Size {
+				found = symbol
+			}
+		}
+		if found == nil {
+			report.Fail(schema.CodeUsage, fmt.Sprintf("symbol %q not found", o.ExtractSymbol))
+			return report, nil
+		}
+		addresses = []uint64{found.Address}
+		if o.ExtractSize == 0 {
+			o.ExtractSize = found.Size
+		}
 	}
 	if o.ExtractSection != "" {
 		var section *core.Section
@@ -1057,7 +1454,7 @@ func fillArtifact(report *schema.Report, artifact *core.Artifact, o Options) {
 		return
 	}
 	report.Stats.SymbolsTotal = len(artifact.Image.Symbols)
-	fillSymbols(report, artifact, o.maxSymbols(), o.SymbolsOffset)
+	fillSymbolsWithOptions(report, artifact, o)
 }
 
 // fillArtifactMeta fills everything that does not depend on the symbol list.
@@ -1089,6 +1486,7 @@ func fillArtifactMeta(report *schema.Report, artifact *core.Artifact) {
 		report.Stats.Sections = len(artifact.Image.Sections)
 	}
 	fillEntryAndELFHeader(report, artifact)
+	fillBuildFacts(report, artifact)
 	fillSections(report, artifact)
 	addCoreDiagnostics(report, artifact.Diagnostics)
 }
@@ -1127,6 +1525,29 @@ func embeddedRuntime(artifact *core.Artifact) string {
 	}
 }
 
+func sectionFlagNames(raw uint64) []string {
+	names := make([]string, 0, 4)
+	known := uint64(0)
+	for _, item := range []struct {
+		bit  uint64
+		name string
+	}{
+		{0x1, "write"}, {0x2, "alloc"}, {0x4, "exec"},
+		{0x10, "merge"}, {0x20, "strings"}, {0x40, "info_link"},
+		{0x80, "link_order"}, {0x100, "os_nonconforming"},
+		{0x200, "group"}, {0x400, "tls"}, {0x800, "compressed"},
+	} {
+		known |= item.bit
+		if raw&item.bit != 0 {
+			names = append(names, item.name)
+		}
+	}
+	if rest := raw &^ known; rest != 0 {
+		names = append(names, fmt.Sprintf("0x%x", rest))
+	}
+	return names
+}
+
 func fillSections(report *schema.Report, artifact *core.Artifact) {
 	for _, section := range artifact.SectionInfos() {
 		report.Sections = append(report.Sections, schema.Section{
@@ -1135,7 +1556,13 @@ func fillSections(report *schema.Report, artifact *core.Artifact) {
 			FileOffset:     section.FileOffset,
 			FileSize:       section.FileSize,
 			MemorySize:     section.MemorySize,
-			Flags:          section.Flags,
+			Flags:          sectionFlagNames(section.Flags),
+			FlagsRaw:       section.Flags,
+			Type:           section.Type,
+			TypeName:       elf.SectionType(section.Type).String(),
+			EntSize:        section.EntSize,
+			Link:           section.Link,
+			Info:           section.Info,
 			Executable:     section.Executable,
 			Writable:       section.Writable,
 			FileBacked:     section.FileBacked,
@@ -1143,12 +1570,158 @@ func fillSections(report *schema.Report, artifact *core.Artifact) {
 	}
 }
 
+func mergeDebuglinkSymbols(artifact *core.Artifact, o Options, all []symbol.Symbol) []symbol.Symbol {
+	if artifact == nil || artifact.Image == nil {
+		return all
+	}
+	path := artifact.Origin.Name
+	if path == "" {
+		return all
+	}
+	debugPath := findDebuglink(path)
+	if debugPath == "" {
+		return all
+	}
+	file, err := elf.Open(debugPath)
+	if err != nil {
+		return all
+	}
+	defer file.Close()
+	extra, err := file.Symbols()
+	if err != nil {
+		return all
+	}
+	seen := make(map[string]bool, len(all))
+	for _, item := range all {
+		seen[fmt.Sprintf("%s@0x%x", item.Name, item.Address)] = true
+	}
+	for _, item := range extra {
+		if item.Name == "" || item.Section == elf.SHN_UNDEF {
+			continue
+		}
+		key := fmt.Sprintf("%s@0x%x", item.Name, item.Value)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		kind := symbol.SymbolUnknown
+		if elf.ST_TYPE(item.Info) == elf.STT_FUNC {
+			kind = symbol.SymbolFunction
+		} else if elf.ST_TYPE(item.Info) == elf.STT_OBJECT {
+			kind = symbol.SymbolObject
+		}
+		all = append(all, symbol.Symbol{
+			Name: item.Name, Address: item.Value, Size: item.Size, Kind: kind,
+			Source: symbol.SourceDebuglink,
+		})
+	}
+	return all
+}
+
+func findDebuglink(path string) string {
+	file, err := elf.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	section := file.Section(".gnu_debuglink")
+	if section == nil {
+		return ""
+	}
+	data, err := section.Data()
+	if err != nil {
+		return ""
+	}
+	end := 0
+	for end < len(data) && data[end] != 0 {
+		end++
+	}
+	if end == 0 {
+		return ""
+	}
+	name := string(data[:end])
+	dir := filepath.Dir(path)
+	candidates := []string{
+		filepath.Join(dir, name),
+		filepath.Join(dir, ".debug", name),
+		filepath.Join("/usr/lib/debug", dir, name),
+	}
+	for _, candidate := range candidates {
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func symbolSource(item symbol.Symbol) string {
+	if item.Source != "" {
+		return item.Source
+	}
+	if item.Dynamic {
+		return symbol.SourceDynsym
+	}
+	return symbol.SourceSymtab
+}
+
 func fillSymbols(report *schema.Report, artifact *core.Artifact, limit, offset int) {
 	if artifact == nil || artifact.Image == nil {
 		return
 	}
-	all := artifact.Image.Symbols
+	fillSymbolsList(report, artifact.Image.Symbols, limit, offset)
+}
+
+func fillSymbolsWithOptions(report *schema.Report, artifact *core.Artifact, o Options) {
+	if artifact == nil || artifact.Image == nil {
+		return
+	}
+	all := filterSymbols(artifact.Image.Symbols, o.SymbolInclude, o.SymbolKind)
+	if o.Debuglink == "auto" {
+		all = mergeDebuglinkSymbols(artifact, o, all)
+	}
+	fillSymbolsList(report, all, o.maxSymbols(), o.SymbolsOffset)
+}
+
+func filterSymbols(all []symbol.Symbol, include, kind string) []symbol.Symbol {
+	include = strings.TrimSpace(strings.ToLower(include))
+	kind = strings.TrimSpace(strings.ToLower(kind))
+	if include == "" || include == "all" {
+		include = ""
+	}
+	if kind == "" || kind == "string_c" || kind == "all" {
+		kind = ""
+	}
+	result := make([]symbol.Symbol, 0, len(all))
+	for _, item := range all {
+		if kind != "" && string(item.Kind) != kind {
+			continue
+		}
+		if include != "" {
+			matched := false
+			for _, part := range strings.Split(include, ",") {
+				switch strings.TrimSpace(part) {
+				case "dynamic":
+					matched = matched || item.Dynamic
+				case "local":
+					matched = matched || (!item.Dynamic && !item.Imported)
+				case "imported":
+					matched = matched || item.Imported
+				case "symtab", "dynsym", "debuglink", "relocation", "plt", "pclntab":
+					matched = matched || symbolSource(item) == strings.TrimSpace(part)
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
+func fillSymbolsList(report *schema.Report, all []symbol.Symbol, limit, offset int) {
 	report.Stats.SymbolsTotal = len(all)
+	report.Stats.Total = len(all)
 	if offset < 0 {
 		offset = 0
 	}
@@ -1160,6 +1733,7 @@ func fillSymbols(report *schema.Report, artifact *core.Artifact, limit, offset i
 		page = page[:limit]
 	}
 	report.Stats.Returned = len(page)
+	report.Stats.SymbolsReturned = len(page)
 	report.Stats.Limit = limit
 	report.Stats.TruncatedSymbols = len(all) - offset - len(page)
 	if report.Stats.TruncatedSymbols > 0 {
@@ -1184,22 +1758,12 @@ func fillSymbols(report *schema.Report, artifact *core.Artifact, limit, offset i
 			Imported:  item.Imported,
 			Dynamic:   item.Dynamic,
 			Library:   item.Library,
-			Source:    item.Source,
+			Source:    symbolSource(item),
 		})
 	}
-	totalFunctions := 0
-	for index := range all {
-		item := all[index]
-		if item.Kind == symbol.SymbolFunction && !item.Imported && item.Address != 0 {
-			totalFunctions++
-		}
-	}
-	report.Stats.FunctionsTotal = totalFunctions
-	report.Functions = functionSymbols(all, limit, offset)
-	if limit >= 0 && totalFunctions > offset+len(report.Functions) {
-		report.Stats.TruncatedFunctions = totalFunctions - offset - len(report.Functions)
-		report.MarkTruncated("functions")
-	}
+	// This function fills symbols only. Detect fills the recovered function
+	// table separately so functions_total always names the same population as
+	// the functions command.
 }
 
 func functionSymbols(all []symbol.Symbol, limit, offset int) []schema.Function {
@@ -1442,6 +2006,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		return report, mapBackendError(err)
 	}
 	defer artifact.Close()
+	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	report.Xrefs = []schema.Xref{}
 
@@ -1473,14 +2038,19 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		OriginalSize: owner.OriginalSize,
 	}}
 	report.Function = &report.Functions[0]
-	report.Stats.FunctionsTotal = 1
+	report.Stats.FunctionsTotal = len(boundaries)
+	report.Stats.FunctionsReturned = 1
+	report.Stats.Total = len(boundaries)
+	report.Stats.Returned = 1
+	report.Stats.Limit = 1
 	report.Stats.Sections = len(artifact.Image.Sections)
 	report.Sections = report.Sections[:0]
 	for _, section := range artifact.SectionInfos() {
 		if target >= section.VirtualAddress && target < section.VirtualAddress+section.MemorySize {
 			report.Sections = append(report.Sections, schema.Section{
 				Name: section.Name, VirtualAddress: section.VirtualAddress, FileOffset: section.FileOffset,
-				FileSize: section.FileSize, MemorySize: section.MemorySize, Flags: section.Flags,
+				FileSize: section.FileSize, MemorySize: section.MemorySize,
+				Flags: sectionFlagNames(section.Flags), FlagsRaw: section.Flags,
 				Executable: section.Executable, Writable: section.Writable, FileBacked: section.FileBacked,
 			})
 			report.Section = &report.Sections[len(report.Sections)-1]
@@ -1494,6 +2064,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		}
 	}
 	report.Stats.SymbolsTotal = len(report.Symbols)
+	report.Stats.SymbolsReturned = len(report.Symbols)
 
 	xrefOptions := corexref.Options{
 		Targets: []uint64{target}, Discover: true,

@@ -6,6 +6,7 @@ package schema
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -66,7 +67,7 @@ type Report struct {
 	Runtime   string `json:"runtime,omitempty"`
 
 	Symbols   []Symbol   `json:"symbols"`
-	Functions []Function `json:"functions,omitempty"`
+	Functions []Function `json:"functions"`
 	// Function and Section are the singular containing records Explain fills.
 	// Functions and Sections keep the full lists; these aliases save a caller
 	// from indexing a one-element list and make a null answer explicit.
@@ -74,16 +75,16 @@ type Report struct {
 	Section  *Section  `json:"section,omitempty"`
 	// RelatedFunctions lists callers, callees or class methods without parsing
 	// their bodies.
-	RelatedFunctions []RelatedFunction `json:"related_functions,omitempty"`
-	Structs          []Struct          `json:"structs,omitempty"`
-	Stack            []StackVar        `json:"stack,omitempty"`
-	Sections         []Section         `json:"sections,omitempty"`
+	RelatedFunctions []RelatedFunction `json:"related_functions"`
+	Structs          []Struct          `json:"structs"`
+	Stack            []StackVar        `json:"stack"`
+	Sections         []Section         `json:"sections"`
 	Xrefs            []Xref            `json:"xrefs"`
 	Coverage         *Coverage         `json:"coverage,omitempty"`
-	Constants        []Constant        `json:"constants,omitempty"`
-	Relocations      []Relocation      `json:"relocations,omitempty"`
+	Constants        []Constant        `json:"constants"`
+	Relocations      []Relocation      `json:"relocations"`
 	Dynamic          *DynamicInfo      `json:"dynamic,omitempty"`
-	Strings          []StringRecord    `json:"strings,omitempty"`
+	Strings          []StringRecord    `json:"strings"`
 	Dump             *DumpResult       `json:"dump,omitempty"`
 	Line             *LineInfo         `json:"line,omitempty"`
 	// ConstantError carries the stable engine code when a constant search
@@ -95,12 +96,12 @@ type Report struct {
 
 	// Incomplete lists functions that could not be decoded in a multi-function
 	// request. The rest of the answer stays valid.
-	Incomplete []Incomplete `json:"incomplete,omitempty"`
+	Incomplete []Incomplete `json:"incomplete"`
 
 	// DataFiles lists the data blobs a --data external source render wrote
 	// beside the saved report. Bytes are never encoded; the CLI writes them to
 	// Path first.
-	DataFiles []DataFile `json:"data_files,omitempty"`
+	DataFiles []DataFile `json:"data_files"`
 
 	// CallTargets maps a text address to the recovered function name that owns
 	// it. It lets renderers name internal call targets that fall outside the
@@ -110,7 +111,7 @@ type Report struct {
 	// Extract is the typed data extraction result. Extracts carries every
 	// requested address when the caller supplies a batch.
 	Extract  *ExtractedData  `json:"extract,omitempty"`
-	Extracts []ExtractedData `json:"extracts,omitempty"`
+	Extracts []ExtractedData `json:"extracts"`
 
 	// Disassembly, LowIR, SSAIR and Source carry rendered text. A mode fills
 	// only the layer it was asked for.
@@ -127,13 +128,42 @@ type Report struct {
 	EntryPoint uint64     `json:"entry_point,omitempty"`
 	ELFHeader  *ELFHeader `json:"elf_header,omitempty"`
 
+	// BuildID, Debuglink and Comment are ELF build facts. They let a caller
+	// locate a matching external debuginfo file without readelf.
+	BuildID   string         `json:"build_id,omitempty"`
+	Debuglink *DebuglinkInfo `json:"debuglink,omitempty"`
+	Comment   string         `json:"comment,omitempty"`
+	// EntryReport is the entry-to-main chain. It is filled by the entry
+	// command; Entry keeps the plain header fact used by detect.
+	EntryReport *EntryReport `json:"entry_report,omitempty"`
+	// ProgramHeaders is the ELF program-header table.
+	ProgramHeaders []ProgramHeader `json:"program_headers"`
+	// FDEs is the raw .eh_frame list. HasFDE marks a recovered function whose
+	// start has one, so an FDE count and a symbol count can be compared.
+	FDEs  []FDE      `json:"fdes"`
+	Calls []CallEdge `json:"calls"`
+	// Count is the number of matches for a count-mode query. CountOnly makes
+	// renderers print just that number.
+	Count     int  `json:"count,omitempty"`
+	CountOnly bool `json:"count_only,omitempty"`
+	// ResolveTargets asks the text renderer to append target=0x... to every
+	// instruction that has one.
+	ResolveTargets bool `json:"resolve_targets,omitempty"`
+
+	// Verification is the cross-path consistency result for one address.
+	Verification *Verification `json:"verification,omitempty"`
+	// Table is a structured array decode.
+	Table *TableResult `json:"table,omitempty"`
+	// JumpTables are recovered switch dispatch tables.
+	JumpTables []JumpTable `json:"jump_tables"`
+
 	// Instructions is the structured form of Disassembly. Address, bytes and
 	// text are always present; Target is filled for direct control flow.
-	Instructions []Instruction `json:"instructions,omitempty"`
+	Instructions []Instruction `json:"instructions"`
 
 	Diagnostics []Diagnostic `json:"diagnostics"`
-	Stats       *Stats       `json:"stats,omitempty"`
-	Truncated   []string     `json:"truncated,omitempty"`
+	Stats       *Stats       `json:"stats"`
+	Truncated   []string     `json:"truncated"`
 	Error       *Error       `json:"error,omitempty"`
 }
 
@@ -171,25 +201,33 @@ type Function struct {
 	Source          string `json:"source,omitempty"`
 	Trusted         bool   `json:"trusted"`
 	Confidence      string `json:"confidence,omitempty"`
+	HasFDE          bool   `json:"has_fde,omitempty"`
 	Mode            string `json:"mode,omitempty"`
 	Extended        bool   `json:"extended,omitempty"`
 	ExtensionCapped bool   `json:"extension_capped,omitempty"`
 	OriginalSize    uint64 `json:"original_size,omitempty"`
 }
 
-// Section is one image section. Executable comes from the loader's executable
-// ranges, not from format-specific flags. FileBacked is false for a zero-fill
-// section.
+// Section is one image section. Flags is a stable list of section-permission
+// names (write, alloc, exec, ...); FlagsRaw keeps the loader's numeric value.
+// Executable comes from the loader's executable ranges, not from
+// format-specific flags. FileBacked is false for a zero-fill section.
 type Section struct {
-	Name           string `json:"name"`
-	VirtualAddress uint64 `json:"vaddr"`
-	FileOffset     uint64 `json:"offset"`
-	FileSize       uint64 `json:"file_size"`
-	MemorySize     uint64 `json:"memory_size"`
-	Flags          uint64 `json:"flags,omitempty"`
-	Executable     bool   `json:"executable"`
-	Writable       bool   `json:"writable"`
-	FileBacked     bool   `json:"file_backed"`
+	Name           string   `json:"name"`
+	VirtualAddress uint64   `json:"vaddr"`
+	FileOffset     uint64   `json:"offset"`
+	FileSize       uint64   `json:"file_size"`
+	MemorySize     uint64   `json:"memory_size"`
+	Flags          []string `json:"flags"`
+	FlagsRaw       uint64   `json:"flags_raw"`
+	Type           uint32   `json:"type,omitempty"`
+	TypeName       string   `json:"type_name,omitempty"`
+	EntSize        uint64   `json:"entsize,omitempty"`
+	Link           uint32   `json:"link,omitempty"`
+	Info           uint32   `json:"info,omitempty"`
+	Executable     bool     `json:"executable"`
+	Writable       bool     `json:"writable"`
+	FileBacked     bool     `json:"file_backed"`
 }
 
 // Xref is one direct reference to the requested address.
@@ -223,21 +261,30 @@ type Relocation struct {
 
 // DynamicInfo is the dynamic dependency and symbol surface.
 type DynamicInfo struct {
-	Libraries []string `json:"libraries,omitempty"`
-	Symbols   []Symbol `json:"symbols,omitempty"`
+	Libraries []string `json:"libraries"`
+	Symbols   []Symbol `json:"symbols"`
 }
 
 // StringRecord is one printable run extracted from a section.
 type StringRecord struct {
-	Address       uint64 `json:"address"`
-	SectionOffset uint64 `json:"section_offset"`
-	Source        string `json:"source,omitempty"`
-	Confidence    string `json:"confidence,omitempty"`
-	FileOffset    uint64 `json:"file_offset"`
-	Section       string `json:"section"`
-	Length        uint64 `json:"length"`
-	Encoding      string `json:"encoding"`
-	Value         string `json:"value"`
+	Address       uint64      `json:"address"`
+	SectionOffset uint64      `json:"section_offset"`
+	Source        string      `json:"source,omitempty"`
+	Confidence    string      `json:"confidence,omitempty"`
+	FileOffset    uint64      `json:"file_offset"`
+	Section       string      `json:"section"`
+	Length        uint64      `json:"length"`
+	Encoding      string      `json:"encoding"`
+	Value         string      `json:"value"`
+	UsedBy        []StringRef `json:"used_by,omitempty"`
+}
+
+type StringRef struct {
+	From         uint64 `json:"from"`
+	Function     uint64 `json:"function,omitempty"`
+	FunctionName string `json:"function_name,omitempty"`
+	Instruction  string `json:"instruction,omitempty"`
+	Kind         string `json:"kind,omitempty"`
 }
 
 // DumpLine is one hex row.
@@ -258,12 +305,58 @@ type DumpResult struct {
 
 // LineInfo is one addr2line answer.
 type LineInfo struct {
-	Address  uint64 `json:"address"`
-	Found    bool   `json:"found"`
+	Address     uint64        `json:"address"`
+	Found       bool          `json:"found"`
+	File        string        `json:"file,omitempty"`
+	Line        int           `json:"line,omitempty"`
+	Function    string        `json:"function,omitempty"`
+	InlineStack []InlineFrame `json:"inline_stack,omitempty"`
+	Reason      string        `json:"reason,omitempty"`
+}
+
+type Verification struct {
+	Address uint64        `json:"address"`
+	OK      bool          `json:"ok"`
+	Checks  []VerifyCheck `json:"checks"`
+}
+
+type TableResult struct {
+	Address  uint64           `json:"address"`
+	Stride   uint64           `json:"stride"`
+	Count    int              `json:"count"`
+	Fields   []TableField     `json:"fields"`
+	Rows     []map[string]any `json:"rows"`
+	Resolved int              `json:"resolved_relocations,omitempty"`
+}
+
+type JumpTable struct {
+	Site         uint64   `json:"site"`
+	TableAddress uint64   `json:"table_address"`
+	EntrySize    int      `json:"entry_size"`
+	Count        int      `json:"count"`
+	Targets      []uint64 `json:"targets,omitempty"`
+	Resolved     bool     `json:"resolved"`
+	Note         string   `json:"note,omitempty"`
+}
+
+type TableField struct {
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Offset uint64 `json:"offset"`
+	Size   uint64 `json:"size,omitempty"`
+}
+
+type VerifyCheck struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type InlineFrame struct {
+	Function string `json:"function,omitempty"`
 	File     string `json:"file,omitempty"`
 	Line     int    `json:"line,omitempty"`
-	Function string `json:"function,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	Depth    int    `json:"depth,omitempty"`
 }
 
 // RelatedFunction is a caller, callee or class method reported beside a
@@ -292,6 +385,17 @@ type Constant struct {
 	SameValueCount int    `json:"same_value_count,omitempty"`
 	// Context is the --around window; nil when the caller did not ask.
 	Context *ExtractContext `json:"context,omitempty"`
+	// Refs are direct references when --with-refs was requested.
+	Refs []ConstantRef `json:"refs,omitempty"`
+}
+
+type ConstantRef struct {
+	From         uint64 `json:"from"`
+	Function     uint64 `json:"function,omitempty"`
+	FunctionName string `json:"function_name,omitempty"`
+	Instruction  string `json:"instruction,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	Confidence   string `json:"confidence,omitempty"`
 }
 
 // ExtractedData is one value decoded from a file address.
@@ -355,7 +459,7 @@ type Struct struct {
 	Union        bool    `json:"union,omitempty"`
 	UnionMembers []Field `json:"union_members,omitempty"`
 	Recursive    bool    `json:"recursive,omitempty"`
-	Stack        bool    `json:"stack,omitempty"`
+	Stack        bool    `json:"stack"`
 	Interior     bool    `json:"interior,omitempty"`
 	FixedBase    bool    `json:"fixed_base,omitempty"`
 	Flavor       string  `json:"flavor,omitempty"`
@@ -437,28 +541,33 @@ type Diagnostic struct {
 
 // Stats records counts and timing.
 type Stats struct {
-	SymbolsTotal       int            `json:"symbols_total,omitempty"`
-	FunctionsTotal     int            `json:"functions_total,omitempty"`
-	StructsTotal       int            `json:"structs_total,omitempty"`
-	ClassesTotal       int            `json:"classes_total,omitempty"`
-	Instructions       int            `json:"instructions,omitempty"`
-	LowIRFunctions     int            `json:"lowir_functions,omitempty"`
-	LowIRBlocks        int            `json:"lowir_blocks,omitempty"`
-	LowIRValues        int            `json:"lowir_values,omitempty"`
-	Sections           int            `json:"sections,omitempty"`
-	XrefsTotal         int            `json:"xrefs_total,omitempty"`
-	ConstantsTotal     int            `json:"constants_total,omitempty"`
-	RelocationsTotal   int            `json:"relocations_total,omitempty"`
-	StringsTotal       int            `json:"strings_total,omitempty"`
-	DynamicSymbols     int            `json:"dynamic_symbols_total,omitempty"`
-	ConstantGroups     int            `json:"constant_groups,omitempty"`
-	Returned           int            `json:"returned,omitempty"`
-	Limit              int            `json:"limit,omitempty"`
-	ElapsedMS          int64          `json:"elapsed_ms,omitempty"`
-	LiftMS             int64          `json:"lift_ms,omitempty"`
-	RecoverMS          int64          `json:"recover_ms,omitempty"`
-	TruncatedSymbols   int            `json:"truncated_symbols,omitempty"`
-	TruncatedFunctions int            `json:"truncated_functions,omitempty"`
+	SymbolsTotal       int            `json:"symbols_total"`
+	SymbolsReturned    int            `json:"symbols_returned"`
+	FunctionsTotal     int            `json:"functions_total"`
+	FunctionsReturned  int            `json:"functions_returned"`
+	StructsTotal       int            `json:"structs_total"`
+	ClassesTotal       int            `json:"classes_total"`
+	Instructions       int            `json:"instructions"`
+	LowIRFunctions     int            `json:"lowir_functions"`
+	LowIRBlocks        int            `json:"lowir_blocks"`
+	LowIRValues        int            `json:"lowir_values"`
+	Sections           int            `json:"sections"`
+	XrefsTotal         int            `json:"xrefs_total"`
+	ConstantsTotal     int            `json:"constants_total"`
+	RelocationsTotal   int            `json:"relocations_total"`
+	StringsTotal       int            `json:"strings_total"`
+	DynamicSymbols     int            `json:"dynamic_symbols_total"`
+	ConstantGroups     int            `json:"constant_groups"`
+	Returned           int            `json:"returned"`
+	Total              int            `json:"total"`
+	Limit              int            `json:"limit"`
+	ElapsedMS          int64          `json:"elapsed_ms"`
+	LiftMS             int64          `json:"lift_ms"`
+	RecoverMS          int64          `json:"recover_ms"`
+	TruncatedSymbols   int            `json:"truncated_symbols"`
+	TruncatedFunctions int            `json:"truncated_functions"`
+	FDETotal           int            `json:"fde_total"`
+	CallsTotal         int            `json:"calls_total"`
 	Boundaries         *BoundaryStats `json:"boundaries,omitempty"`
 }
 
@@ -506,6 +615,8 @@ type ELFHeader struct {
 // Instruction is one decoded assembly line.
 type Instruction struct {
 	Address       uint64   `json:"address"`
+	Function      uint64   `json:"function,omitempty"`
+	FunctionName  string   `json:"function_name,omitempty"`
 	FileOffset    uint64   `json:"file_offset,omitempty"`
 	Bytes         string   `json:"bytes"`
 	Text          string   `json:"text"`
@@ -518,11 +629,75 @@ type Instruction struct {
 // Coverage states what one xref scan actually covered. A zero-ref answer
 // with Complete=true means the selected sources were scanned and found
 // nothing; Complete=false names the missing source.
+// EntryReport is the entry-to-main chain recovered from the process entry
+// stub. StartMainCall is the resolved __libc_start_main call; Main is the
+// address loaded into the first argument; Args records the argument registers
+// at the call site.
+type EntryReport struct {
+	Entry         EntryInfo         `json:"entry"`
+	StartMainCall *StartMainCall    `json:"start_main_call,omitempty"`
+	Main          *MainCandidate    `json:"main,omitempty"`
+	Args          map[string]string `json:"args,omitempty"`
+	Confidence    string            `json:"confidence,omitempty"`
+	Note          string            `json:"note,omitempty"`
+}
+
+type StartMainCall struct {
+	Address        uint64 `json:"address"`
+	CallTarget     uint64 `json:"call_target,omitempty"`
+	CallTargetName string `json:"call_target_name,omitempty"`
+	Instruction    string `json:"instruction,omitempty"`
+}
+
+type MainCandidate struct {
+	Address    uint64 `json:"address"`
+	Name       string `json:"name,omitempty"`
+	Size       uint64 `json:"size,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Confidence string `json:"confidence,omitempty"`
+	Symbol     bool   `json:"symbol,omitempty"`
+}
+
+type DebuglinkInfo struct {
+	Name  string `json:"name"`
+	CRC32 uint32 `json:"crc32,omitempty"`
+}
+
+type ProgramHeader struct {
+	Type     uint32 `json:"type"`
+	TypeName string `json:"type_name,omitempty"`
+	Flags    uint32 `json:"flags"`
+	Offset   uint64 `json:"offset"`
+	Vaddr    uint64 `json:"vaddr"`
+	Paddr    uint64 `json:"paddr"`
+	FileSize uint64 `json:"file_size"`
+	MemSize  uint64 `json:"mem_size"`
+	Align    uint64 `json:"align"`
+}
+
+type FDE struct {
+	PCBegin uint64 `json:"pc_begin"`
+	PCRange uint64 `json:"pc_range"`
+}
+
+type CallEdge struct {
+	Caller      uint64 `json:"caller"`
+	CallerName  string `json:"caller_name,omitempty"`
+	Callee      uint64 `json:"callee,omitempty"`
+	CalleeName  string `json:"callee_name,omitempty"`
+	Site        uint64 `json:"site"`
+	SiteOffset  uint64 `json:"site_offset,omitempty"`
+	Kind        string `json:"kind"`
+	Resolved    bool   `json:"resolved"`
+	Instruction string `json:"instruction,omitempty"`
+	Depth       int    `json:"depth,omitempty"`
+}
+
 type Coverage struct {
 	RequestedTargets int      `json:"requested_targets"`
 	MappedTargets    int      `json:"mapped_targets"`
 	MatchedTargets   int      `json:"matched_targets"`
-	UnmatchedTargets []string `json:"unmatched_targets,omitempty"`
+	UnmatchedTargets []string `json:"unmatched_targets"`
 	Sources          []string `json:"sources"`
 	InstructionScan  bool     `json:"instruction_scan"`
 	Relocations      bool     `json:"relocations"`
@@ -594,13 +769,235 @@ func DescribeInput(path string) (Input, error) {
 // New returns a report with the version, command and empty diagnostics.
 func New(command string) *Report {
 	return &Report{
-		SchemaVersion: Version,
-		OK:            true,
-		Command:       command,
-		Symbols:       []Symbol{},
-		Xrefs:         []Xref{},
-		Diagnostics:   []Diagnostic{},
+		SchemaVersion:  Version,
+		OK:             true,
+		Command:        command,
+		Symbols:        []Symbol{},
+		Functions:      []Function{},
+		Sections:       []Section{},
+		Xrefs:          []Xref{},
+		Constants:      []Constant{},
+		Relocations:    []Relocation{},
+		Strings:        []StringRecord{},
+		ProgramHeaders: []ProgramHeader{},
+		FDEs:           []FDE{},
+		Calls:          []CallEdge{},
+		Instructions:   []Instruction{},
+		Extracts:       []ExtractedData{},
+		JumpTables:     []JumpTable{},
+		Truncated:      []string{},
+		Diagnostics:    []Diagnostic{},
+		Stats:          &Stats{},
 	}
+}
+
+// Normalize fills empty slices and the derived stats counters. It keeps the
+// JSON shape stable: a consumer can index every list and read every counter
+// without checking whether the field was present.
+func (r *Report) Normalize() *Report {
+	if r == nil {
+		return nil
+	}
+	if r.Stats == nil {
+		r.Stats = &Stats{}
+	}
+	if r.Stats.Boundaries == nil {
+		r.Stats.Boundaries = &BoundaryStats{}
+	}
+	r.Symbols = nonNilSymbols(r.Symbols)
+	r.Functions = nonNilFunctions(r.Functions)
+	r.RelatedFunctions = nonNilRelated(r.RelatedFunctions)
+	r.Structs = nonNilStructs(r.Structs)
+	r.Stack = nonNilStack(r.Stack)
+	r.Sections = nonNilSections(r.Sections)
+	for index := range r.Sections {
+		if r.Sections[index].Flags == nil {
+			r.Sections[index].Flags = []string{}
+		}
+	}
+	r.Xrefs = nonNilXrefs(r.Xrefs)
+	r.Constants = nonNilConstants(r.Constants)
+	r.Relocations = nonNilRelocations(r.Relocations)
+	r.Strings = nonNilStrings(r.Strings)
+	r.Incomplete = nonNilIncomplete(r.Incomplete)
+	r.DataFiles = nonNilDataFiles(r.DataFiles)
+	r.Extracts = nonNilExtracts(r.Extracts)
+	r.ProgramHeaders = nonNilProgramHeaders(r.ProgramHeaders)
+	r.FDEs = nonNilFDEs(r.FDEs)
+	r.Calls = nonNilCalls(r.Calls)
+	r.JumpTables = nonNilJumpTables(r.JumpTables)
+	r.Instructions = nonNilInstructions(r.Instructions)
+	r.Diagnostics = nonNilDiagnostics(r.Diagnostics)
+	if r.Truncated == nil {
+		r.Truncated = []string{}
+	}
+	if r.Dynamic != nil {
+		if r.Dynamic.Libraries == nil {
+			r.Dynamic.Libraries = []string{}
+		}
+		if r.Dynamic.Symbols == nil {
+			r.Dynamic.Symbols = []Symbol{}
+		}
+	}
+	if r.Dump != nil && r.Dump.Lines == nil {
+		r.Dump.Lines = []DumpLine{}
+	}
+	if r.Java != nil && r.Java.Classes == nil {
+		r.Java.Classes = []JavaClass{}
+	}
+	// Total is the primary list total. Command-specific totals remain the
+	// authority; the list length is the fallback for commands without one.
+	switch r.Command {
+	case "symbols", "detect":
+		r.Stats.Total = r.Stats.SymbolsTotal
+	case "functions":
+		if r.Stats.FDETotal > 0 && (len(r.FDEs) > 0 || r.CountOnly) {
+			r.Stats.Total = r.Stats.FDETotal
+		} else {
+			r.Stats.Total = r.Stats.FunctionsTotal
+		}
+	case "xref":
+		r.Stats.Total = r.Stats.XrefsTotal
+	case "explain":
+		r.Stats.Total = r.Stats.FunctionsTotal
+	case "constants":
+		r.Stats.Total = r.Stats.ConstantsTotal
+	case "strings":
+		r.Stats.Total = r.Stats.StringsTotal
+	case "relocs":
+		r.Stats.Total = r.Stats.RelocationsTotal
+	case "dynamic":
+		r.Stats.Total = r.Stats.DynamicSymbols
+	case "sections":
+		r.Stats.Total = r.Stats.Sections
+	case "calls":
+		r.Stats.Total = r.Stats.CallsTotal
+	}
+	return r
+}
+
+// MarshalJSON emits the normalized envelope, so every list is [] and every
+// counter is present even when its value is zero.
+func (r Report) MarshalJSON() ([]byte, error) {
+	clone := &r
+	clone.Normalize()
+	type plain Report
+	return json.Marshal((*plain)(clone))
+}
+
+func nonNilSymbols(v []Symbol) []Symbol {
+	if v == nil {
+		return []Symbol{}
+	}
+	return v
+}
+func nonNilFunctions(v []Function) []Function {
+	if v == nil {
+		return []Function{}
+	}
+	return v
+}
+func nonNilRelated(v []RelatedFunction) []RelatedFunction {
+	if v == nil {
+		return []RelatedFunction{}
+	}
+	return v
+}
+func nonNilStructs(v []Struct) []Struct {
+	if v == nil {
+		return []Struct{}
+	}
+	return v
+}
+func nonNilStack(v []StackVar) []StackVar {
+	if v == nil {
+		return []StackVar{}
+	}
+	return v
+}
+func nonNilSections(v []Section) []Section {
+	if v == nil {
+		return []Section{}
+	}
+	return v
+}
+func nonNilXrefs(v []Xref) []Xref {
+	if v == nil {
+		return []Xref{}
+	}
+	return v
+}
+func nonNilConstants(v []Constant) []Constant {
+	if v == nil {
+		return []Constant{}
+	}
+	return v
+}
+func nonNilRelocations(v []Relocation) []Relocation {
+	if v == nil {
+		return []Relocation{}
+	}
+	return v
+}
+func nonNilStrings(v []StringRecord) []StringRecord {
+	if v == nil {
+		return []StringRecord{}
+	}
+	return v
+}
+func nonNilIncomplete(v []Incomplete) []Incomplete {
+	if v == nil {
+		return []Incomplete{}
+	}
+	return v
+}
+func nonNilDataFiles(v []DataFile) []DataFile {
+	if v == nil {
+		return []DataFile{}
+	}
+	return v
+}
+func nonNilExtracts(v []ExtractedData) []ExtractedData {
+	if v == nil {
+		return []ExtractedData{}
+	}
+	return v
+}
+func nonNilProgramHeaders(v []ProgramHeader) []ProgramHeader {
+	if v == nil {
+		return []ProgramHeader{}
+	}
+	return v
+}
+func nonNilFDEs(v []FDE) []FDE {
+	if v == nil {
+		return []FDE{}
+	}
+	return v
+}
+func nonNilCalls(v []CallEdge) []CallEdge {
+	if v == nil {
+		return []CallEdge{}
+	}
+	return v
+}
+func nonNilJumpTables(v []JumpTable) []JumpTable {
+	if v == nil {
+		return []JumpTable{}
+	}
+	return v
+}
+func nonNilInstructions(v []Instruction) []Instruction {
+	if v == nil {
+		return []Instruction{}
+	}
+	return v
+}
+func nonNilDiagnostics(v []Diagnostic) []Diagnostic {
+	if v == nil {
+		return []Diagnostic{}
+	}
+	return v
 }
 
 // Fail marks the report as failed and attaches a structured error.
