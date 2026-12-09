@@ -1,0 +1,139 @@
+package native
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/yaklang/yaklang/common/yak/reify"
+	"github.com/yaklang/yaklang/common/yak/reify/core"
+
+	"github.com/yaklang/reify/schema"
+)
+
+// Table decodes a fixed-stride array into named fields. Relocations are
+// applied when requested; .relr.dyn entries are already in Image.Relocations.
+func Table(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	report := schema.New("table")
+	report.Backend = schema.BackendYaklangReify
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer artifact.Close()
+	applyDebugFile(artifact, o)
+	fillArtifactMeta(report, artifact)
+	if o.TableStride == 0 || o.TableCount <= 0 || len(o.TableFields) == 0 {
+		report.Fail(schema.CodeUsage, "table requires --stride, --count and at least one --field")
+		return report, nil
+	}
+	region, err := artifact.RegionAt(o.TableAddress, o.TableStride*uint64(o.TableCount))
+	if err != nil {
+		report.Fail(schema.CodeAddrUnmapped, err.Error())
+		return report, nil
+	}
+	data, err := artifact.Reader.Bytes(region.Offset, o.TableStride*uint64(o.TableCount))
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	relocs := map[uint64]uint64{}
+	for _, relocation := range artifact.Image.Relocations {
+		relocs[relocation.Address] = relocation.Value
+	}
+	fields := make([]schema.TableField, 0, len(o.TableFields))
+	for _, spec := range o.TableFields {
+		field, parseErr := parseTableField(spec)
+		if parseErr != nil {
+			report.Fail(schema.CodeUsage, parseErr.Error())
+			return report, nil
+		}
+		fields = append(fields, field)
+	}
+	result := &schema.TableResult{Address: o.TableAddress, Stride: o.TableStride, Count: o.TableCount, Fields: fields}
+	for row := 0; row < o.TableCount; row++ {
+		base := row * int(o.TableStride)
+		values := map[string]any{}
+		for _, field := range fields {
+			offset := base + int(field.Offset)
+			if offset < 0 || offset+int(field.Size) > len(data) {
+				values[field.Name] = nil
+				continue
+			}
+			raw := data[offset : offset+int(field.Size)]
+			address := o.TableAddress + uint64(offset)
+			switch field.Type {
+			case "string":
+				pointer := binary.LittleEndian.Uint64(raw)
+				if value, ok := artifact.StringAt(pointer, 512); ok {
+					values[field.Name] = value
+				} else {
+					values[field.Name] = nil
+				}
+			case "ptr":
+				value := readTableUint(raw, artifact.Target.ByteOrder)
+				if resolved, ok := relocs[address]; ok && o.TableResolveRelocations {
+					value = resolved
+					result.Resolved++
+				}
+				values[field.Name] = value
+			default:
+				values[field.Name] = tableNumber(field.Type, raw, artifact.Target.ByteOrder)
+			}
+		}
+		result.Rows = append(result.Rows, values)
+	}
+	report.Table = result
+	return report, nil
+}
+
+func parseTableField(spec string) (schema.TableField, error) {
+	at := strings.LastIndex(spec, "@")
+	if at < 0 {
+		return schema.TableField{}, fmt.Errorf("field %q must be NAME:TYPE@OFFSET", spec)
+	}
+	left := strings.SplitN(spec[:at], ":", 2)
+	if len(left) != 2 || strings.TrimSpace(left[0]) == "" {
+		return schema.TableField{}, fmt.Errorf("field %q must be NAME:TYPE@OFFSET", spec)
+	}
+	offset, err := strconv.ParseUint(strings.TrimSpace(spec[at+1:]), 0, 64)
+	if err != nil {
+		return schema.TableField{}, fmt.Errorf("field %q offset: %w", spec, err)
+	}
+	kind := strings.ToLower(strings.TrimSpace(left[1]))
+	size := map[string]uint64{"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "ptr": 8, "string": 8}[kind]
+	if size == 0 {
+		return schema.TableField{}, fmt.Errorf("field %q has unknown type %q", spec, kind)
+	}
+	return schema.TableField{Name: strings.TrimSpace(left[0]), Type: kind, Offset: offset, Size: size}, nil
+}
+
+func readTableUint(raw []byte, _ core.ByteOrder) uint64 {
+	switch len(raw) {
+	case 8:
+		return binary.LittleEndian.Uint64(raw)
+	case 4:
+		return uint64(binary.LittleEndian.Uint32(raw))
+	case 2:
+		return uint64(binary.LittleEndian.Uint16(raw))
+	case 1:
+		return uint64(raw[0])
+	}
+	return 0
+}
+
+func tableNumber(kind string, raw []byte, order core.ByteOrder) any {
+	value := readTableUint(raw, order)
+	switch kind {
+	case "i8":
+		return int8(value)
+	case "i16":
+		return int16(value)
+	case "i32":
+		return int32(value)
+	case "i64":
+		return int64(value)
+	}
+	return value
+}
