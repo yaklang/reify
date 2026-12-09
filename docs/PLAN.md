@@ -35,6 +35,8 @@ reify/
 | `detect <path>` | 文件或目录 | 格式、架构、语言、符号/函数摘要（`--json`） | 0/2/3/4/5/6 |
 | `structs <path>` | native 文件 | `STRUCT SIZE FIELDS MEMBERS HITS CONFIDENCE` 表；JSON 含 `structs`/`stack` | 同上 |
 | `lift <path> --mode X` | native 文件 | asm/lowir/ssair/source/all 文本；JSON 分段 | 同上 |
+| `source <path> --func F` | native 文件 | 单函数伪 C（`lift --mode source` 别名） | 同上 |
+| `symbols <path>` | native 文件 | 符号表与 demangle 名称 | 同上 |
 | `disasm <path>` | native 文件 | 汇编 | 同上 |
 | `functions <path>` | native 文件 | 函数边界表（symbol/eh_frame/scan） | 同上 |
 | `sections <path>` | native 文件 | 段表（vaddr/offset/flags/executable） | 同上 |

@@ -20,10 +20,11 @@
 本仓库**不实现**解析器、结构恢复、lift 或反编译器。这些能力属于后端；
 reify 只负责选择后端、限制请求范围、保证结果可复现。
 
-> **状态：v0.2 入口准备。** 当前可运行 `detect`、`structs`、`lift`、`java`、
-> `disasm`、`mcp`、`version`。`capabilities`、`index`、`show`、`search`、
-> `evidence`、`program`、`job` 是冻结的 v0.2 契约，下面标为**契约示例**；
-> 当前 checkout 还不能执行这些命令。
+> **状态：v0.2 入口准备。** 当前可运行 `detect`、`structs`、`lift`、`source`、
+> `java`、`disasm`、`functions`、`symbols`、`sections`、`xref`、`extract`、
+> `constants`、`constrefs`、`relocs`、`dynamic`、`strings`、`dump`、
+> `addr2line`、`mcp`、`version`。`capabilities`、`index`、`show`、`search`、
+> `evidence`、`program`、`job` 仍是冻结的 v0.2 契约。
 
 > **CI 说明：** 仓库检查与 Go 测试都会运行。`go.mod` 固定公开的
 > yaklang 与 javajive 版本，不需要后端仓库变量。
@@ -72,10 +73,10 @@ go build -o bin/reify ./cmd/reify
 该提交进入默认分支后，`go install github.com/yaklang/reify/cmd/reify@latest`
 可用。仍需要 cgo 与 PCRE2。
 
-`go.mod` 把 `github.com/yaklang/yaklang` 固定到提交
-`59afbba890e6`（最新 tag 还没有 `core/structrecover`），把
-`github.com/yaklang/javajive` 固定到 `v1.3.1`。只剩 FTS5 版 sqlite3 的
-`replace`，没有绝对路径。
+`go.mod` 固定 `github.com/yaklang/yaklang` 与
+`github.com/yaklang/javajive` 的版本。本地开发可以临时加一条
+`replace github.com/yaklang/yaklang => /home/wlz/Developer/yaklang-workspace/feat-reify-lazy-binary-store`；
+构建前先确认它指向该 worktree。
 
 ## 命令
 
@@ -91,6 +92,8 @@ reify functions /bin/ls --filter main --json
 reify sections /bin/ls --exec --json
 reify xref /bin/ls --address 0x2590 --json
 reify extract /bin/ls --addr 0x2590 --kind string_c --json
+reify symbols /bin/ls --max-symbols -1 --json
+reify source /bin/ls --func main --json
 reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring --json
 reify constrefs /bin/ls --address 0x1f0000 --progress=false --json
 reify relocs /bin/ls --limit 5 --json
@@ -100,6 +103,29 @@ reify dump /bin/ls --section .rodata --json
 reify sections /bin/ls --fields name,vaddr,executable --format table
 reify mcp
 reify version
+```
+
+### 输出控制
+
+所有命令共用同一组参数：
+
+```sh
+--fields name,vaddr,size
+--filter 'size>=16'            # =、!=、>=、<=、contains，可重复
+--sort name[:asc|desc]
+--limit N --offset N
+--jq '.sections[] | .name'
+--format json|table|text        # json 为默认紧凑格式
+--loader elf|pe|macho|coff|archive|mz
+```
+
+顺序：`filter -> fields -> sort -> offset/limit -> jq -> format`。
+
+```sh
+reify sections /bin/ls --filter 'executable=true' --fields name,vaddr --format table
+reify functions /bin/ls --filter main --jq '.[] | {name, address}'
+reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring \
+  --jq 'map(select(.size > 10)) | length'
 ```
 
 ### v0.2 契约示例
@@ -165,9 +191,11 @@ reify mcp
 ```
 
 当前工具：`reify_detect`、`reify_structs`、`reify_lift`、`reify_java`、
-`reify_disasm`。v0.2 契约新增 `reify_capabilities`、`reify_index`、
-`reify_show`、`reify_search`、`reify_evidence`、`reify_program`，以及控制面
-工具 `reify_job`。
+`reify_disasm`、`reify_functions`、`reify_sections`、`reify_xref`、
+`reify_extract`、`reify_constants`、`reify_constrefs`、`reify_relocs`、
+`reify_dynamic`、`reify_strings`、`reify_dump`、`reify_addr2line`。v0.2
+契约新增 `reify_capabilities`、`reify_index`、`reify_show`、`reify_search`、
+`reify_evidence`、`reify_program`，以及控制面工具 `reify_job`。
 
 MCP 默认 `detail=summary`；`tools/list` 返回 JSON Schema；stdout 只走
 JSON-RPC。冒烟测试：

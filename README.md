@@ -21,11 +21,11 @@ This repository does **not** implement a parser, struct-recovery pass, lifter,
 or decompiler. Those capabilities belong to the backends; reify selects the
 right one, bounds the request, and makes the result reproducible.
 
-> **Status: v0.2 entry preparation.** `detect`, `structs`, `lift`, `java`,
-> `disasm`, `mcp`, and `version` run today. `capabilities`, `index`, `show`,
-> `search`, `evidence`, `program`, and `job` are the frozen v0.2 contract and
-> are shown below as **contract examples**; they are not executable in this
-> checkout yet.
+> **Status: v0.2 entry preparation.** Runnable today: `detect`, `structs`,
+> `lift`, `source`, `java`, `disasm`, `functions`, `symbols`, `sections`,
+> `xref`, `extract`, `constants`, `constrefs`, `relocs`, `dynamic`, `strings`,
+> `dump`, `addr2line`, `mcp`, and `version`. `capabilities`, `index`, `show`,
+> `search`, `evidence`, `program`, and `job` remain the frozen v0.2 contract.
 
 > **CI note:** repository checks and the Go test job run now. `go.mod` pins
 > public yaklang and javajive versions; no backend repository variables are
@@ -76,10 +76,11 @@ go build -o bin/reify ./cmd/reify
 `go install github.com/yaklang/reify/cmd/reify@latest` works after this commit
 is on the default branch. It still requires cgo and PCRE2.
 
-`go.mod` pins `github.com/yaklang/yaklang` to commit
-`59afbba890e6` (the latest tag lacks `core/structrecover`) and
-`github.com/yaklang/javajive` to `v1.3.1`. The only `replace` left is the
-FTS5-enabled sqlite3 fork; there are no absolute paths.
+`go.mod` pins `github.com/yaklang/yaklang` and
+`github.com/yaklang/javajive` to released versions. Local development may add
+one `replace` for `github.com/yaklang/yaklang`; verify it points at
+`/home/wlz/Developer/yaklang-workspace/feat-reify-lazy-binary-store` before
+building.
 
 ## Commands
 
@@ -95,6 +96,8 @@ reify functions /bin/ls --filter main --json
 reify sections /bin/ls --exec --json
 reify xref /bin/ls --address 0x2590 --json
 reify extract /bin/ls --addr 0x2590 --kind string_c --json
+reify symbols /bin/ls --max-symbols -1 --json
+reify source /bin/ls --func main --json
 reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring --json
 reify constrefs /bin/ls --address 0x1f0000 --progress=false --json
 reify relocs /bin/ls --limit 5 --json
@@ -105,6 +108,29 @@ reify sections /bin/ls --fields name,vaddr,executable --format table
 reify functions /bin/ls --filter main --format text --jq '.[] | {name, address}'
 reify mcp
 reify version
+```
+
+### Output control
+
+Every command accepts the same flags:
+
+```sh
+--fields name,vaddr,size
+--filter 'size>=16'            # =, !=, >=, <=, contains; repeatable
+--sort name[:asc|desc]
+--limit N --offset N
+--jq '.sections[] | .name'
+--format json|table|text        # json is the default compact form
+--loader elf|pe|macho|coff|archive|mz
+```
+
+Order: `filter -> fields -> sort -> offset/limit -> jq -> format`.
+
+```sh
+reify sections /bin/ls --filter 'executable=true' --fields name,vaddr --format table
+reify functions /bin/ls --filter main --jq '.[] | {name, address}'
+reify constants /bin/ls --value 'GNU C Library' --kind string_c --substring \
+  --jq 'map(select(.size > 10)) | length'
 ```
 
 ### v0.2 contract examples
@@ -171,9 +197,11 @@ reify mcp
 ```
 
 Current tools: `reify_detect`, `reify_structs`, `reify_lift`, `reify_java`,
-`reify_disasm`. The v0.2 contract adds `reify_capabilities`, `reify_index`,
-`reify_show`, `reify_search`, `reify_evidence`, `reify_program`, and the
-control-plane tool `reify_job`.
+`reify_disasm`, `reify_functions`, `reify_sections`, `reify_xref`,
+`reify_extract`, `reify_constants`, `reify_constrefs`, `reify_relocs`,
+`reify_dynamic`, `reify_strings`, `reify_dump`, `reify_addr2line`. The v0.2
+contract adds `reify_capabilities`, `reify_index`, `reify_show`, `reify_search`,
+`reify_evidence`, `reify_program`, and the control-plane tool `reify_job`.
 
 MCP defaults to `detail=summary`; `tools/list` returns JSON Schemas; stdout
 carries JSON-RPC only. The smoke test is:
@@ -190,7 +218,9 @@ only routes to MCP tools and states evidence discipline; it is not a second CLI
 manual. Target length is 120–160 lines.
 
 Install the binary first, then the skill. Until the first release, build from
-source as above and put `bin/reify` on `PATH`:
+source as above and put `bin/reify` on `PATH`. The repository copy is also
+installed at `~/.pi/agent/skills/reify/SKILL.md` and
+`~/.agents/skills/reify/SKILL.md`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
