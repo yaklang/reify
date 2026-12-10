@@ -564,6 +564,37 @@ func renderImports(report *schema.Report, w io.Writer) {
 	fmt.Fprintf(w, "Imports: %d\n", len(report.Imports))
 }
 
+func renderTrace(report *schema.Report, w io.Writer) {
+	info := report.Trace
+	if info == nil {
+		return
+	}
+	if info.Line > 0 {
+		if info.Function != nil {
+			fmt.Fprintf(w, "function: %s (0x%x) line %d\n", info.Function.Name, info.Function.Address, info.Line)
+		} else {
+			fmt.Fprintf(w, "line:     %d\n", info.Line)
+		}
+		fmt.Fprintf(w, "source:   %s\n", info.SourceText)
+		for _, instruction := range info.Instructions {
+			fmt.Fprintf(w, "  0x%x\t%s\t%s\n", instruction.Address, instruction.Bytes, instruction.Section)
+		}
+		return
+	}
+	fmt.Fprintf(w, "address:  0x%x (%d bytes, file 0x%x)\n", info.Address, info.Size, info.FileOffset)
+	fmt.Fprintf(w, "bytes:    %s\n", info.Bytes)
+	fmt.Fprintf(w, "text:     %s\n", info.Text)
+	if info.Function != nil {
+		fmt.Fprintf(w, "function: %s (0x%x, %d bytes, %s)\n",
+			info.Function.Name, info.Function.Address, info.Function.Size, info.Function.Source)
+	}
+	if info.Section != nil {
+		fmt.Fprintf(w, "section:  %s (0x%x, file 0x%x, %d bytes, exec=%v)\n",
+			info.Section.Name, info.Section.Address, info.Section.FileOffset,
+			info.Section.Size, info.Section.Executable)
+	}
+}
+
 func renderDebuglink(report *schema.Report, w io.Writer) {
 	if report == nil || report.Debuglink == nil {
 		return

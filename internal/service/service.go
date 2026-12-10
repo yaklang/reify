@@ -59,6 +59,8 @@ type Options struct {
 	// drops the inline data initializers and keeps the C bodies.
 	ExternalData bool
 	CodeOnly     bool
+	// SourceMap asks a source render to include the line-to-instruction map.
+	SourceMap bool
 	// Addr, ExtractKind, ExtractSize, MaxBytes, Endian and FileOffset select
 	// one typed data extraction.
 	Addr             string
@@ -76,8 +78,10 @@ type Options struct {
 	MinFields int
 	// MaxStructs caps the struct list. 0 means all.
 	MaxStructs int
-	// Func, Address and Size select one lift region.
+	// Func, Address and Size select one lift region. TraceLine selects one
+	// pseudo-source line for `trace --func NAME --line N`.
 	Func                    string
+	TraceLine               int
 	Address                 string
 	Size                    string
 	All                     bool
@@ -397,6 +401,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		Workers:            o.Workers,
 		ExternalData:       o.ExternalData,
 		CodeOnly:           o.CodeOnly,
+		SourceMap:          o.SourceMap,
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
 		DebugFile:          o.DebugFile,

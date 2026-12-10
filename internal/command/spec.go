@@ -64,6 +64,7 @@ var Specs = []Spec{
 	{Name: "imports", Summary: "list dynamic imports with an optional PLT join", MCP: true, Primary: "imports"},
 	{Name: "addr2line", Summary: "map an address through DWARF line info", MCP: true},
 	{Name: "source", Summary: "lift one function to pseudo-C (alias: lift --mode source)", MCP: true},
+	{Name: "trace", Summary: "trace one source line or address back to machine bytes", MCP: true},
 	{Name: "java", Summary: "list classes and methods in .class/.jar, or decompile one class", MCP: true},
 	// Project is a command group: one CLI verb family, six MCP tools. clear is
 	// CLI-only because it deletes without a dry run.

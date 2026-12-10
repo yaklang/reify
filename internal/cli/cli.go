@@ -160,6 +160,8 @@ commandReady:
 		return runSymbols(ctx, rest, env)
 	case "source":
 		return runSource(ctx, rest, env)
+	case "trace":
+		return runTrace(ctx, rest, env)
 	case "mcp":
 		return runMCP(ctx, rest, env)
 	default:
@@ -237,6 +239,16 @@ Render one representation layer. With --func only that function body is parsed;
 not parse another body. --code-only drops inline data initializers from source.
 A heuristic boundary is extended to the next trusted start unless
 --strict-boundary is set.
+`,
+	"trace": `usage: reify trace <file> --addr 0xADDR [--json]
+       reify trace <file> --func NAME|0xADDR --line N [--store DIR] [--json]
+
+Trace one address or one pseudo-source line back to machine bytes.
+--addr reports the instruction encoding, file offset, owning function and
+section. --func/--line reads the cached source render and reports every
+instruction behind that line; --refresh re-renders it. A source cached before
+the sourcemap layer existed returns sourcemap_unavailable with reason
+cache_missing; it never returns an empty instruction list.
 `,
 	"disasm": `usage: reify disasm <file|--file PATH> [--func NAME|--addr|--address A --size N | --range A-B | --funcs A,B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]

@@ -42,6 +42,10 @@ const (
 	CodeInternal         = "internal_error"
 	CodeAddrUnmapped     = "E_ADDR_UNMAPPED"
 	CodeAddrOutOfRange   = "E_ADDR_OUT_OF_RANGE"
+	// CodeSourceMapUnavailable means byte-level traceability cannot answer
+	// because no sourcemap is recorded for the function. The error message
+	// names the reason; it is never an empty answer.
+	CodeSourceMapUnavailable = "sourcemap_unavailable"
 )
 
 // Report is the unified answer. Exactly one command fills the relevant
@@ -124,6 +128,10 @@ type Report struct {
 	LowIR       string `json:"lowir,omitempty"`
 	SSAIR       string `json:"ssair,omitempty"`
 	Source      string `json:"source,omitempty"`
+	// SourceMap is the line-to-instruction map attached by --sourcemap.
+	SourceMap *SourceMapInfo `json:"sourcemap,omitempty"`
+	// Trace is the byte-level trace of one address or one source line.
+	Trace *TraceInfo `json:"trace,omitempty"`
 
 	Java *JavaResult `json:"java,omitempty"`
 
@@ -393,6 +401,75 @@ type DumpResult struct {
 	Section    string     `json:"section,omitempty"`
 	Size       uint64     `json:"size"`
 	Lines      []DumpLine `json:"lines"`
+}
+
+// SourceMapInfo is the pseudo-source line-to-instruction map of one function.
+// Available=false means no map could be produced; Reason names why and is never
+// left empty in that case.
+type SourceMapInfo struct {
+	Available bool             `json:"available"`
+	Reason    string           `json:"reason,omitempty"`
+	Function  *SourceMapSymbol `json:"function,omitempty"`
+	Lines     []SourceMapLine  `json:"lines"`
+}
+
+// SourceMapSymbol names the function a sourcemap describes.
+type SourceMapSymbol struct {
+	Name    string `json:"name"`
+	Address uint64 `json:"address"`
+}
+
+// SourceMapLine is one pseudo-source line and the machine instructions that
+// produced it.
+type SourceMapLine struct {
+	Line         int                 `json:"line"`
+	Text         string              `json:"text"`
+	Instructions []SourceInstruction `json:"instructions"`
+}
+
+// SourceInstruction is one machine instruction behind a source line or a trace.
+// Bytes is the raw instruction encoding as space-separated lowercase hex.
+type SourceInstruction struct {
+	ID         string `json:"id,omitempty"`
+	Address    uint64 `json:"address"`
+	Size       uint64 `json:"size"`
+	FileOffset uint64 `json:"file_offset,omitempty"`
+	Bytes      string `json:"bytes,omitempty"`
+	Section    string `json:"section,omitempty"`
+}
+
+// TraceInfo answers one address or one source line. The address form fills
+// Address, Size, FileOffset, Bytes, Text, Function and Section; the line form
+// fills Line, SourceText, Function and Instructions.
+type TraceInfo struct {
+	Address       uint64              `json:"address,omitempty"`
+	Size          uint64              `json:"size,omitempty"`
+	FileOffset    uint64              `json:"file_offset,omitempty"`
+	Bytes         string              `json:"bytes,omitempty"`
+	Text          string              `json:"text,omitempty"`
+	InstructionID string              `json:"instruction_id,omitempty"`
+	Function      *TraceFunction      `json:"function,omitempty"`
+	Section       *TraceSectionInfo   `json:"section,omitempty"`
+	Line          int                 `json:"line,omitempty"`
+	SourceText    string              `json:"source_text,omitempty"`
+	Instructions  []SourceInstruction `json:"instructions,omitempty"`
+}
+
+// TraceFunction names the function that owns a traced address.
+type TraceFunction struct {
+	Name    string `json:"name"`
+	Address uint64 `json:"address"`
+	Size    uint64 `json:"size,omitempty"`
+	Source  string `json:"source,omitempty"`
+}
+
+// TraceSectionInfo names the section that contains a traced address.
+type TraceSectionInfo struct {
+	Name       string `json:"name"`
+	Address    uint64 `json:"address"`
+	FileOffset uint64 `json:"file_offset"`
+	Size       uint64 `json:"size"`
+	Executable bool   `json:"executable"`
 }
 
 // CacheInfo describes one cache decision. Hit=true means the answer was read

@@ -61,8 +61,8 @@ func TestServerInitializeListAndDetect(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Result.Tools) != 30 {
-		t.Fatalf("want 30 tools, got %d", len(list.Result.Tools))
+	if len(list.Result.Tools) != 31 {
+		t.Fatalf("want 31 tools, got %d", len(list.Result.Tools))
 	}
 	var call struct {
 		Result struct {

@@ -379,14 +379,46 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if maxSymbols == 0 {
 			maxSymbols = -1
 		}
-		report = service.Lift(ctx, args.Path, service.Options{
+		options := service.Options{
 			Timeout: args.timeout(), Mode: "source", Func: args.Function,
 			Address: args.Address, Size: args.Size, StrictBoundary: args.StrictBoundary,
-			CodeOnly: args.CodeOnly, MaxSymbols: maxSymbols,
-			Deterministic: args.Deterministic,
-		})
+			CodeOnly: args.CodeOnly, MaxSymbols: maxSymbols, SourceMap: args.SourceMap,
+			ProjectStore: args.Store, Deterministic: args.Deterministic,
+		}
+		report = service.Lift(ctx, args.Path, options)
+		if args.SourceMap {
+			service.FinalizeSourceMap(report)
+		}
 		report.Command = "source"
 		report = service.ApplyDetail(report, detail(args.Detail, "body"))
+	case "reify_trace":
+		var args traceArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		addressSet := strings.TrimSpace(args.Address) != ""
+		functionSet := strings.TrimSpace(args.Function) != ""
+		lineSet := args.Line > 0
+		switch {
+		case addressSet && (functionSet || lineSet):
+			return nil, &rpcError{Code: -32602, Message: "address is mutually exclusive with function and line"}
+		case addressSet:
+			report = service.TraceAddress(ctx, args.Path, service.Options{
+				Timeout: args.timeout(), Address: args.Address, DebugFile: args.DebugFile,
+				Deterministic: args.Deterministic,
+			})
+		case functionSet && lineSet:
+			report = service.TraceLine(ctx, args.Path, service.Options{
+				Timeout: args.timeout(), Mode: "source", Func: args.Function,
+				TraceLine: args.Line, MaxSymbols: -1,
+				ProjectStore: args.Store, Deterministic: args.Deterministic,
+			})
+		case functionSet || lineSet:
+			return nil, &rpcError{Code: -32602, Message: "function needs line and line needs function"}
+		default:
+			return nil, &rpcError{Code: -32602, Message: "trace needs address or function+line"}
+		}
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_java":
 		var args javaArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -906,10 +938,26 @@ type liftArgs struct {
 	Callees        bool    `json:"callees"`
 	CodeOnly       bool    `json:"code_only"`
 	StrictBoundary bool    `json:"strict_boundary"`
+	SourceMap      bool    `json:"sourcemap"`
+	Store          string  `json:"store"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
 }
+
+type traceArgs struct {
+	Path           string  `json:"path"`
+	Address        string  `json:"address"`
+	Function       string  `json:"function"`
+	Line           int     `json:"line"`
+	Store          string  `json:"store"`
+	DebugFile      string  `json:"debug_file"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Detail         string  `json:"detail"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a traceArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 
 type javaArgs struct {
 	Path           string  `json:"path"`
@@ -1396,6 +1444,26 @@ func tools() []map[string]any {
 				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
 				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
 				"code_only":       map[string]any{"type": "boolean", "description": "replace every data initializer with a one-line note"},
+				"sourcemap":       map[string]any{"type": "boolean", "description": "map every emitted source line back to machine instructions"},
+				"store":           map[string]any{"type": "string", "description": "project store directory for the sourcemap"},
+				"timeout_seconds": timeout,
+				"detail":          detail,
+				"deterministic":   deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_trace",
+			"title":       "Trace machine bytes behind an address or line",
+			"description": "With address: return the instruction encoding, file offset, owning function and section. With function and line: return every machine instruction behind one pseudo-source line, reusing the cached source render. A source cached before the sourcemap layer existed returns sourcemap_unavailable with reason cache_missing. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"address":         map[string]any{"type": "string", "description": "image address of the instruction"},
+				"function":        map[string]any{"type": "string", "description": "function name or 0xADDR for the line form"},
+				"line":            map[string]any{"type": "integer", "minimum": 1, "description": "pseudo-source line for the function form"},
+				"store":           map[string]any{"type": "string", "description": "project store directory for the line form"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,

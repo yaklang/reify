@@ -41,7 +41,8 @@ carry the same value, so either expression works.
 | `reify debuglink` | — | — |
 | `reify imports` | `imports[].address`, `imports[].plt`, `imports[].got` | — |
 | `reify addr2line` | `line.address` | — |
-| `reify source` | `function.address`, `instructions[].address` | — |
+| `reify source` | `function.address`, `instructions[].address`, `sourcemap.function.address`, `sourcemap.lines[].instructions[].address`, `sourcemap.lines[].instructions[].file_offset` | — |
+| `reify trace` | `trace.address`, `trace.file_offset`, `trace.function.address`, `trace.section.address`, `trace.section.file_offset`, `trace.instructions[].address`, `trace.instructions[].file_offset` | `trace.bytes` and `trace.instructions[].bytes` are the raw encoding as space-separated lowercase hex; `trace.instructions[].id` is the engine ordinal on a line trace, and `trace.instruction_id` is `insn_0x<address>` on an address trace |
 | `reify java` | — | — |
 | `reify project` | `project.binary.entry_address` on create and stats-by-id; `project.function.address` on analyze/read; `project list` rows carry `source_path` and cache sizes, no address | `project.function` carries the resolved boundary |
 | `reify batch` | `results[].report` uses the fields of the request command | — |

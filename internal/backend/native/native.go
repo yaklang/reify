@@ -76,6 +76,9 @@ type Options struct {
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
 	// default of 2.
 	MinFields int
+	// SourceMap asks Lift to copy the engine sourcemap of a source render into
+	// the report.
+	SourceMap bool
 	// Function, Address and Size select one lift region.
 	Function string
 	Address  string
@@ -430,6 +433,16 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	report.Disassembly = result.Assembly
 	report.SSAIR = result.SSAIR
 	report.Source = result.Source
+	if o.SourceMap {
+		name, address := strings.TrimPrefix(strings.TrimSpace(o.Function), "@"), uint64(0)
+		if result.IR != nil && len(result.IR.Functions) > 0 {
+			if result.IR.Functions[0].Name != "" {
+				name = result.IR.Functions[0].Name
+			}
+			address = result.IR.Functions[0].Address
+		}
+		report.SourceMap = sourceMapInfo(result.Artifact, result.SourceMap, name, address)
+	}
 	if result.IR != nil && (parsed == reify.ModeLowIR || parsed == reify.ModeAll) {
 		report.LowIR = lowirtext.Format(result.IR)
 	}

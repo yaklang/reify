@@ -7,7 +7,7 @@
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
 | CLI 命令 | 28 | 24 个数据命令组（含 `project` 子命令组）+ 仅 CLI 的 `batch` + `mcp`、`version`、`help` |
-| MCP 工具 | 30 | 24 个单命令工具 + 6 个 `project` 工具；`batch` 与 `project clear` 不暴露 |
+| MCP 工具 | 31 | 25 个单命令工具 + 6 个 `project` 工具；`batch` 与 `project clear` 不暴露 |
 | 数据命令差异 | 0 | `command.MCP()`、实际 `tools/list` 与 CLI 数据命令集合相等 |
 
 本轮新增 `entry`、`calls`、`verify`、`table` 四个数据命令，并为已有命令增加
@@ -208,13 +208,14 @@ handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"reify_explain","arguments":{"path":"/bin/ls","address":"0x3040"}}}
 ```
 
-`tools/list` 返回 30 个工具：
+`tools/list` 返回 31 个工具：
 
 ```text
 reify_detect reify_entry reify_calls reify_verify reify_table reify_structs
 reify_lift reify_source reify_java reify_symbols reify_functions reify_sections
 reify_relocs reify_dynamic reify_imports reify_debuglink reify_strings reify_dump
 reify_addr2line reify_constants reify_xref reify_explain reify_extract reify_disasm
+reify_trace
 ```
 
 `reify_xref` 响应片段：
@@ -255,7 +256,7 @@ reify_addr2line reify_constants reify_xref reify_explain reify_extract reify_dis
 `--cache-status` 在 CLI 与 MCP 共用同一 service 路径；MCP 参数名是
 `store`、`no_cache`、`refresh`、`cache_status`。`project` 子命令组映射 6 个
 MCP 工具（`reify_project_create/list/stats/gc/analyze/read`），
-`spec.ToolNames()` 是唯一目录，实际 `tools/list` 为 30。`project clear` 只在
+`spec.ToolNames()` 是唯一目录，实际 `tools/list` 为 31。`project clear` 只在
 CLI 提供：它不做 dry-run，MCP 仅暴露默认预览的 `gc`。
 
 `project list` 与 `project stats` 按 sha256 合并显式项目库和报告缓存，普通
@@ -271,4 +272,11 @@ CLI 提供：它不做 dry-run，MCP 仅暴露默认预览的 `gc`。
 `project gc` 在 `--max-size` 淘汰时优先清理它们。
 `strings --used-by` 改为按函数符号区间扫描，并有 4 MiB 预算；stripped 镜像
 返回 `used_by_unavailable`，超限设置 `clipped` 与 `xref_scan_truncated`。
+
+第 12 轮增加字节级可追溯：`source --sourcemap` 把每一行伪代码映射到
+LowIR 指令（`id`、`address`、`size`、`file_offset`、`bytes`、`section`）；
+`trace --func F --line N` 与 `trace --addr A` 分别按行和按地址回溯原始字节。
+MCP 对应 `reify_source` 的 `sourcemap: true` 与 `reify_trace`（31 工具）。
+旧缓存缺少 sourcemap 时返回 `sourcemap.available=false` 与
+`cache_missing`/`engine_empty` 原因并带诊断，不返回空列表。
 

@@ -142,6 +142,10 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
+	var sourceMap *bool
+	if command == "source" {
+		sourceMap = f.set.Bool("sourcemap", false, "map every emitted source line back to machine instructions")
+	}
 	positionals, err := f.parse(args)
 	if err != nil {
 		return usageFail(command, env, *jsonOut, err)
@@ -159,7 +163,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	if *dataMode == "external" && *save == "" {
 		return usageFail("lift", env, *jsonOut, fmt.Errorf("--data external requires --save"))
 	}
-	report := service.Lift(ctx, positionals[0], service.Options{
+	options := service.Options{
 		Timeout:            duration,
 		Format:             *format,
 		MaxSymbols:         *maxSymbols,
@@ -179,9 +183,15 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		DebugFile:          *debugFile,
 		ExternalData:       *dataMode == "external",
 		CodeOnly:           *codeOnly,
+		SourceMap:          sourceMap != nil && *sourceMap,
+		ProjectStore:       *f.Store(),
 		Deterministic:      *deterministic,
 		IncludeCallTargets: !*jsonOut && f.OutputFormat() == "text" && *mode == "asm",
-	})
+	}
+	report := service.Lift(ctx, positionals[0], options)
+	if sourceMap != nil && *sourceMap {
+		service.FinalizeSourceMap(report)
+	}
 	if report.OK && command == "source" && *dataMode == "inline" && len(report.Source) > 2<<20 {
 		fmt.Fprintf(env.Stderr, "reify: warning: source is %.1f MiB inline; use --data external --save PATH to keep data out of C\n", float64(len(report.Source))/(1<<20))
 	}
@@ -857,6 +867,70 @@ func runSource(ctx context.Context, args []string, env Env) int {
 	return runLiftCommand(ctx, append([]string{"--mode", "source"}, args...), env, "source")
 }
 
+// runTrace traces one address or one pseudo-source line back to machine bytes.
+func runTrace(ctx context.Context, args []string, env Env) int {
+	f := newFlags("trace", env.Stderr)
+	jsonOut := f.JSON()
+	timeout := f.Timeout()
+	f.timeoutDefault("60s")
+	format := f.Loader()
+	function := f.Func()
+	address := f.Address()
+	line := f.set.Int("line", 0, "source line to trace back to machine instructions")
+	store := f.Store()
+	debugFile := f.DebugFile()
+	detail := f.Detail()
+	deterministic := f.Deterministic()
+	// The line form reuses the `source` report cache, so it must carry the
+	// same render options the source command passes.
+	maxSymbols := f.MaxSymbols()
+	f.defaultInt("max-symbols", -1)
+	asmSyntax := f.AsmSyntax()
+	strictBoundary := f.StrictBoundary()
+	codeOnly := f.CodeOnly()
+	fast := f.Fast()
+	workers := f.Workers()
+	positionals, err := f.parse(args)
+	if err != nil {
+		return usageFail("trace", env, *jsonOut, err)
+	}
+	if len(positionals) != 1 {
+		return usageFail("trace", env, *jsonOut, fmt.Errorf("trace requires exactly one input"))
+	}
+	duration, err := parseTimeout(*timeout)
+	if err != nil {
+		return usageFail("trace", env, *jsonOut, err)
+	}
+	addressSet := strings.TrimSpace(*address) != ""
+	functionSet := strings.TrimSpace(*function) != ""
+	lineSet := *line > 0
+	var report *schema.Report
+	switch {
+	case addressSet && (functionSet || lineSet):
+		return usageFail("trace", env, *jsonOut, fmt.Errorf("--addr is mutually exclusive with --func and --line"))
+	case addressSet:
+		report = service.TraceAddress(ctx, positionals[0], service.Options{
+			Timeout: duration, Format: *format, Address: *address,
+			DebugFile: *debugFile, Deterministic: *deterministic,
+		})
+	case functionSet && lineSet:
+		report = service.TraceLine(ctx, positionals[0], service.Options{
+			Timeout: duration, Format: *format, MaxSymbols: *maxSymbols,
+			Mode: "source", Func: *function, TraceLine: *line,
+			AsmSyntax: *asmSyntax, StrictBoundary: *strictBoundary,
+			CodeOnly: *codeOnly, Fast: *fast, Workers: *workers,
+			DebugFile: *debugFile, ProjectStore: *store, Deterministic: *deterministic,
+		})
+	case functionSet || lineSet:
+		return usageFail("trace", env, *jsonOut, fmt.Errorf("trace --func needs --line N and trace --line needs --func NAME|0xADDR"))
+	default:
+		return usageFail("trace", env, *jsonOut, fmt.Errorf("trace needs --addr 0xADDR or --func NAME --line N"))
+	}
+	report.Command = "trace"
+	report = finish(report, *detail, "")
+	return emit(report, *jsonOut, f, env, func() { renderTrace(report, env.Stdout) })
+}
+
 func runRelocs(ctx context.Context, args []string, env Env) int {
 	f := newFlags("relocs", env.Stderr)
 	jsonOut := f.JSON()
@@ -1497,7 +1571,7 @@ func exitFor(code string) int {
 		return ExitUsage
 	case schema.CodeInputNotFound:
 		return ExitNotFound
-	case schema.CodeUnsupportedInput:
+	case schema.CodeUnsupportedInput, schema.CodeSourceMapUnavailable:
 		return ExitUnsupported
 	case schema.CodeTimeout:
 		return ExitTimeout

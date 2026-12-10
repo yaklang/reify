@@ -111,7 +111,7 @@ func cacheOptionsKeyValue(o Options) map[string]any {
 	for index := 0; index < kind.NumField(); index++ {
 		field := kind.Field(index)
 		switch field.Name {
-		case "Progress", "Timeout", "NoCache", "Refresh", "ProjectStore", "CacheStatus":
+		case "Progress", "Timeout", "NoCache", "Refresh", "ProjectStore", "CacheStatus", "SourceMap", "TraceLine":
 			continue
 		}
 		result[field.Name] = value.Field(index).Interface()
@@ -455,7 +455,7 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		meta, metaOK := readReportMeta(reportMetaPath(reportPath))
 		if metaOK && meta.Key == key && meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
 			if cached, ok := readCachedReport(reportPath); ok {
-				if o.CacheStatus {
+				if o.CacheStatus || o.SourceMap {
 					cached.Cache = &schema.CacheInfo{
 						Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
 						AnalyzerVersion: analyzer, LoaderVersion: loader,
@@ -482,7 +482,7 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		}
 	}
 	reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
-	if o.CacheStatus {
+	if o.CacheStatus || o.SourceMap {
 		report.Cache = &schema.CacheInfo{
 			Hit: false, Key: key, ProjectID: digest, ReportPath: reportPath,
 			AnalyzerVersion: analyzer, LoaderVersion: loader, Invalidated: o.Refresh,

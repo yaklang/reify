@@ -138,6 +138,9 @@ reify disasm "$FILE" --all --out /tmp/all.dis
 reify source "$FILE" --func main --detail body
 reify source "$FILE" --func main --data external --save /tmp/source.json
 reify source "$FILE" --func main --code-only --detail body
+reify source "$FILE" --func main --sourcemap --json
+reify trace "$FILE" --addr 0x3040 --json
+reify trace "$FILE" --func main --line 42 --store /tmp/reify-store --json
 reify lift "$FILE" --func main --mode ssair --json
 reify structs "$FILE" --min-fields 2 --max-structs 20 --json
 
@@ -474,8 +477,8 @@ reify program save /bin/ls --name ls-ssa --json
 reify mcp
 ```
 
-当前有 24 个数据工具：`reify_detect`、`reify_entry`、`reify_calls`、
-`reify_structs`、`reify_lift`、`reify_source`、`reify_java`、`reify_symbols`、
+当前有 25 个数据工具：`reify_detect`、`reify_entry`、`reify_calls`、
+`reify_structs`、`reify_lift`、`reify_source`、`reify_trace`、`reify_java`、`reify_symbols`、
 `reify_functions`、`reify_sections`、`reify_relocs`、`reify_dynamic`、
 `reify_imports`、`reify_debuglink`、`reify_strings`、`reify_dump`、
 `reify_addr2line`、`reify_constants`、`reify_xref`、`reify_explain`、

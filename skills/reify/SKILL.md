@@ -661,6 +661,39 @@ first, then evicts legacy binaries before recent ones until `--max-size` holds
 `project analyze` is resumable (`cached` counts layer hits, `--force`
 re-renders); `project read` never parses the binary.
 
+### 23. Trace a source line or an address back to bytes
+
+**Problem:** "The source says line 42 writes a field. Which machine bytes
+write it?"
+
+**Commands:**
+
+```bash
+reify source "$FILE" --func main --sourcemap --refresh --store /tmp/reify-store --json
+reify trace "$FILE" --func main --line 42 --store /tmp/reify-store --json
+reify trace "$FILE" --addr 0x3040 --json
+```
+
+**Read:** `sourcemap.lines[]` carries `line`, `text` and `instructions[]`;
+each instruction has `id` (stable LowIR ordinal), `address`, `size`,
+`file_offset`, `bytes` (space-separated lowercase hex) and `section`. The engine
+maps every emitted line, including syntax-only lines with an empty instruction
+set. `trace --func --line` returns the same instruction set for one line plus
+`source_text` and the function boundary; instruction `id` values are the engine
+ordinals and match the sourcemap. `trace --addr` returns one instruction with
+its bytes, file offset, owning function and section, and its `instruction_id`
+is the address-derived key `insn_0x<address>` because the engine ordinal needs
+the function render.
+
+`trace --func --line` reuses the cached source render; pass `--refresh` to
+re-render. A source report cached before the sourcemap layer returns
+`sourcemap.available=false` with `reason=cache_missing` and a
+`sourcemap_unavailable` diagnostic; run `reify source --refresh --sourcemap` to
+rebuild it. An engine that returns no map reports `reason=engine_empty`. A line
+that emitted no machine instructions (a comment, declaration or brace) returns
+`sourcemap_unavailable` with exit 4 instead of an empty instruction list. The
+field is never silently empty.
+
 ## MCP
 
 The MCP server exposes the same data commands. Start it with:
@@ -675,7 +708,7 @@ Call a tool with the JSON-RPC `tools/call` method. The data tools are
 `reify_xref`, `reify_explain`, `reify_extract`, `reify_constants`,
 `reify_strings`, `reify_relocs`, `reify_dynamic`, `reify_dump`,
 `reify_addr2line`, `reify_verify`, `reify_table`, `reify_source`,
-`reify_java`, `reify_imports`, `reify_debuglink`, `reify_project_create`,
+`reify_trace`, `reify_java`, `reify_imports`, `reify_debuglink`, `reify_project_create`,
 `reify_project_list`, `reify_project_stats`, `reify_project_gc`,
 `reify_project_analyze` and `reify_project_read`. The CLI and MCP fill the same
 `stats` fields, including `output_bytes` and `clipped`. `project clear` is
