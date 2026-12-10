@@ -741,11 +741,11 @@ func (f *flags) Limit() *int { return f.limit }
 // taken from the full population, so callers disable service paging first.
 func (f *flags) Sort() string { return strings.TrimSpace(*f.sortField) }
 
-// listWindow returns the service paging window. A sorted answer must be built
-// from the full population; the output layer then applies sort, offset and
-// limit in that order.
+// listWindow returns the service paging window. A sorted or filtered answer
+// must be built from the full population; the output layer then applies
+// filter, sort, offset and limit in that order.
 func (f *flags) listWindow(limit int) (int, int) {
-	if f.Sort() != "" {
+	if f.Sort() != "" || len(*f.Filter()) > 0 {
 		return -1, 0
 	}
 	return limit, *f.offset
@@ -1142,19 +1142,23 @@ func (f *flags) parse(args []string) ([]string, error) {
 				if suggestion := f.suggestFlag(name); suggestion != "" {
 					message += fmt.Sprintf("; did you mean %q?", "--"+suggestion)
 				}
+				f.applyEarlyJSON(args)
 				return nil, fmt.Errorf("%s", message)
 			}
 			f.provided[name] = true
 			flagArgs = append(flagArgs, arg)
 			if !isBoolFlag(definition) && !strings.Contains(arg, "=") {
 				if index+1 >= len(args) {
+					f.applyEarlyJSON(args)
 					return nil, fmt.Errorf("flag %s needs a value", arg)
 				}
 				next := args[index+1]
 				if looksLikeFlagValue(next) {
 					if f.set.Lookup(strings.TrimLeft(next, "-")) == nil {
+						f.applyEarlyJSON(args)
 						return nil, fmt.Errorf("flag %s needs a value; %q is an unknown flag", arg, next)
 					}
+					f.applyEarlyJSON(args)
 					return nil, fmt.Errorf("flag %s needs a value; got flag %q", arg, next)
 				}
 				index++
@@ -1192,6 +1196,36 @@ func (f *flags) parse(args []string) ([]string, error) {
 		return nil, err
 	}
 	return positionals, nil
+}
+
+// applyEarlyJSON honors --json when flag collection stops early. Without it an
+// unknown flag would hide the machine envelope the caller asked for.
+func (f *flags) applyEarlyJSON(args []string) {
+	if !jsonFlagPresent(args) {
+		return
+	}
+	if definition := f.set.Lookup("json"); definition != nil {
+		_ = definition.Value.Set("true")
+	}
+	f.provided["json"] = true
+}
+
+// jsonFlagPresent reports a --json switch in the raw arguments.
+func jsonFlagPresent(args []string) bool {
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if name != "json" {
+			continue
+		}
+		if !hasValue {
+			return true
+		}
+		return value == "" || strings.EqualFold(value, "true")
+	}
+	return false
 }
 
 // looksLikeFlagValue reports a long option where the preceding option needs a

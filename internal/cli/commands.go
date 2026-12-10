@@ -143,6 +143,8 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	classScopeLimit := f.ClassScopeLimit()
 	strictBoundary := f.StrictBoundary()
 	codeOnly := f.CodeOnly()
+	noExterns := f.set.Bool("no-externs", false, "source: omit the repeated include/extern prelude")
+	forceRender := f.set.Bool("force", false, "render a region the decoder flagged as non-code")
 	lineAddresses := f.set.Bool("line-addresses", false, "source: append the machine address of each rendered line as a C comment")
 	dataMode := f.Data()
 	fast := f.Fast()
@@ -195,6 +197,8 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		DebugFile:          *debugFile,
 		ExternalData:       *dataMode == "external",
 		CodeOnly:           renderCodeOnly,
+		Force:              *forceRender,
+		NoExterns:          *noExterns,
 		LineAddresses:      *lineAddresses,
 		SourceMap:          sourceMap != nil && *sourceMap,
 		ProjectStore:       *f.Store(),
@@ -869,9 +873,10 @@ func runSymbols(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("symbols", env, *jsonOut, err)
 	}
+	pageLimit, _ := f.listWindow(*limit)
 	effectiveMax := *maxSymbols
-	if *limit >= 0 && (effectiveMax < 0 || *limit < effectiveMax) {
-		effectiveMax = *limit
+	if pageLimit >= 0 && (effectiveMax < 0 || pageLimit < effectiveMax) {
+		effectiveMax = pageLimit
 	}
 	if effectiveMax == 0 {
 		effectiveMax = 200
@@ -1024,6 +1029,21 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 	return emit(report, *jsonOut, f, env, func() { renderDynamic(report, env.Stdout) })
 }
 
+// stringsValueFlag returns the removed by-value flag a caller typed, if any.
+func stringsValueFlag(args []string) string {
+	for _, arg := range args {
+		name := arg
+		if index := strings.IndexByte(name, '='); index >= 0 {
+			name = name[:index]
+		}
+		switch name {
+		case "--match", "--match-regex", "--exact":
+			return name
+		}
+	}
+	return ""
+}
+
 func runStrings(ctx context.Context, args []string, env Env) int {
 	f := newFlags("strings", env.Stderr)
 	jsonOut := f.JSON()
@@ -1043,18 +1063,13 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
-	for _, arg := range args {
-		name := arg
-		if index := strings.IndexByte(name, '='); index >= 0 {
-			name = name[:index]
-		}
-		switch name {
-		case "--match", "--match-regex", "--exact":
-			return usageFail("strings", env, *jsonOut, fmt.Errorf("%s searches by value and moved to reify search\nusage: reify search <file> --value VALUE [--substring|--regex]", name))
-		}
-	}
 	positionals, err := f.parse(args)
 	if err != nil {
+		// Parse first: --json may precede the rejected value flag, and the
+		// rejection must still answer in the requested format.
+		if name := stringsValueFlag(args); name != "" {
+			return usageFail("strings", env, *jsonOut, fmt.Errorf("%s searches by value and moved to reify search\nusage: reify search <file> --value VALUE [--substring|--regex]", name))
+		}
 		return usageFail("strings", env, *jsonOut, err)
 	}
 	if len(positionals) != 1 {
@@ -1565,10 +1580,15 @@ func exitForReport(report *schema.Report) int {
 }
 
 func usageFail(command string, env Env, jsonOut bool, err error) int {
+	if !jsonOut {
+		// A text caller gets one line. The machine envelope is for --json.
+		fmt.Fprintf(env.Stderr, "reify: usage_error: %v\n", err)
+		return ExitUsage
+	}
 	report := schema.New(command)
 	report.Backend = backendFor(command)
 	report.Fail(schema.CodeUsage, err.Error())
-	return emit(report, jsonOut, nil, env, nil)
+	return emit(report, true, nil, env, nil)
 }
 
 func backendFor(command string) string {
@@ -1827,6 +1847,11 @@ func runTable(ctx context.Context, args []string, env Env) int {
 	}
 	if len(positionals) != 1 {
 		return usageFail("table", env, *jsonOut, fmt.Errorf("table requires exactly one input"))
+	}
+	if f.IsSet("count") && !f.IsSet("limit") {
+		// --count states how many rows the caller wants. The generic list cap
+		// would otherwise stop at 200 and contradict it.
+		f.defaultInt("limit", -1)
 	}
 	if strings.TrimSpace(*address) == "" {
 		*address = strings.TrimSpace(*atAlias)

@@ -60,6 +60,7 @@ type Options struct {
 	ExternalData  bool
 	CodeOnly      bool
 	LineAddresses bool
+	NoExterns     bool
 	// SourceMap asks a source render to include the line-to-instruction map.
 	SourceMap bool
 	// Addr, ExtractKind, ExtractSize, MaxBytes, Endian and FileOffset select
@@ -83,11 +84,13 @@ type Options struct {
 	MaxStructs int
 	// Func, Address and Size select one lift region. TraceLine selects one
 	// pseudo-source line for `trace --func NAME --line N`.
-	Func                    string
-	TraceLine               int
-	Address                 string
-	Size                    string
-	All                     bool
+	Func      string
+	TraceLine int
+	Address   string
+	Size      string
+	All       bool
+	// Force renders a lift region the decoder flagged as non-code.
+	Force                   bool
 	Range                   string
 	ResolveTargets          bool
 	WithFunction            bool
@@ -391,6 +394,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		Function:           o.Func,
 		Address:            o.Address,
 		Size:               o.Size,
+		Force:              o.Force,
 		All:                o.All,
 		ResolveTargets:     o.ResolveTargets,
 		WithFunction:       o.WithFunction,
@@ -408,6 +412,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		ExternalData:       o.ExternalData,
 		CodeOnly:           o.CodeOnly,
 		LineAddresses:      o.LineAddresses,
+		NoExterns:          o.NoExterns,
 		SourceMap:          o.SourceMap,
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
@@ -1181,6 +1186,12 @@ func ApplyDetail(report *schema.Report, detail string) *schema.Report {
 		if len(report.Stack) > 0 {
 			report.Stack = nil
 			report.MarkTruncated("stack")
+		}
+		if len(report.Relocations) > 0 {
+			// The relocation table is the biggest array in a large PE. A
+			// summary answer must not carry it into a pipe.
+			report.Relocations = nil
+			report.MarkTruncated("relocations")
 		}
 		if report.Disassembly != "" {
 			report.Disassembly = ""

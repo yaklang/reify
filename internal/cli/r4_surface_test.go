@@ -102,9 +102,13 @@ func TestR4DetectSummaryLimitAndRelocations(t *testing.T) {
 	if total := numberField(t, report, "stats.functions_total"); total <= 1 {
 		t.Fatalf("functions_total=%d", total)
 	}
-	relocations := report["relocations"].([]any)
-	if len(relocations) == 0 || len(relocations) != numberField(t, report, "stats.relocations_total") {
-		t.Fatalf("relocations=%d total=%d", len(relocations), numberField(t, report, "stats.relocations_total"))
+	// A summary answer drops the relocation table and says so: it is the
+	// largest array a large PE carries.
+	if relocations := report["relocations"].([]any); len(relocations) != 0 {
+		t.Fatalf("summary kept %d relocations", len(relocations))
+	}
+	if !containsString(stringSliceField(t, report, "truncated"), "relocations") {
+		t.Fatalf("truncated=%v", report["truncated"])
 	}
 }
 
@@ -374,4 +378,31 @@ func hexUint(value uint64) string {
 		value >>= 4
 	}
 	return string(out[index:])
+}
+
+// TestR4XrefFromStringsNoMatchIsEmpty pins the empty-resolution contract: a
+// pattern that matches no mapped string must return no xrefs, not a scan with
+// an empty target list that invents targets.
+func TestR4XrefFromStringsNoMatchIsEmpty(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses /bin/ls")
+	}
+	report, _, _ := runRawMap(t, "xref", "/bin/ls", "--json", "--from-strings", "no-such-string-zzz-9182")
+	xrefs, ok := report["xrefs"].([]any)
+	if !ok || len(xrefs) != 0 {
+		t.Fatalf("xrefs=%v", report["xrefs"])
+	}
+	coverage, ok := report["coverage"].(map[string]any)
+	if !ok {
+		t.Fatalf("coverage=%v", report["coverage"])
+	}
+	if coverage["resolved_strings"] != float64(0) {
+		t.Fatalf("resolved_strings=%v", coverage["resolved_strings"])
+	}
+	if coverage["matched_targets"] != float64(0) {
+		t.Fatalf("matched_targets=%v", coverage["matched_targets"])
+	}
+	if coverage["complete"] != true {
+		t.Fatalf("complete=%v note=%v", coverage["complete"], coverage["note"])
+	}
 }

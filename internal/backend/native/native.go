@@ -20,6 +20,7 @@ import (
 	corexref "github.com/yaklang/yaklang/common/yak/reify/core/xref"
 	"github.com/yaklang/yaklang/common/yak/reify/loader/arch"
 	"hash/crc32"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,6 +92,9 @@ type Options struct {
 	Function string
 	Address  string
 	Size     string
+	// Force renders a region the decoder flagged as non-code. The default
+	// refuses it and reports region-not-code.
+	Force bool
 	// All decodes every executable section.
 	All bool
 	// ResolveTargets makes the text renderer append target=0x...
@@ -145,6 +149,7 @@ type Options struct {
 	ExternalData  bool
 	CodeOnly      bool
 	LineAddresses bool
+	NoExterns     bool
 	// ExtractAddress, ExtractKind and the size fields select one typed data read.
 	ExtractAddress    uint64
 	ExtractAddresses  []uint64
@@ -264,6 +269,9 @@ func liftOptions(o Options) []reify.Option {
 	if o.LineAddresses {
 		options = append(options, reify.WithLineAddresses())
 	}
+	if o.NoExterns {
+		options = append(options, reify.WithNoExterns())
+	}
 	if o.StrictBoundary {
 		options = append(options, reify.WithStrictBoundary())
 	}
@@ -328,6 +336,7 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	applyDebugFile(artifact, o)
 
 	fillArtifact(report, artifact, o)
+	fillPacking(ctx, report, artifact)
 	report.Stats.ImportsTotal = dynamicImportTotal(artifact)
 	fillRelocations(report, artifact)
 	if o.DebuglinkVerify && report.Debuglink != nil {
@@ -477,6 +486,15 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	report.Disassembly = result.Assembly
 	report.SSAIR = result.SSAIR
 	report.Source = result.Source
+	if !o.Force {
+		if failures := decodeFailureCount(result.Diagnostics); regionNotCode(failures, o) {
+			// A packed header decodes into pseudo-instructions. Rendering them
+			// as C invents behaviour the image never had.
+			report.Source = ""
+			report.AddDiagnostic("warning", "region-not-code", fmt.Sprintf(
+				"the selected region produced %d decode failures; it is probably data rather than code. Pass --force to render it anyway", failures))
+		}
+	}
 	if o.SourceMap {
 		name, address := strings.TrimPrefix(strings.TrimSpace(o.Function), "@"), uint64(0)
 		if result.IR != nil && len(result.IR.Functions) > 0 {
@@ -921,24 +939,40 @@ const (
 	maxStringsForUsedBy = 1 << 20
 )
 
-// symbolRanges resolves the function symbols whose name contains text. A
-// stripped image has no such symbols, so --used-by can stop before scanning.
-func symbolRanges(artifact *core.Artifact, text string) ([]corexref.AddressRange, bool) {
+// usedByRanges resolves --used-by to executable ranges. It accepts a symbol
+// name substring, a recovered boundary name such as sub_0x401000, and a raw
+// 0x401000 address. Boundaries come from the symbol table and from .eh_frame
+// or .pdata, so a stripped image still answers.
+func usedByRanges(artifact *core.Artifact, text string, boundaries []core.FunctionBoundary) ([]corexref.AddressRange, bool) {
 	if artifact == nil || artifact.Image == nil || strings.TrimSpace(text) == "" {
 		return nil, false
 	}
-	needle := strings.ToLower(text)
+	if address, ok := parseUsedByAddress(text); ok {
+		boundary, found := boundaryContaining(boundaries, address)
+		if !found {
+			return nil, false
+		}
+		return trimUsedByRanges([]corexref.AddressRange{{
+			Start: boundary.Address, End: boundary.Address + boundary.Size, Name: usedByBoundaryName(boundary),
+		}})
+	}
+	needle := strings.ToLower(strings.TrimSpace(text))
 	matches := make([]corexref.AddressRange, 0)
-	for _, item := range artifact.Image.Symbols {
-		if item.Kind != symbol.SymbolFunction || item.Address == 0 || item.Size == 0 {
+	for _, boundary := range boundaries {
+		if boundary.Address == 0 || boundary.Size == 0 || boundary.Name == "" {
 			continue
 		}
-		if !strings.Contains(strings.ToLower(item.Name), needle) {
+		if !strings.Contains(strings.ToLower(boundary.Name), needle) {
 			continue
 		}
-		matches = append(matches, corexref.AddressRange{Start: item.Address, End: item.Address + item.Size, Name: item.Name})
+		matches = append(matches, corexref.AddressRange{Start: boundary.Address, End: boundary.Address + boundary.Size, Name: boundary.Name})
 	}
 	sort.Slice(matches, func(i, j int) bool { return matches[i].Start < matches[j].Start })
+	return trimUsedByRanges(matches)
+}
+
+// trimUsedByRanges caps the scanned bytes so --used-by stays cheap.
+func trimUsedByRanges(matches []corexref.AddressRange) ([]corexref.AddressRange, bool) {
 	kept := make([]corexref.AddressRange, 0, len(matches))
 	var total uint64
 	truncated := false
@@ -955,6 +989,68 @@ func symbolRanges(artifact *core.Artifact, text string) ([]corexref.AddressRange
 		kept = append(kept, item)
 	}
 	return kept, truncated
+}
+
+// parseUsedByAddress accepts the two address spellings the CLI renders:
+// 0x401000 and sub_0x401000.
+func parseUsedByAddress(text string) (uint64, bool) {
+	value := strings.ToLower(strings.TrimSpace(text))
+	value = strings.TrimPrefix(value, "sub_")
+	if !strings.HasPrefix(value, "0x") {
+		return 0, false
+	}
+	address, err := strconv.ParseUint(value[2:], 16, 64)
+	if err != nil {
+		return 0, false
+	}
+	return address, true
+}
+
+// boundaryContaining returns the function that covers address. Boundaries are
+// sorted by start, so the last start at or below the address is the candidate.
+func boundaryContaining(boundaries []core.FunctionBoundary, address uint64) (core.FunctionBoundary, bool) {
+	index := sort.Search(len(boundaries), func(i int) bool { return boundaries[i].Address > address })
+	for i := index - 1; i >= 0; i-- {
+		boundary := boundaries[i]
+		if boundary.Size == 0 {
+			continue
+		}
+		if address >= boundary.Address && address < boundary.Address+boundary.Size {
+			return boundary, true
+		}
+		if boundary.Address+boundary.Size <= address {
+			break
+		}
+	}
+	return core.FunctionBoundary{}, false
+}
+
+// usedByNote explains why --used-by matched no range.
+func usedByNote(text string) string {
+	if address, ok := parseUsedByAddress(text); ok {
+		return fmt.Sprintf("no function boundary contains 0x%x; the image has no symbol, .eh_frame or .pdata entry for it", address)
+	}
+	return fmt.Sprintf("no function symbol matches %q; the image is stripped, so --used-by cannot attribute references", text)
+}
+
+// usedByBoundaryName keeps a matched function addressable even when the
+// boundary has no symbol name.
+func usedByBoundaryName(boundary core.FunctionBoundary) string {
+	if boundary.Name != "" {
+		return boundary.Name
+	}
+	return fmt.Sprintf("sub_0x%x", boundary.Address)
+}
+
+// rangeContains reports whether address falls inside one of the scanned
+// function ranges.
+func rangeContains(ranges []corexref.AddressRange, address uint64) bool {
+	for _, item := range ranges {
+		if address >= item.Start && address < item.End {
+			return true
+		}
+	}
+	return false
 }
 
 // expandRefOwners attributes references whose own scan found no function. It
@@ -1051,6 +1147,7 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	all = filtered
 	page := stringPage(all, o.StringsOffset, o.StringsLimit)
 	refsByTarget := map[uint64][]schema.StringRef{}
+	var ownerRanges []corexref.AddressRange
 	scanTruncated := false
 	if usedBy != "" || o.StringsWithRefs {
 		// Only the returned page needs references. A whole-image target list
@@ -1062,13 +1159,13 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		boundaries := reify.SymbolBoundaries(artifact)
 		var refs map[uint64][]corexref.Ref
 		if usedBy != "" {
-			ranges, rangeTruncated := symbolRanges(artifact, usedBy)
+			var rangeTruncated bool
+			ownerRanges, rangeTruncated = usedByRanges(artifact, usedBy, boundaries)
 			scanTruncated = rangeTruncated
-			if len(ranges) == 0 {
-				report.AddDiagnostic("warning", "used_by_unavailable",
-					fmt.Sprintf("no function symbol matches %q; the image is stripped, so --used-by cannot attribute references", usedBy))
+			if len(ownerRanges) == 0 {
+				report.AddDiagnostic("warning", "used_by_unavailable", usedByNote(usedBy))
 			} else {
-				refs, scanTruncated = scanRefs(ctx, artifact, boundaries, targets, ranges, maxUsedByScanBytes)
+				refs, scanTruncated = scanRefs(ctx, artifact, boundaries, targets, ownerRanges, maxUsedByScanBytes)
 				scanTruncated = scanTruncated || rangeTruncated
 			}
 		} else {
@@ -1084,7 +1181,7 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 				scanTruncated = scanTruncated || ownersTruncated
 			}
 			for _, ref := range list {
-				if !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(usedBy)) {
+				if usedBy != "" && !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(usedBy)) && !rangeContains(ownerRanges, ref.From) {
 					continue
 				}
 				refsByTarget[target] = append(refsByTarget[target], schema.StringRef{
@@ -1378,16 +1475,14 @@ func fillFunctionBoundaries(report *schema.Report, artifact *core.Artifact, o Op
 	filter := strings.ToLower(strings.TrimSpace(o.FuncFilter))
 	var ownerFilter uint64
 	ownerFilterSet := false
-	if !o.FunctionsCheckBoundary {
-		if raw := strings.TrimSpace(o.FunctionsCheckAddress); raw != "" {
-			if parsed, parseErr := strconv.ParseUint(raw, 0, 64); parseErr == nil {
-				ownerFilter, ownerFilterSet = parsed, true
-			}
+	if raw := strings.TrimSpace(o.FunctionsCheckAddress); raw != "" {
+		if parsed, parseErr := strconv.ParseUint(raw, 0, 64); parseErr == nil {
+			ownerFilter, ownerFilterSet = parsed, true
 		}
 	}
 	functions := make([]schema.Function, 0, len(boundaries))
 	for _, boundary := range boundaries {
-		if ownerFilterSet && (ownerFilter < boundary.Address || ownerFilter >= boundary.Address+boundary.Size) {
+		if ownerFilterSet && ownerFilter != boundary.Address && (ownerFilter < boundary.Address || ownerFilter >= boundary.Address+boundary.Size) {
 			continue
 		}
 		name := boundary.Name
@@ -1532,7 +1627,9 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
 	report.Xrefs = []schema.Xref{}
-	if strings.TrimSpace(o.XrefFromStrings) != "" {
+	resolvedStrings := 0
+	hasFromStrings := strings.TrimSpace(o.XrefFromStrings) != ""
+	if hasFromStrings {
 		pattern, compileErr := regexp.Compile(o.XrefFromStrings)
 		if compileErr != nil {
 			report.Fail(schema.CodeUsage, compileErr.Error())
@@ -1550,6 +1647,7 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 			if !item.Mapped || !pattern.MatchString(item.Value) {
 				continue
 			}
+			resolvedStrings++
 			target := referenceTarget(artifact, item.Address)
 			if !seen[target] {
 				seen[target] = true
@@ -1557,6 +1655,17 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 			}
 		}
 		sort.Slice(o.Targets, func(i, j int) bool { return o.Targets[i] < o.Targets[j] })
+		if len(o.Targets) == 0 {
+			// An empty target list is not an empty query: the scanner would
+			// treat it as "scan everything" and invent targets.
+			report.Coverage = &schema.Coverage{
+				ResolvedStrings: &resolvedStrings, Sources: selectedSources(o),
+				InstructionScan: !o.SkipInstructions, Relocations: o.IncludeRelocations,
+				GOT: o.IncludeGOT, DataPointers: o.IncludeDataPointers,
+				Complete: true, Note: "no mapped string matched --from-strings; nothing to scan",
+			}
+			return report, nil
+		}
 	}
 	if err := validateXrefTargets(artifact, o.Targets, report); err != nil {
 		report.Coverage = &schema.Coverage{
@@ -1610,6 +1719,9 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report.Stats.Limit = o.MaxRefs
 	annotateDataRefOwners(ctx, artifact, report.Xrefs)
 	report.Coverage = xrefCoverage(report, artifact, o, result)
+	if hasFromStrings {
+		report.Coverage.ResolvedStrings = &resolvedStrings
+	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
 	return report, nil
@@ -2332,6 +2444,35 @@ func embeddedRuntime(artifact *core.Artifact) string {
 	}
 }
 
+// peSectionFlagNames decodes the IMAGE_SCN_* bits. An ELF rendering of a PE
+// section prints meaningless names such as "strings" for a code section.
+func peSectionFlagNames(raw uint64) []string {
+	names := make([]string, 0, 4)
+	known := uint64(0)
+	for _, item := range []struct {
+		bit  uint64
+		name string
+	}{
+		{0x20, "code"}, {0x40, "initialized_data"}, {0x80, "uninitialized_data"},
+		{0x200, "link_info"}, {0x800, "link_remove"}, {0x1000, "comdat"},
+		{0x02000000, "discardable"}, {0x04000000, "not_cached"}, {0x08000000, "not_paged"},
+		{0x10000000, "shared"}, {0x20000000, "execute"}, {0x40000000, "read"}, {0x80000000, "write"},
+	} {
+		known |= item.bit
+		if raw&item.bit != 0 {
+			names = append(names, item.name)
+		}
+	}
+	if align := raw & 0x00f00000; align != 0 {
+		names = append(names, fmt.Sprintf("align_0x%x", align>>20))
+		known |= align
+	}
+	if rest := raw &^ known; rest != 0 {
+		names = append(names, fmt.Sprintf("0x%x", rest))
+	}
+	return names
+}
+
 func sectionFlagNames(raw uint64) []string {
 	names := make([]string, 0, 4)
 	known := uint64(0)
@@ -2356,7 +2497,17 @@ func sectionFlagNames(raw uint64) []string {
 }
 
 func fillSections(report *schema.Report, artifact *core.Artifact) {
+	pecoff := artifact.Format == core.FormatPE || artifact.Format == core.FormatCOFF
 	for _, section := range artifact.SectionInfos() {
+		flags := sectionFlagNames(section.Flags)
+		typeName := elf.SectionType(section.Type).String()
+		typeValue := section.Type
+		if pecoff {
+			// A PE section header has characteristics, not an ELF sh_type.
+			flags = peSectionFlagNames(section.Flags)
+			typeName = ""
+			typeValue = 0
+		}
 		report.Sections = append(report.Sections, schema.Section{
 			Name:           section.Name,
 			VirtualAddress: section.VirtualAddress,
@@ -2366,10 +2517,10 @@ func fillSections(report *schema.Report, artifact *core.Artifact) {
 			FileSize:       section.FileSize,
 			Size:           section.MemorySize,
 			MemorySize:     section.MemorySize,
-			Flags:          sectionFlagNames(section.Flags),
+			Flags:          flags,
 			FlagsRaw:       section.Flags,
-			Type:           section.Type,
-			TypeName:       elf.SectionType(section.Type).String(),
+			Type:           typeValue,
+			TypeName:       typeName,
 			EntSize:        section.EntSize,
 			Link:           section.Link,
 			Info:           section.Info,
@@ -2378,6 +2529,62 @@ func fillSections(report *schema.Report, artifact *core.Artifact) {
 			FileBacked:     section.FileBacked,
 		})
 	}
+}
+
+// fillPacking records per-section entropy and sets the packed verdict when an
+// executable section is both high-entropy and mostly undecodable.
+func fillPacking(ctx context.Context, report *schema.Report, artifact *core.Artifact) {
+	if report == nil || artifact == nil || artifact.Image == nil {
+		return
+	}
+	sections := make(map[uint64]core.Section, len(artifact.Image.Sections))
+	for _, section := range artifact.Image.Sections {
+		sections[section.VirtualAddress] = section
+	}
+	for index := range report.Sections {
+		item := &report.Sections[index]
+		section, ok := sections[item.VirtualAddress]
+		if !ok || section.FileSize == 0 {
+			continue
+		}
+		item.Entropy = math.Round(reify.SectionEntropy(artifact, section, 1<<20)*1000) / 1000
+	}
+	packed := reify.PackedSections(ctx, artifact)
+	if len(packed) == 0 {
+		return
+	}
+	report.Packed = true
+	for _, signal := range packed {
+		report.AddDiagnostic("warning", "packed-section", fmt.Sprintf(
+			"executable section %q has entropy %.2f and only %.0f%% of a 4 KiB header decodes as instructions; the image is probably packed or encrypted",
+			signal.Name, signal.Entropy, signal.DecodeCoverage*100))
+	}
+}
+
+// decodeFailureCount counts diagnostics that say the bytes are not the
+// instruction stream they claim to be.
+func decodeFailureCount(diagnostics []core.Diagnostic) int {
+	count := 0
+	for _, item := range diagnostics {
+		switch item.Code {
+		case "decode-error", "unsupported-instruction":
+			count++
+		}
+	}
+	return count
+}
+
+// regionNotCode decides when a lifted body is more likely data than code. A
+// raw byte range has no boundary evidence, so two failures are enough; a
+// recovered function needs more before its body is refused.
+func regionNotCode(failures int, o Options) bool {
+	if failures == 0 {
+		return false
+	}
+	if o.Function == "" && (o.Address != "" || o.Size != "") {
+		return failures >= 2
+	}
+	return failures >= 4
 }
 
 func mergeDebuglinkSymbols(artifact *core.Artifact, o Options, all []symbol.Symbol) []symbol.Symbol {

@@ -59,6 +59,9 @@ type Report struct {
 	// Partial reports that a budget, a truncated decode or an unresolved
 	// decision limited the answer. Diagnostics say why.
 	Partial bool `json:"partial,omitempty"`
+	// Packed reports that an executable section looks packed or encrypted, so
+	// lifted code from it may be meaningless. Detect sets it.
+	Packed bool `json:"packed,omitempty"`
 
 	Input Input  `json:"input"`
 	Kind  string `json:"kind"`
@@ -104,7 +107,8 @@ type Report struct {
 	// ConstantError carries the stable engine code when a constant search
 	// fails. Report.Error stays the command-level usage/backend code.
 	ConstantError *ExtractError `json:"constant_error,omitempty"`
-	// ConstantGroup is the same-value group id for every match.
+	// ConstantGroup is the value group id when every match carries one value.
+	// ConstantGroupCount is the number of distinct matched values.
 	ConstantGroup      string `json:"constant_group,omitempty"`
 	ConstantGroupCount int    `json:"constant_group_count,omitempty"`
 
@@ -276,6 +280,9 @@ type Section struct {
 	Executable bool     `json:"executable"`
 	Writable   bool     `json:"writable"`
 	FileBacked bool     `json:"file_backed"`
+	// Entropy is the Shannon entropy of a sampled prefix, 0 to 8. Detect
+	// fills it; a packed or encrypted section sits above 7.2.
+	Entropy float64 `json:"entropy,omitempty"`
 }
 
 // Xref is one direct reference to the requested address.
@@ -977,7 +984,10 @@ type CallEdge struct {
 }
 
 type Coverage struct {
-	RequestedTargets int      `json:"requested_targets"`
+	RequestedTargets int `json:"requested_targets"`
+	// ResolvedStrings counts strings that --from-strings matched. It stays
+	// absent for a direct address query, so an empty resolution is explicit.
+	ResolvedStrings  *int     `json:"resolved_strings,omitempty"`
 	MappedTargets    int      `json:"mapped_targets"`
 	MatchedTargets   int      `json:"matched_targets"`
 	UnmatchedTargets []string `json:"unmatched_targets"`

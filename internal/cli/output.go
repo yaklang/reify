@@ -68,7 +68,7 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 	}
 	if object, ok := root.(map[string]any); ok {
 		filterObjectArrays(object, options.Filters, options.Primary)
-		applyPagingAndSort(object, options)
+		applyPagingAndSort(object, options, len(options.Filters) > 0)
 		if options.Hex {
 			schema.HexAddresses(object)
 		}
@@ -409,6 +409,17 @@ func projectObjectArrays(object map[string]any, fields []string) {
 	}
 }
 
+// envelopeFieldNames are the report-level keys --fields may project without
+// asking for the primary list.
+var envelopeFieldNames = map[string]bool{
+	"schema_version": true, "ok": true, "command": true, "stats": true, "truncated": true,
+	"partial": true, "input": true, "backend": true, "detail": true, "kind": true,
+	"format": true, "arch": true, "bits": true, "os": true, "byte_order": true,
+	"language": true, "runtime": true, "build_id": true, "comment": true,
+	"pdb_path": true, "entry": true, "iat": true, "coverage": true, "packed": true,
+	"count": true, "count_only": true, "diagnostics": true, "error": true,
+}
+
 func projectEnvelope(object map[string]any, options *outputOptions) {
 	if len(options.Fields) == 0 {
 		return
@@ -419,12 +430,19 @@ func projectEnvelope(object map[string]any, options *outputOptions) {
 	for _, field := range options.Fields {
 		keep[strings.SplitN(field, ".", 2)[0]] = true
 	}
-	if options.Format != "json" || options.JQ != "" {
-		// Table, TSV and text render from the primary list, and a jq expression
-		// may use its list scope, so keep that key.
-		if key := primaryKey(options.Primary); key != "" {
-			keep[strings.SplitN(key, ".", 2)[0]] = true
+	// The primary list is the command's answer when the caller projects one of
+	// its record fields. Dropping it for --json turned
+	// "search --fields address" into an empty object even though the match
+	// existed; a pure metadata projection still drops it, so
+	// "detect --fields format,arch" stays small.
+	keepPrimary := options.Format != "json" || options.JQ != ""
+	for _, field := range options.Fields {
+		if !envelopeFieldNames[strings.SplitN(field, ".", 2)[0]] {
+			keepPrimary = true
 		}
+	}
+	if key := primaryKey(options.Primary); key != "" && keepPrimary {
+		keep[strings.SplitN(key, ".", 2)[0]] = true
 	}
 	if array, ok := object["diagnostics"].([]any); ok && len(array) > 0 {
 		keep["diagnostics"] = true
@@ -491,7 +509,7 @@ func primaryKey(commandName string) string {
 
 var primaryArrays = []string{"constants", "xrefs", "strings", "relocations", "functions", "sections", "symbols", "related_functions", "dynamic_symbols", "instructions", "imports", "lines"}
 
-func applyPagingAndSort(object map[string]any, options *outputOptions) {
+func applyPagingAndSort(object map[string]any, options *outputOptions, filtered bool) {
 	key := ""
 	var array []any
 	if candidate := primaryKey(options.Primary); candidate != "" {
@@ -544,6 +562,7 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 	// A service that already applied offset and limit reports the page it
 	// returned. The output layer must not apply them a second time.
 	paged := servicePaged(object, limit, returned)
+	available := len(array)
 	if !paged {
 		if options.Offset > 0 {
 			if options.Offset >= len(array) {
@@ -558,6 +577,12 @@ func applyPagingAndSort(object map[string]any, options *outputOptions) {
 		returned = len(array)
 	}
 	setPath(object, key, array)
+	if !paged && (filtered || returned != available) {
+		// The output layer changed the list, so the backend's counters no
+		// longer describe the answer. stats.returned must equal the array
+		// length after filtering and paging; truncated only marks a page cut.
+		updateListStats(object, key, limit, returned, returned < available)
+	}
 }
 
 func servicePaged(object map[string]any, limit, returned int) bool {
@@ -573,7 +598,7 @@ func servicePaged(object map[string]any, limit, returned int) bool {
 	return ok && int(reportedLimit) == limit
 }
 
-func updateListStats(object map[string]any, key string, limit, returned int) {
+func updateListStats(object map[string]any, key string, limit, returned int, pageCut bool) {
 	stats, ok := object["stats"].(map[string]any)
 	if !ok {
 		stats = map[string]any{}
@@ -596,7 +621,7 @@ func updateListStats(object map[string]any, key string, limit, returned int) {
 	if totalKey != "" {
 		stats[totalKey] = total
 	}
-	if total > returned {
+	if pageCut && total > returned {
 		appendTruncated(object, truncatedName)
 		if key == "symbols" {
 			stats["truncated_symbols"] = total - returned

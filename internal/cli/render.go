@@ -456,7 +456,11 @@ func renderConstants(report *schema.Report, w io.Writer) {
 			match.Address, match.Section, match.Kind, match.Size, match.Preview, match.SameValueGroup)
 	}
 	_ = tw.Flush()
-	fmt.Fprintf(w, "Constants: %d (group %s, count %d)\n", len(report.Constants), report.ConstantGroup, report.ConstantGroupCount)
+	if report.ConstantGroup != "" {
+		fmt.Fprintf(w, "Constants: %d (group %s, count %d)\n", len(report.Constants), report.ConstantGroup, report.ConstantGroupCount)
+	} else {
+		fmt.Fprintf(w, "Constants: %d (%d value groups)\n", len(report.Constants), report.ConstantGroupCount)
+	}
 	if report.ConstantError != nil {
 		fmt.Fprintf(w, "Error [%s]: %s\n", report.ConstantError.Code, report.ConstantError.Message)
 	}
