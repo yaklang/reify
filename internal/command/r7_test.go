@@ -156,10 +156,13 @@ func TestR7ExtractValueAlias(t *testing.T) {
 	if got := text["extracts"].([]any)[0].(map[string]any)["value"]; got != "alpha_reify_marker_tail" {
 		t.Fatalf("string value alias: %v", got)
 	}
-	// A kind without a scalar value omits value instead of writing null.
+	// bytes has no scalar typed field; value repeats the raw bytes as hex so
+	// one key works for every kind.
 	binary := runCLI(t, "extract", path, "--addr", "1", "--file-offset", "--kind", "bytes", "--size", "4", "--json")
-	if _, exists := binary["extracts"].([]any)[0].(map[string]any)["value"]; exists {
-		t.Fatal("bytes kind kept a value key")
+	binaryItem := binary["extracts"].([]any)[0].(map[string]any)
+	value, _ := binaryItem["value"].(string)
+	if value == "" || len(value) != 8 {
+		t.Fatalf("bytes value alias: %v", binaryItem)
 	}
 }
 

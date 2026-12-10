@@ -230,9 +230,15 @@ has no SHT_SYMTAB (a lone .dynsym still counts) and interpreter is the
 PT_INTERP loader path, empty for a static image. --limit defaults to all for
 detect.
 `,
-	"structs": `usage: reify structs <file> [--json] [--min-fields N] [--max-structs N] [--struct NAME] [--offset N]
+	"structs": `usage: reify structs <file> [--func NAME|0xADDR | --addr 0xADDR [--callees]]
+                    [--json] [--min-fields N] [--max-structs N] [--struct NAME] [--offset N]
+                    [--detail summary|full]
 
-Recover aggregate layouts from SSA memory facts.
+Recover aggregate layouts from SSA memory facts. The default whole-image answer
+is bounded; diagnostics name the budget and partial is true. --func and --addr
+recover only the containing function, optionally with --callees. --detail
+summary (default) omits internal member ids; --detail full adds them and is
+honoured by --json.
 `,
 	"lift": `usage: reify lift <file> [--mode asm|lowir|ssair|source|all] [--func NAME|--address A --size N]
                    [--section NAME] [--callees] [--callers] [--class-scope [--class-scope-limit N]]
@@ -252,9 +258,11 @@ register; --line-addresses appends the first machine address of each line.
 Trace one address or one pseudo-source line back to machine bytes.
 --addr reports the instruction encoding, file offset, owning function and
 section. --func/--line reads the cached source render and reports every
-instruction behind that line; --refresh re-renders it. A source cached before
-the sourcemap layer existed returns sourcemap_unavailable with reason
-cache_missing; it never returns an empty instruction list.
+instruction behind that line; --refresh re-renders it. A label or blank line
+resolves to the next emitting line; a declaration reports
+sourcemap_unavailable instead of guessing. A source
+cached before the sourcemap layer existed returns sourcemap_unavailable with
+reason cache_missing; it never returns an empty instruction list.
 `,
 	"disasm": `usage: reify disasm <file|--file PATH> [--func NAME|0xADDR|@0xADDR | --addr|--address A [--size N] | --range A-B | --funcs A,B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]
@@ -278,14 +286,15 @@ range. --addr and --address are synonyms on every command that takes an
 address.
 `,
 	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N]
-                          [--check-boundary [--addr 0xADDR]] [--json]
+                          [--check-boundary] [--addr 0xADDR] [--json]
 
 List recovered function boundaries, including .eh_frame entries a stripped
 symbol table does not carry. Default --limit is 200; 0 also means 200; -1 prints
 all. The output sets stats.truncated_functions when the list is cut.
 --check-boundary adds boundary_issues for overlap, zero size and duplicates;
---addr keeps only the issue starting at that boundary. For the entry ->
-__libc_start_main -> main chain use entry.
+with --addr it keeps only the issue starting at that boundary. Without
+--check-boundary, --addr returns the one function that contains the address.
+For the entry -> __libc_start_main -> main chain use entry.
 `,
 	"sections": `usage: reify sections <file> [--name NAME] [--exec] [--json]
 
@@ -728,6 +737,20 @@ func (f *flags) SymbolsOffset() *int {
 }
 func (f *flags) Limit() *int { return f.limit }
 
+// Sort returns the requested primary-list ordering. A sorted answer must be
+// taken from the full population, so callers disable service paging first.
+func (f *flags) Sort() string { return strings.TrimSpace(*f.sortField) }
+
+// listWindow returns the service paging window. A sorted answer must be built
+// from the full population; the output layer then applies sort, offset and
+// limit in that order.
+func (f *flags) listWindow(limit int) (int, int) {
+	if f.Sort() != "" {
+		return -1, 0
+	}
+	return limit, *f.offset
+}
+
 // IsSet reports whether the caller supplied the named flag. It lets a command
 // distinguish an explicit --limit from the built-in default.
 func (f *flags) IsSet(name string) bool {
@@ -1054,6 +1077,12 @@ func (f *flags) Verbose() *bool {
 }
 func (f *flags) Detail() *string {
 	return f.set.String("detail", "full", "detail level: summary or full")
+}
+
+// StructsDetail defaults to summary: raw member ids are internal evidence and
+// only --detail full asks for them.
+func (f *flags) StructsDetail() *string {
+	return f.set.String("detail", "summary", "detail level: summary or full (full adds raw member ids)")
 }
 func (f *flags) Save() *string {
 	return f.set.String("save", "", "write the full JSON report to this path before applying --detail")

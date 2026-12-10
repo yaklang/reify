@@ -22,6 +22,19 @@ func importBaseName(name string) string {
 	return name
 }
 
+// dynamicImportTotal counts the unique imported names without materialising
+// the joined PLT/GOT records. detect uses it for stats.imports_total.
+func dynamicImportTotal(artifact *core.Artifact) int {
+	info := reify.DynamicFromArtifact(artifact)
+	seen := make(map[string]struct{}, len(info.Symbols))
+	for _, item := range info.Symbols {
+		if item.Imported && item.Name != "" {
+			seen[item.Name] = struct{}{}
+		}
+	}
+	return len(seen)
+}
+
 // Imports lists dynamically imported symbols. The PLT stub and GOT slot come
 // from loader hints; --with-plt also scans recovered PLT boundaries.
 func Imports(ctx context.Context, path string, o Options) (*schema.Report, error) {

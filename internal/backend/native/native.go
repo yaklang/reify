@@ -7,6 +7,7 @@ import (
 	"context"
 	"debug/elf"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/yaklang/yaklang/common/yak/reify"
@@ -80,6 +81,9 @@ type Options struct {
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
 	// default of 2.
 	MinFields int
+	// StructMembers keeps the raw SSA member ids. They are internal evidence;
+	// the default answer omits them and keeps functions[].
+	StructMembers bool
 	// SourceMap asks Lift to copy the engine sourcemap of a source render into
 	// the report.
 	SourceMap bool
@@ -324,6 +328,7 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	applyDebugFile(artifact, o)
 
 	fillArtifact(report, artifact, o)
+	report.Stats.ImportsTotal = dynamicImportTotal(artifact)
 	fillRelocations(report, artifact)
 	if o.DebuglinkVerify && report.Debuglink != nil {
 		verifyDebuglink(report.Debuglink, path, artifact)
@@ -349,14 +354,24 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 	report := schema.New("structs")
 	report.Backend = schema.BackendYaklangReify
 
-	options := append(liftOptions(o),
+	options := liftOptions(o)
+	// structs --addr selects the function that contains the address. The lift
+	// resolver accepts a hex address in --func and finds the boundary; --size
+	// is only needed for an arbitrary byte range.
+	if o.Address != "" && o.Size == "" {
+		options = append(options, reify.WithFunction(o.Address))
+	}
+	options = append(options,
 		reify.WithMode(reify.ModeSSAIR),
 		reify.WithSkipText(),
 		reify.WithProgramName("reify-structs"),
 	)
-	// The backend recovery reads the whole program; a function-only lift would
-	// drop the cross-function evidence.
-	options = append(options, reify.WithCallees(false))
+	// Without a selector the recovery reads the whole program; a function-only
+	// lift would drop the cross-function evidence. With a selector, liftOptions
+	// already applied --callees.
+	if o.Function == "" && o.Address == "" {
+		options = append(options, reify.WithCallees(false))
+	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
 		return report, err
@@ -370,6 +385,12 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 	if o.IncludeCallTargets {
 		fillCallTargets(report, result.Artifact)
 	}
+	// The whole-image SSA program is bounded; the artifact knows every boundary.
+	// Count those once so functions_total is the real population, not the budget.
+	artifactFunctions := 0
+	if o.Function == "" && o.Address == "" {
+		artifactFunctions = len(fillFunctionBoundaries(report, result.Artifact, o))
+	}
 	fillFunctionsFromIR(report, result.IR)
 	for _, related := range result.Related {
 		report.RelatedFunctions = append(report.RelatedFunctions, schema.RelatedFunction{
@@ -380,13 +401,28 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 		return report, fmt.Errorf("struct recovery needs an SSA program")
 	}
 
-	layouts, stack, err := recoverLayouts(ctx, result, o.MinFields)
+	layouts, stack, partial, recoveredDiagnostics, err := recoverLayouts(ctx, result, o.MinFields)
 	if err != nil {
 		return report, err
 	}
+	if !o.StructMembers {
+		for index := range layouts {
+			layouts[index].Members = nil
+		}
+	}
 	report.Structs = layouts
 	report.Stack = stack
+	report.Partial = report.Partial || partial
+	addCoreDiagnostics(report, result.Diagnostics)
+	fillIncomplete(report, result.Incomplete)
+	for _, diagnostic := range recoveredDiagnostics {
+		report.AddDiagnostic("warning", diagnostic.Code, diagnostic.Message)
+	}
 	report.Stats.StructsTotal = len(layouts)
+	report.Stats.Returned = len(layouts)
+	if artifactFunctions > report.Stats.FunctionsTotal {
+		report.Stats.FunctionsTotal = artifactFunctions
+	}
 	report.Stats.LowIRFunctions = result.Functions
 	report.Stats.LowIRBlocks = result.Blocks
 	report.Stats.LowIRValues = result.Values
@@ -1274,8 +1310,20 @@ func fillFunctionBoundaries(report *schema.Report, artifact *core.Artifact, o Op
 		return nil
 	}
 	filter := strings.ToLower(strings.TrimSpace(o.FuncFilter))
+	var ownerFilter uint64
+	ownerFilterSet := false
+	if !o.FunctionsCheckBoundary {
+		if raw := strings.TrimSpace(o.FunctionsCheckAddress); raw != "" {
+			if parsed, parseErr := strconv.ParseUint(raw, 0, 64); parseErr == nil {
+				ownerFilter, ownerFilterSet = parsed, true
+			}
+		}
+	}
 	functions := make([]schema.Function, 0, len(boundaries))
 	for _, boundary := range boundaries {
+		if ownerFilterSet && (ownerFilter < boundary.Address || ownerFilter >= boundary.Address+boundary.Size) {
+			continue
+		}
 		name := boundary.Name
 		if name == "" {
 			name = fmt.Sprintf("sub_0x%x", boundary.Address)
@@ -1887,7 +1935,8 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 	for _, match := range result.Matches {
 		item := schema.Constant{
 			Address: match.Address, FileOffset: match.FileOffset, Section: match.Section,
-			SectionOffset: sectionOffset(artifact, match.Address), Kind: match.Kind, Size: match.Size, Preview: match.Preview,
+			SectionOffset: sectionOffset(artifact, match.Address), Kind: match.Kind, Size: match.Size,
+			MatchOffset: match.MatchOffset, Preview: match.Preview,
 			Value:  match.Preview,
 			RawHex: match.RawHex, RawBytes: match.RawBytes, RawTruncated: match.RawTruncated,
 			SameValueGroup: match.SameValueGroup, SameValueCount: match.SameValueCount,
@@ -2066,6 +2115,10 @@ func extractedValue(data schema.ExtractedData) any {
 		return *data.PointerValue
 	case data.StringValue != "":
 		return data.StringValue
+	case len(data.RawBytes) > 0:
+		// bytes has no typed field; value carries the same hex spelling as a
+		// constant preview so jq can read one key for every kind.
+		return hex.EncodeToString(data.RawBytes)
 	default:
 		return nil
 	}
@@ -2529,7 +2582,7 @@ func addCoreDiagnostics(report *schema.Report, diagnostics []core.Diagnostic) {
 // recoverLayouts calls the backend recovery through the public structrecover
 // API. The upstream CLI glue is in package main, so it cannot be imported; the
 // logic below only maps options and result fields.
-func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([]schema.Struct, []schema.StackVar, error) {
+func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([]schema.Struct, []schema.StackVar, bool, []structrecover.Diagnostic, error) {
 	language := ""
 	if result.Artifact != nil && result.Artifact.Language != nil {
 		language = string(result.Artifact.Language.Language)
@@ -2566,10 +2619,10 @@ func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([
 	}
 	recovered, err := structrecover.RecoverDetailed(result.Program, options...)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, nil, err
 	}
 	if err := (structrecover.HeuristicNamer{}).Name(ctx, recovered.Structs); err != nil {
-		return nil, nil, err
+		return nil, nil, false, nil, err
 	}
 	structs := make([]schema.Struct, 0, len(recovered.Structs))
 	for _, item := range recovered.Structs {
@@ -2579,7 +2632,7 @@ func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([
 	for _, item := range recovered.Stack {
 		stack = append(stack, convertStackVar(item))
 	}
-	return structs, stack, nil
+	return structs, stack, recovered.Partial, recovered.Diagnostics, nil
 }
 
 func convertStruct(item *structrecover.Struct) schema.Struct {
@@ -2600,6 +2653,7 @@ func convertStruct(item *structrecover.Struct) schema.Struct {
 		Size:         item.Size,
 		Fields:       fields,
 		Members:      append([]int64(nil), item.Members...),
+		Functions:    append([]string(nil), item.Functions...),
 		Hits:         item.Hits,
 		Conflicts:    item.Conflicts,
 		Score:        item.Score,
@@ -2697,6 +2751,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 	defer artifact.Close()
 	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
+	report.Address = target
 	report.Xrefs = []schema.Xref{}
 
 	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())

@@ -81,8 +81,11 @@ func runStructs(ctx context.Context, args []string, env Env) int {
 	minFields := f.MinFields()
 	maxStructs := f.MaxStructs()
 	structName := f.Struct()
+	function := f.Func()
+	address := f.Address()
+	callees := f.Callees()
 	offset := f.Offset()
-	detail := f.Detail()
+	detail := f.StructsDetail()
 	save := f.Save()
 	deterministic := f.Deterministic()
 	positionals, err := f.parse(args)
@@ -103,6 +106,10 @@ func runStructs(ctx context.Context, args []string, env Env) int {
 		MinFields:     *minFields,
 		MaxStructs:    *maxStructs,
 		Struct:        *structName,
+		Func:          *function,
+		Address:       *address,
+		Callees:       *callees,
+		StructMembers: strings.EqualFold(*detail, "full"),
 		Offset:        *offset,
 		Deterministic: *deterministic,
 	})
@@ -524,7 +531,6 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	f.timeoutDefault("2m")
 	format := f.Loader()
 	limit := f.Limit()
-	offset := f.Offset()
 	view := f.View()
 	count := f.Count()
 	checkBoundary := f.CheckBoundary()
@@ -539,9 +545,6 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	}
 	if len(positionals) != 1 {
 		return usageFail("functions", env, *jsonOut, fmt.Errorf("functions requires exactly one input\nusage: reify functions <file>"))
-	}
-	if *checkAddress != "" && !*checkBoundary {
-		return usageFail("functions", env, *jsonOut, fmt.Errorf("--addr requires --check-boundary"))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
@@ -558,12 +561,15 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 	if functionLimit == 0 {
 		functionLimit = 200
 	}
+	// Sorting the page cannot produce a global top-N. Ask the service for the
+	// full set and let the output layer sort before it pages.
+	functionLimit, offsetValue := f.listWindow(functionLimit)
 	report := service.Functions(ctx, positionals[0], service.Options{
 		Timeout:                duration,
 		Format:                 *format,
 		Filter:                 filterText,
 		FunctionLimit:          functionLimit,
-		FunctionOffset:         *offset,
+		FunctionOffset:         offsetValue,
 		FunctionsView:          *view,
 		FunctionsCount:         *count,
 		FunctionsCheckBoundary: *checkBoundary,
@@ -585,7 +591,6 @@ func runSections(ctx context.Context, args []string, env Env) int {
 	execOnly := f.ExecOnly()
 	programHeaders := f.ProgramHeaders()
 	limit := f.Limit()
-	offset := f.Offset()
 	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
@@ -605,9 +610,10 @@ func runSections(ctx context.Context, args []string, env Env) int {
 	if limitValue == 0 {
 		limitValue = 200
 	}
+	limitValue, offsetValue := f.listWindow(limitValue)
 	report := service.Sections(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, SectionsProgramHeaders: *programHeaders,
-		ListLimit: limitValue, ListOffset: *offset,
+		ListLimit: limitValue, ListOffset: offsetValue,
 		DebugFile: *debugFile, Deterministic: *deterministic,
 	})
 	if report.OK {
@@ -760,7 +766,6 @@ func runSearch(ctx context.Context, args []string, env Env, command string) int 
 	substring := f.Substring()
 	regex := f.Regex()
 	limit := f.Limit()
-	offset := f.Offset()
 	maxRawBytes := f.MaxRawBytes()
 	maxPreview := f.MaxPreview()
 	endian := f.Endian()
@@ -792,6 +797,7 @@ func runSearch(ctx context.Context, args []string, env Env, command string) int 
 	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
 		limitValue = -1
 	}
+	limitValue, offsetValue := f.listWindow(limitValue)
 	report := service.Constants(ctx, positionals[0], service.Options{
 		Timeout:                 duration,
 		Format:                  *format,
@@ -805,7 +811,7 @@ func runSearch(ctx context.Context, args []string, env Env, command string) int 
 		ConstantSubstring:       *substring,
 		ConstantRegex:           *regex,
 		ConstantLimit:           limitValue,
-		ConstantOffset:          *offset,
+		ConstantOffset:          offsetValue,
 		ConstantMaxRawBytes:     *maxRawBytes,
 		ConstantMaxPreview:      *maxPreview,
 		ConstantEndian:          *endian,
@@ -955,7 +961,6 @@ func runRelocs(ctx context.Context, args []string, env Env) int {
 	f.timeoutDefault("60s")
 	format := f.Loader()
 	limit := f.Limit()
-	offset := f.Offset()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -974,8 +979,9 @@ func runRelocs(ctx context.Context, args []string, env Env) int {
 	if limitValue == 0 {
 		limitValue = 200
 	}
+	limitValue, offsetValue := f.listWindow(limitValue)
 	report := service.Relocations(ctx, positionals[0], service.Options{
-		Timeout: duration, Format: *format, ListLimit: limitValue, ListOffset: *offset,
+		Timeout: duration, Format: *format, ListLimit: limitValue, ListOffset: offsetValue,
 		Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
@@ -989,7 +995,6 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 	f.timeoutDefault("60s")
 	format := f.Loader()
 	limit := f.Limit()
-	offset := f.Offset()
 	reachability := f.Reachability()
 	detail := f.Detail()
 	save := f.Save()
@@ -1009,8 +1014,9 @@ func runDynamic(ctx context.Context, args []string, env Env) int {
 	if limitValue == 0 {
 		limitValue = 200
 	}
+	limitValue, offsetValue := f.listWindow(limitValue)
 	report := service.Dynamic(ctx, positionals[0], service.Options{
-		Timeout: duration, Format: *format, ListLimit: limitValue, ListOffset: *offset,
+		Timeout: duration, Format: *format, ListLimit: limitValue, ListOffset: offsetValue,
 		DynamicReachability: *reachability,
 		Deterministic:       *deterministic,
 	})
@@ -1034,7 +1040,6 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	withXrefs := f.StringsWithXrefs()
 	debugFile := f.DebugFile()
 	limit := f.Limit()
-	offset := f.Offset()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -1066,6 +1071,7 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
 		limitValue = -1
 	}
+	limitValue, offsetValue := f.listWindow(limitValue)
 	start, end, err := parseAddressRange(*addressRange)
 	if err != nil {
 		return usageFail("strings", env, *jsonOut, err)
@@ -1075,7 +1081,7 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 		StringsEncoding: *encoding, StringsStart: start, StringsEnd: end,
 		StringsCount: *count, StringsUsedBy: *usedBy, StringsWithRefs: *withRefs || *withXrefs,
 		DebugFile: *debugFile,
-		ListLimit: limitValue, ListOffset: *offset, Deterministic: *deterministic,
+		ListLimit: limitValue, ListOffset: offsetValue, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	if *count && report.Count == 0 {
@@ -1227,7 +1233,6 @@ func runImports(ctx context.Context, args []string, env Env) int {
 	format := f.Loader()
 	withPLT := f.WithPLT()
 	limit := f.Limit()
-	offset := f.Offset()
 	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
@@ -1247,9 +1252,10 @@ func runImports(ctx context.Context, args []string, env Env) int {
 	if limitValue == 0 {
 		limitValue = 200
 	}
+	limitValue, offsetValue := f.listWindow(limitValue)
 	report := service.Imports(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, ImportsWithPLT: *withPLT,
-		ListLimit: limitValue, ListOffset: *offset, DebugFile: *debugFile,
+		ListLimit: limitValue, ListOffset: offsetValue, DebugFile: *debugFile,
 		Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)

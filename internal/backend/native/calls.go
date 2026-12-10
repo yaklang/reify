@@ -115,9 +115,12 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		if calleeName == "" && edge.Callee != 0 {
 			calleeName = functionNameAt(boundaries, edge.Callee)
 		}
-		kind := "call"
-		if edge.Indirect {
-			kind = "import"
+		kind := edge.Kind
+		if kind == "" {
+			kind = "call"
+			if edge.Indirect {
+				kind = "import"
+			}
 		}
 		report.Calls = append(report.Calls, schema.CallEdge{
 			Caller: edge.Caller, CallerName: callerName,

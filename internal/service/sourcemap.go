@@ -124,6 +124,17 @@ func TraceLine(ctx context.Context, path string, o Options) *schema.Report {
 			"line %d is not in the sourcemap of %s (%d emitted lines); the map only covers statements the renderer emitted",
 			o.TraceLine, function, len(info.Lines)))
 	}
+	if len(match.Instructions) == 0 && isCodeLabel(match.Text) {
+		// A label or blank line has no machine instructions of its own. The
+		// next emitting line is the statement the caller meant; a declaration
+		// still reports sourcemap_unavailable rather than guessing.
+		for index := range info.Lines {
+			if info.Lines[index].Line > o.TraceLine && len(info.Lines[index].Instructions) > 0 {
+				match = &info.Lines[index]
+				break
+			}
+		}
+	}
 	if len(match.Instructions) == 0 {
 		return fail(report, schema.CodeSourceMapUnavailable, fmt.Errorf(
 			"sourcemap_unavailable: line %d of %s has no machine instructions (a declaration or comment line)",
@@ -152,6 +163,14 @@ func TraceLine(ctx context.Context, path string, o Options) *schema.Report {
 // traceReport copies the image identity of a source render into a trace
 // envelope. The source payload (pseudo-C, functions, symbols, data files) stays
 // behind: a trace answers one line or one address, not the whole program.
+func isCodeLabel(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return true
+	}
+	return strings.HasPrefix(trimmed, "L_") && strings.HasSuffix(trimmed, ": ;")
+}
+
 func traceReport(rendered *schema.Report, cacheStatus bool) *schema.Report {
 	report := schema.New("trace")
 	report.Backend = schema.BackendYaklangReify

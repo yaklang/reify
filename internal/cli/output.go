@@ -67,7 +67,7 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 		return root, nil
 	}
 	if object, ok := root.(map[string]any); ok {
-		filterObjectArrays(object, options.Filters)
+		filterObjectArrays(object, options.Filters, options.Primary)
 		applyPagingAndSort(object, options)
 		if options.Hex {
 			schema.HexAddresses(object)
@@ -213,22 +213,36 @@ func isIdentByte(char byte) bool {
 	return char == '_' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9'
 }
 
-func filterObjectArrays(object map[string]any, filters []string) {
+func filterObjectArrays(object map[string]any, filters []string, primary string) {
 	if len(filters) == 0 {
 		return
 	}
-	for key, value := range object {
-		array, ok := value.([]any)
-		if !ok {
-			continue
-		}
+	filterArray := func(array []any) []any {
 		kept := make([]any, 0, len(array))
 		for _, item := range array {
 			if record, ok := item.(map[string]any); ok && matchesFilters(record, filters) {
 				kept = append(kept, item)
 			}
 		}
-		object[key] = kept
+		return kept
+	}
+	for key, value := range object {
+		if array, ok := value.([]any); ok {
+			object[key] = filterArray(array)
+		}
+	}
+	// table.rows, dump.lines and dynamic.symbols are nested primaries. The
+	// top-level loop above cannot see them, so filter the declared path too.
+	key := primaryKey(primary)
+	if !strings.Contains(key, ".") {
+		return
+	}
+	value, ok := lookupField(object, key)
+	if !ok {
+		return
+	}
+	if array, ok := value.([]any); ok {
+		setPath(object, key, filterArray(array))
 	}
 }
 
@@ -458,6 +472,8 @@ func primaryKey(commandName string) string {
 		return "sections"
 	case "symbols", "detect":
 		return "symbols"
+	case "table":
+		return "table.rows"
 	case "dump":
 		return "dump.lines"
 	case "dynamic":

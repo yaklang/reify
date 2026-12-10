@@ -70,8 +70,10 @@ type Report struct {
 	OS     string `json:"os,omitempty"`
 	// ByteOrder is little or big.
 	ByteOrder string `json:"byte_order,omitempty"`
-	Language  string `json:"language,omitempty"`
-	Runtime   string `json:"runtime,omitempty"`
+	// Address is the queried address for explain. It is omitted elsewhere.
+	Address  uint64 `json:"address,omitempty"`
+	Language string `json:"language,omitempty"`
+	Runtime  string `json:"runtime,omitempty"`
 
 	Symbols   []Symbol   `json:"symbols"`
 	Functions []Function `json:"functions"`
@@ -605,7 +607,9 @@ type Constant struct {
 	Kind          string `json:"kind"`
 	SectionOffset uint64 `json:"section_offset"`
 	Size          uint64 `json:"size"`
-	Preview       string `json:"preview,omitempty"`
+	// MatchOffset is the substring offset inside the containing C string.
+	MatchOffset uint64 `json:"match_offset,omitempty"`
+	Preview     string `json:"preview,omitempty"`
 	// Value repeats Preview as one field for jq reuse across strings, constants
 	// and extract. It is the formatted preview, not a decoded number.
 	Value          string `json:"value,omitempty"`
@@ -683,22 +687,25 @@ type Incomplete struct {
 // Struct mirrors core/structrecover.Struct. The JSON field names match the
 // yaklang `reify lift --json` output so a caller can diff the two directly.
 type Struct struct {
-	ID           string  `json:"id,omitempty"`
-	Name         string  `json:"name,omitempty"`
-	Size         int64   `json:"size"`
-	Fields       []Field `json:"fields"`
-	Members      []int64 `json:"members,omitempty"`
-	Hits         int     `json:"hits"`
-	Conflicts    int     `json:"conflicts,omitempty"`
-	Score        float64 `json:"score,omitempty"`
-	Confidence   float64 `json:"confidence"`
-	Union        bool    `json:"union,omitempty"`
-	UnionMembers []Field `json:"union_members,omitempty"`
-	Recursive    bool    `json:"recursive,omitempty"`
-	Stack        bool    `json:"stack"`
-	Interior     bool    `json:"interior,omitempty"`
-	FixedBase    bool    `json:"fixed_base,omitempty"`
-	Flavor       string  `json:"flavor,omitempty"`
+	ID      string  `json:"id,omitempty"`
+	Name    string  `json:"name,omitempty"`
+	Size    int64   `json:"size"`
+	Fields  []Field `json:"fields"`
+	Members []int64 `json:"members,omitempty"`
+	// Functions names the recovered functions whose accesses produced this
+	// layout. It is the reverse lookup for the otherwise internal member ids.
+	Functions    []string `json:"functions,omitempty"`
+	Hits         int      `json:"hits"`
+	Conflicts    int      `json:"conflicts,omitempty"`
+	Score        float64  `json:"score,omitempty"`
+	Confidence   float64  `json:"confidence"`
+	Union        bool     `json:"union,omitempty"`
+	UnionMembers []Field  `json:"union_members,omitempty"`
+	Recursive    bool     `json:"recursive,omitempty"`
+	Stack        bool     `json:"stack"`
+	Interior     bool     `json:"interior,omitempty"`
+	FixedBase    bool     `json:"fixed_base,omitempty"`
+	Flavor       string   `json:"flavor,omitempty"`
 }
 
 // Field mirrors core/structrecover.Field.

@@ -77,8 +77,18 @@ func TestR8CallSiteOffset(t *testing.T) {
 			t.Fatalf("edge has no site_offset: %v", edge)
 		}
 		var want = []byte{0xe8} // direct call rel32
-		if edge["kind"] == "import" {
+		switch edge["kind"] {
+		case "import":
 			want = []byte{0xff, 0x15} // call qword ptr [rip+disp32]
+		case "tail_call":
+			// A tail jump is short (eb), near (e9), or indirect (ff 25).
+			if int(offset)+2 <= len(image) && image[int(offset)] == 0xff && image[int(offset)+1] == 0x25 {
+				want = []byte{0xff, 0x25}
+			} else if int(offset) < len(image) && image[int(offset)] == 0xeb {
+				want = []byte{0xeb}
+			} else {
+				want = []byte{0xe9}
+			}
 		}
 		if int(offset)+len(want) > len(image) {
 			t.Fatalf("site_offset 0x%x is outside the %d-byte file", uint64(offset), len(image))

@@ -77,6 +77,8 @@ type Options struct {
 	// MinFields is the smallest recovered aggregate. 0 keeps the backend
 	// default of 2.
 	MinFields int
+	// StructMembers keeps the raw SSA member ids in the structs answer.
+	StructMembers bool
 	// MaxStructs caps the struct list. 0 means all.
 	MaxStructs int
 	// Func, Address and Size select one lift region. TraceLine selects one
@@ -300,9 +302,14 @@ func StructsUncached(ctx context.Context, path string, o Options) *schema.Report
 	defer cancel()
 
 	output, backendErr := native.Structs(runCtx, path, native.Options{
-		Format:     o.Format,
-		MaxSymbols: o.MaxSymbols,
-		MinFields:  o.MinFields,
+		Format:        o.Format,
+		MaxSymbols:    o.MaxSymbols,
+		MinFields:     o.MinFields,
+		Function:      o.Func,
+		Address:       o.Address,
+		Size:          o.Size,
+		Callees:       o.Callees,
+		StructMembers: o.StructMembers,
 	})
 	if output != nil {
 		output.Input = input

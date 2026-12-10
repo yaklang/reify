@@ -26,6 +26,11 @@ func TestR5CallsAllDepthReverse(t *testing.T) {
 	focus := ""
 	for _, raw := range edges {
 		edge := raw.(map[string]any)
+		// A tail call can target a PLT stub that has no function row of its
+		// own; focus the reverse walk on a real direct call.
+		if edge["kind"] != "call" {
+			continue
+		}
 		callee, ok := edge["callee"].(float64)
 		if ok && callee != 0 {
 			focus = "0x" + strconv.FormatUint(uint64(callee), 16)
@@ -97,9 +102,14 @@ func TestR5FunctionsCheckBoundary(t *testing.T) {
 	if got := numberField(t, report, "stats.boundary_issues_total"); got != len(issues) {
 		t.Fatalf("boundary_issues_total=%d issues=%d", got, len(issues))
 	}
-	code, _, stderr := runCLIRaw(t, "functions", "/bin/ls", "--addr", "0x3040", "--json")
-	if code != ExitUsage || !strings.Contains(stderr, "--addr requires --check-boundary") {
-		t.Fatalf("addr without check rc=%d stderr=%s", code, stderr)
+	owned, _, _ := runRawMap(t, "functions", "/bin/ls", "--addr", "0x3040", "--json", "--deterministic")
+	rows := owned["functions"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("--addr without --check-boundary returned %d functions", len(rows))
+	}
+	row := rows[0].(map[string]any)
+	if row["address"].(float64) > 0x3040 || 0x3040 >= row["address"].(float64)+row["size"].(float64) {
+		t.Fatalf("--addr returned a function that does not contain 0x3040: %v", row)
 	}
 }
 
