@@ -121,7 +121,7 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `symbols --debug-file` | `debug_file` | 显式外部调试文件 |
 | `functions --view fde` | `view` | 原始 FDE 列表 |
 | `functions --count` | `count` | 只返回计数 |
-| `imports --with-plt` | `with_plt` | 额外扫描 PLT 边界；`plt`/`got` 默认已由 loader 连接 |
+| `imports --with-plt` | `with_plt` | 额外扫描 PLT 边界；`plt`/`got` 默认已由 loader 连接；`module` 是 `library` 的别名 |
 | `debuglink --verify` | `verify` | 校验目标文件与 CRC32 |
 | `detect --limit/--offset` | `limit`/`offset` | 默认返回全部函数；`limit` 同时限制符号与函数，`offset` 跳过函数 |
 | `table --allow-zero-rows` | `allow_zero_rows` | 默认第一个全零行结束扫描并写 `terminated`/`terminator` |

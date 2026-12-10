@@ -193,7 +193,7 @@ reify --help
 | `addr2line` | `--debug-file`, `--inline` | external DWARF lines and inline frames |
 | `verify` | `--debug-file` | independent address checks including line table |
 | `table` | `--field NAME:TYPE@OFFSET`, `--resolve-relocations`, `--at`, `--deref-string` | fixed-stride object tables and pointer-to-string arrays |
-| `imports` | `--with-plt` | dynamic imports with PLT stub and GOT slot addresses |
+| `imports` | `--with-plt` | dynamic imports with PLT stub and GOT slot addresses; `module` aliases `library` |
 | `debuglink` | `--verify` | `.gnu_debuglink` name, CRC and target check |
 | `disasm` | `--func-file`, `--annotate-only`, `--format tsv` | batch functions and annotation-only rows |
 | `dump` | `--clamp` | stop at the section end instead of failing |
@@ -275,6 +275,15 @@ reify --help
 | `--summary` | key sections and `stats.sections_omitted` | `.text`, `.rodata`, `.data` and `.bun` are never hidden |
 | `xref` | `from`/`to` in `--help` | records never carry `address` |
 | MCP | `summary` argument | same samples, key sections and counts as the CLI |
+
+### Round-12 fixes
+
+| Command | Change | Use |
+| --- | --- | --- |
+| `strings --match`, `--match-regex`, `--filter` | an explicit empty expression is `usage_error` | an option is never silently fed the next flag token |
+| `--filter` | `key!=value` and `key=!value` exclude an exact match | `!~` remains the substring exclusion form |
+| `imports` | `imports[].module` | PE calls the owning image a module; it equals `imports[].library` |
+| `strings` | `coverage.note` | printable runs are not a symbol table; an explicit `--section` scopes coverage |
 
 ### Round-11 parameters
 

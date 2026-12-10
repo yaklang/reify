@@ -503,7 +503,7 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 	}
 	f := &flags{command: name, set: set, warn: warn, provided: map[string]bool{}}
 	f.fields = set.String("fields", "", "comma-separated field projection for list records and the top-level envelope")
-	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
+	set.Var(&f.filters, "filter", "keep records matching key=value, key!=value, key=!value, key>=value, key<=value, key contains value, or a bare substring; repeatable")
 	f.outputFormat = set.String("format", "json", "output format: json, table, tsv or text")
 	f.sortField = set.String("sort", "", "sort the primary list by field[:asc|desc]")
 	f.jq = set.String("jq", "", "apply a jq expression after filter and fields, for example '.sections[] | .name'")
@@ -944,8 +944,9 @@ func (f *flags) Deterministic() *bool {
 }
 
 // parse parses arguments with flags interleaved with positionals. Flag
-// parsing is delegated to the shared yaklang urfavecli library; unknown flags
-// are ignored with a warning so an agent cannot turn a typo into a panic.
+// parsing is delegated to the shared yaklang urfavecli library. Unknown flags
+// are rejected before the library sees them, so a typo cannot silently change
+// the answer.
 func (f *flags) parse(args []string) ([]string, error) {
 	flagArgs := make([]string, 0, len(args))
 	positionals := make([]string, 0, len(args))
@@ -990,6 +991,13 @@ func (f *flags) parse(args []string) ([]string, error) {
 				if index+1 >= len(args) {
 					return nil, fmt.Errorf("flag %s needs a value", arg)
 				}
+				next := args[index+1]
+				if looksLikeFlagValue(next) {
+					if f.set.Lookup(strings.TrimLeft(next, "-")) == nil {
+						return nil, fmt.Errorf("flag %s needs a value; %q is an unknown flag", arg, next)
+					}
+					return nil, fmt.Errorf("flag %s needs a value; got flag %q", arg, next)
+				}
 				index++
 				flagArgs = append(flagArgs, args[index])
 			}
@@ -1021,7 +1029,40 @@ func (f *flags) parse(args []string) ([]string, error) {
 	if err := f.reconcileAddress(); err != nil {
 		return nil, err
 	}
+	if err := f.validateExpressionFlags(); err != nil {
+		return nil, err
+	}
 	return positionals, nil
+}
+
+// looksLikeFlagValue reports a long option where the preceding option needs a
+// value. A single-dash token and negative numbers stay values, so regexes such
+// as -foo and --limit -1 keep working.
+func looksLikeFlagValue(token string) bool {
+	return strings.HasPrefix(token, "--")
+}
+
+// validateExpressionFlags rejects an explicitly supplied but empty match or
+// filter expression. An absent flag keeps its documented "no filter" meaning;
+// an empty value is almost always a swallowed flag or a shell expansion bug.
+func (f *flags) validateExpressionFlags() error {
+	for _, name := range []string{"match", "match-regex"} {
+		if !f.IsSet(name) {
+			continue
+		}
+		definition := f.set.Lookup(name)
+		if definition != nil && strings.TrimSpace(definition.Value.String()) == "" {
+			return fmt.Errorf("--%s requires a non-empty expression", name)
+		}
+	}
+	if f.IsSet("filter") {
+		for _, filter := range f.filters {
+			if strings.TrimSpace(filter) == "" {
+				return fmt.Errorf("--filter requires a non-empty expression")
+			}
+		}
+	}
+	return nil
 }
 
 // reconcileAddress copies the value of --addr or its --address alias onto both

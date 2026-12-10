@@ -37,7 +37,8 @@ flag.
   `-B` leave one end open. `--offset/--limit` page the same lines for text and
   page `instructions[]` for JSON.
 - `--fields A,B` keeps only these list-record fields and top-level keys.
-- `--filter K=V` keeps matching records; `contains`, `~` and `!~` match text.
+- `--filter K=V` keeps matching records. `K!=V` and `K=!V` exclude an exact
+  match; `contains`, `~` and `!~` match text.
 - `--sort FIELD[:asc|desc]` orders the primary list before paging.
 - `--summary` keeps counts and first/last samples instead of the full list.
   Section samples always keep `.text`, `.rodata`, `.data` and `.bun`, and
@@ -144,7 +145,10 @@ reify constants "$FILE" --value credential --substring --with-refs --limit -1 --
 run `reify strings "$FILE" --match-regex 'pattern' --with-refs --limit -1 --json`
 and read `strings[].address`, `strings[].value` and `strings[].used_by[]`.
 `--match TEXT` is a case-insensitive literal substring; `--match-regex EXPR`
-is a regular expression. Numeric `0x` literals are accepted in `--jq`.
+is a regular expression. An explicitly empty `--match` or `--match-regex` is a
+usage error. `coverage.note` scopes the scan to the selected sections and says
+that printable runs are not a symbol table, so names stored elsewhere can be
+absent by design. Numeric `0x` literals are accepted in `--jq`.
 
 `--used-by TEXT` resolves the function symbols first and scans only those
 ranges. The scan has a 4 MiB budget: a stripped image returns the
@@ -579,6 +583,8 @@ reify debuglink "$FILE" --verify --json
 
 **Read:** `table.rows[].s`, `table.truncated`, `table.requested_count`,
 `imports[].plt`, `imports[].got`, `debuglink.found`, `debuglink.crc32_match`.
+`imports[].module` is the PE name for `imports[].library`; both hold the same
+value.
 The loader joins `plt` and `got` by default; `--with-plt` only widens the search
 to recovered PLT boundaries.
 

@@ -1025,6 +1025,7 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		report.Count = total
 		report.CountOnly = true
 	}
+	explicitSections := len(o.StringsSections) > 0
 	sections := o.StringsSections
 	if len(sections) == 0 {
 		for _, section := range artifact.Image.Sections {
@@ -1042,13 +1043,17 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 			}
 		}
 	}
+	note := "all sections were scanned for printable runs; strings are not a symbol table, so a symbol name stored outside printable data is absent by design"
+	if explicitSections {
+		note = fmt.Sprintf("%d selected section(s) were scanned for printable runs; strings are not a symbol table, so names outside the selected sections are out of scope", len(sections))
+	}
+	if total == 0 {
+		note += "; no printable run matched the request"
+	}
 	report.Coverage = &schema.Coverage{
 		RequestedTargets: 1, MappedTargets: 1, MatchedTargets: total,
 		Sources: []string{"strings"}, ScannedSections: len(sections), ScannedBytes: scannedBytes,
-		Complete: true, Note: "all selected sections were scanned; an empty result means no matching run",
-	}
-	if total == 0 {
-		report.Coverage.Note = "all selected sections were scanned; no string matched the request"
+		Complete: true, Note: note,
 	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil

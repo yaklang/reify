@@ -319,8 +319,12 @@ type Relocation struct {
 // and GOT slot. Address is the loader-recorded definition: an ELF import names
 // its GOT slot, and a format without relocations may leave it zero.
 type ImportRecord struct {
-	Name     string `json:"name"`
-	Library  string `json:"library,omitempty"`
+	Name    string `json:"name"`
+	Library string `json:"library,omitempty"`
+	// Module is the same value as Library. PE calls the owning image a
+	// module; ELF and Mach-O call it a library. Both names are emitted so an
+	// operator can use --fields module without a per-format table.
+	Module   string `json:"module,omitempty"`
 	Address  uint64 `json:"address,omitempty"`
 	PLT      uint64 `json:"plt,omitempty"`
 	PLTName  string `json:"plt_name,omitempty"`
@@ -1077,6 +1081,14 @@ func (r *Report) Normalize() *Report {
 	r.Constants = nonNilConstants(r.Constants)
 	r.Relocations = nonNilRelocations(r.Relocations)
 	r.Imports = nonNilImports(r.Imports)
+	for index := range r.Imports {
+		if r.Imports[index].Module == "" {
+			r.Imports[index].Module = r.Imports[index].Library
+		}
+		if r.Imports[index].Library == "" {
+			r.Imports[index].Library = r.Imports[index].Module
+		}
+	}
 	r.Reachability = nonNilReachability(r.Reachability)
 	r.BoundaryIssues = nonNilBoundaryIssues(r.BoundaryIssues)
 	r.Strings = nonNilStrings(r.Strings)

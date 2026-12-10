@@ -39,7 +39,7 @@ carry the same value, so either expression works.
 | `reify dynamic` | `dynamic.symbols[].address`, `reachability[].address`, `reachability[].plt`, `reachability[].caller`, `reachability[].site`, `reachability[].slot` | — |
 | `reify dump` | `dump.address`, `dump.file_offset`, `dump.lines[].address` | — |
 | `reify debuglink` | — | — |
-| `reify imports` | `imports[].address`, `imports[].plt`, `imports[].got` | — |
+| `reify imports` | `imports[].address`, `imports[].plt`, `imports[].got` | `imports[].module` aliases `imports[].library` |
 | `reify addr2line` | `line.address` | — |
 | `reify source` | `function.address`, `instructions[].address`, `sourcemap.function.address`, `sourcemap.lines[].instructions[].address`, `sourcemap.lines[].instructions[].file_offset` | — |
 | `reify trace` | `trace.address`, `trace.file_offset`, `trace.function.address`, `trace.section.address`, `trace.section.file_offset`, `trace.instructions[].address`, `trace.instructions[].file_offset` | `trace.bytes` and `trace.instructions[].bytes` are the raw encoding as space-separated lowercase hex; `trace.instructions[].id` is the engine ordinal on a line trace, and `trace.instruction_id` is `insn_0x<address>` on an address trace |

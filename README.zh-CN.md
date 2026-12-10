@@ -130,7 +130,7 @@ reify table "$FILE" --addr 0x4ad0a0 --stride 32 --count 2 --field name:ptr@0 --f
 # 代码与布局
 reify disasm "$FILE" --func main --format text
 reify disasm "$FILE" --func main --json --annotate calls,imports,strings
-reify imports "$FILE" --with-plt --json   # 每行带 plt、plt_name 和 got
+reify imports "$FILE" --with-plt --json   # 每行带 plt、plt_name、got；module 是 library 的别名
 reify debuglink "$FILE" --verify --json
 reify disasm "$FILE" --address 0x3040 --size 0x80 --format text
 reify disasm "$FILE" --range 0x3040:0x30c0 --resolve-targets --format text
@@ -267,6 +267,15 @@ reify --help
 | `xref` | `--help` 说明 `from`/`to` | 记录没有 `address` 字段 |
 | MCP | `summary` 参数 | 与 CLI 相同的样本、关键节与计数 |
 
+### 第十二轮修复
+
+| 命令 | 变化 | 用途 |
+| --- | --- | --- |
+| `strings --match`、`--match-regex`、`--filter` | 显式空表达式返回 `usage_error` | 选项不会静默吞掉下一个 flag |
+| `--filter` | `key!=value` 与 `key=!value` 精确排除 | `!~` 仍是子串排除 |
+| `imports` | `imports[].module` | PE 称所属映像为 module，值与 `library` 相同 |
+| `strings` | `coverage.note` | printable run 不是符号表；显式 `--section` 只覆盖所选节 |
+
 ### 第十一轮参数
 
 | 命令 | 新字段或参数 | 用途 |
@@ -350,7 +359,7 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 --hex                           # 地址和偏移输出为 0x 字符串
 --format json|table|tsv|text    # disasm/source/explain 默认 text
 --fields name,vaddr,size     # 投影列表记录，同时裁剪顶层信封
---filter 'size>=16'             # =、!=、>=、<=、>、<、contains、~、!~，可重复
+--filter 'size>=16'             # =、!=、=!、>=、<=、>、<、contains、~、!~，可重复
 --filter 'value contains realm' # 裸词匹配顶层字符串字段；~ 是不区分大小写的子串
 --sort name[:asc|desc]
 --limit N --offset N            # 对主列表分页；支持时 -1 表示全部

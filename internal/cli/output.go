@@ -287,9 +287,15 @@ func matchesFilter(record map[string]any, filter string) bool {
 }
 
 func splitFilter(filter string) (key, operator, value string) {
-	for _, candidate := range []string{"!~", "!=", ">=", "<=", " contains ", "~", "=", ">", "<"} {
+	for _, candidate := range []string{"!~", "!=", ">=", "<=", " contains ", "~", "=!", "=", ">", "<"} {
 		if index := strings.Index(filter, candidate); index >= 0 {
-			return strings.TrimSpace(filter[:index]), strings.TrimSpace(candidate), strings.TrimSpace(filter[index+len(candidate):])
+			operator := strings.TrimSpace(candidate)
+			if operator == "=!" {
+				// Accept the operator-shaped key=!value spelling as well as the
+				// conventional key!=value. Both exclude an exact match.
+				operator = "!="
+			}
+			return strings.TrimSpace(filter[:index]), operator, strings.TrimSpace(filter[index+len(candidate):])
 		}
 	}
 	return strings.TrimSpace(filter), "", ""
