@@ -850,6 +850,33 @@ func Dynamic(ctx context.Context, path string, o Options) (*schema.Report, error
 	return report, nil
 }
 
+// stringPage returns the requested slice of a string list. A negative offset
+// is zero and an offset past the end returns an empty page.
+func stringPage(all []reify.StringInfo, offset, limit int) []reify.StringInfo {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(all) {
+		offset = len(all)
+	}
+	page := all[offset:]
+	if limit > 0 && len(page) > limit {
+		page = page[:limit]
+	}
+	return page
+}
+
+// stringTargets maps mapped runs to the address a reference stores.
+func stringTargets(artifact *core.Artifact, items []reify.StringInfo) []uint64 {
+	targets := make([]uint64, 0, len(items))
+	for _, item := range items {
+		if item.Mapped {
+			targets = append(targets, referenceTarget(artifact, item.Address))
+		}
+	}
+	return targets
+}
+
 func referenceTarget(artifact *core.Artifact, address uint64) uint64 {
 	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
 		return address
@@ -889,6 +916,9 @@ const (
 	maxWithRefsScanBytes = 16 << 20
 	maxOwnerScanBytes    = 2 << 20
 	maxOwnerExpansions   = 32
+	// maxStringsForUsedBy bounds the enumeration when the filter runs after the
+	// scan. A larger image reports a partial answer instead of hanging.
+	maxStringsForUsedBy = 1 << 20
 )
 
 // symbolRanges resolves the function symbols whose name contains text. A
@@ -927,32 +957,46 @@ func symbolRanges(artifact *core.Artifact, text string) ([]corexref.AddressRange
 	return kept, truncated
 }
 
-func expandRefOwners(ctx context.Context, artifact *core.Artifact, refs []corexref.Ref) []corexref.Ref {
+// expandRefOwners attributes references whose own scan found no function. It
+// expands every unattributed hit in one bounded scan: a per-hit scan would
+// decode the image once per hit, and the boundary pass is already done by the
+// caller.
+func expandRefOwners(ctx context.Context, artifact *core.Artifact, boundaries []core.FunctionBoundary, refs []corexref.Ref) ([]corexref.Ref, bool) {
 	result := append([]corexref.Ref(nil), refs...)
-	for index, ref := range refs {
-		if index >= maxOwnerExpansions {
+	targets := make([]uint64, 0, maxOwnerExpansions)
+	seen := make(map[uint64]bool, maxOwnerExpansions)
+	for _, ref := range refs {
+		if len(targets) >= maxOwnerExpansions || ctx.Err() != nil {
 			break
 		}
-		if ref.FuncName != "" || ref.From == 0 {
+		if ref.FuncName != "" || ref.From == 0 || seen[ref.From] {
 			continue
 		}
-		parents, _ := scanRefs(ctx, artifact, []uint64{ref.From}, nil, maxOwnerScanBytes)
-		for _, parent := range parents[ref.From] {
+		seen[ref.From] = true
+		targets = append(targets, ref.From)
+	}
+	if len(targets) == 0 {
+		return result, false
+	}
+	parents, truncated := scanRefs(ctx, artifact, boundaries, targets, nil, maxOwnerScanBytes)
+	for _, target := range targets {
+		for _, parent := range parents[target] {
 			if parent.FuncName != "" {
 				result = append(result, parent)
 			}
 		}
 	}
-	return result
+	return result, truncated
 }
 
-func scanRefs(ctx context.Context, artifact *core.Artifact, targets []uint64, ranges []corexref.AddressRange, maxBytes uint64) (map[uint64][]corexref.Ref, bool) {
+func scanRefs(ctx context.Context, artifact *core.Artifact, boundaries []core.FunctionBoundary, targets []uint64, ranges []corexref.AddressRange, maxBytes uint64) (map[uint64][]corexref.Ref, bool) {
 	result := map[uint64][]corexref.Ref{}
 	if len(targets) == 0 || artifact == nil {
 		return result, false
 	}
 	scan, err := corexref.Scan(ctx, artifact, corexref.Options{
-		Targets: targets, Discover: len(ranges) == 0, IncludeRelocations: true,
+		Targets: targets, Boundaries: boundaries,
+		IncludeRelocations:  true,
 		IncludeDataPointers: true, IncludeGOT: true,
 		Ranges: ranges, MaxScanBytes: maxBytes,
 	})
@@ -977,9 +1021,26 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	defer artifact.Close()
 	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
-	all := reify.StringsFromArtifact(artifact, reify.StringOptions{
-		MinLen: o.StringsMinLen, Sections: o.StringsSections, Encoding: o.StringsEncoding,
+	usedBy := strings.TrimSpace(o.StringsUsedBy)
+	// A page request needs only Offset+Limit+1 runs; the extra run proves that
+	// the list continues. --used-by filters after the reference scan, so it
+	// needs the whole list, and an address range filters the list as well.
+	need := 0
+	if usedBy == "" && o.StringsEnd == 0 && o.StringsLimit > 0 {
+		need = o.StringsOffset + o.StringsLimit + 1
+		if need <= 0 {
+			need = o.StringsLimit + 1
+		}
+	}
+	if usedBy != "" {
+		need = maxStringsForUsedBy
+	}
+	all, enumerationStopped := reify.StringsFromArtifactContext(ctx, artifact, reify.StringOptions{
+		MinLen: o.StringsMinLen, Sections: o.StringsSections, Encoding: o.StringsEncoding, Need: need,
 	})
+	if err := ctx.Err(); err != nil {
+		return report, mapBackendError(err)
+	}
 	filtered := make([]reify.StringInfo, 0, len(all))
 	for _, item := range all {
 		if o.StringsEnd > 0 && (!item.Mapped || item.Address < o.StringsStart || item.Address >= o.StringsEnd) {
@@ -988,16 +1049,17 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		filtered = append(filtered, item)
 	}
 	all = filtered
+	page := stringPage(all, o.StringsOffset, o.StringsLimit)
 	refsByTarget := map[uint64][]schema.StringRef{}
-	usedBy := strings.TrimSpace(o.StringsUsedBy)
 	scanTruncated := false
 	if usedBy != "" || o.StringsWithRefs {
-		targets := make([]uint64, 0, len(all))
-		for _, item := range all {
-			if item.Mapped {
-				targets = append(targets, referenceTarget(artifact, item.Address))
-			}
+		// Only the returned page needs references. A whole-image target list
+		// makes the scan do work that the page never shows.
+		targets := stringTargets(artifact, page)
+		if usedBy != "" {
+			targets = stringTargets(artifact, all)
 		}
+		boundaries := reify.SymbolBoundaries(artifact)
 		var refs map[uint64][]corexref.Ref
 		if usedBy != "" {
 			ranges, rangeTruncated := symbolRanges(artifact, usedBy)
@@ -1006,15 +1068,20 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 				report.AddDiagnostic("warning", "used_by_unavailable",
 					fmt.Sprintf("no function symbol matches %q; the image is stripped, so --used-by cannot attribute references", usedBy))
 			} else {
-				refs, scanTruncated = scanRefs(ctx, artifact, targets, ranges, maxUsedByScanBytes)
+				refs, scanTruncated = scanRefs(ctx, artifact, boundaries, targets, ranges, maxUsedByScanBytes)
 				scanTruncated = scanTruncated || rangeTruncated
 			}
 		} else {
-			refs, scanTruncated = scanRefs(ctx, artifact, targets, nil, maxWithRefsScanBytes)
+			refs, scanTruncated = scanRefs(ctx, artifact, boundaries, targets, nil, maxWithRefsScanBytes)
+		}
+		if err := ctx.Err(); err != nil {
+			return report, mapBackendError(err)
 		}
 		for target, list := range refs {
 			if usedBy == "" {
-				list = expandRefOwners(ctx, artifact, list)
+				var ownersTruncated bool
+				list, ownersTruncated = expandRefOwners(ctx, artifact, boundaries, list)
+				scanTruncated = scanTruncated || ownersTruncated
 			}
 			for _, ref := range list {
 				if !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(usedBy)) {
@@ -1034,24 +1101,19 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 				}
 			}
 			all = filtered
+			page = stringPage(all, o.StringsOffset, o.StringsLimit)
 		}
 	}
 	if scanTruncated {
 		report.Stats.Clipped = true
-		report.AddDiagnostic("warning", "xref_scan_truncated", "reference scan reached its byte budget; --used-by is partial")
+		report.AddDiagnostic("warning", "xref_scan_truncated", "reference scan reached its byte budget; the reference list is partial")
+	}
+	if enumerationStopped {
+		report.Stats.Clipped = true
+		report.AddDiagnostic("info", "strings_enumeration_budget", fmt.Sprintf(
+			"enumeration stopped after %d runs; stats.strings_total is a lower bound", len(all)))
 	}
 	total := len(all)
-	offset := o.StringsOffset
-	if offset < 0 {
-		offset = 0
-	}
-	if offset > total {
-		offset = total
-	}
-	page := all[offset:]
-	if o.StringsLimit > 0 && len(page) > o.StringsLimit {
-		page = page[:o.StringsLimit]
-	}
 	for _, item := range page {
 		record := schema.StringRecord{
 			FileOffset: item.FileOffset, Section: item.Section, SectionOffset: item.SectionOffset,
@@ -1101,10 +1163,14 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	if total == 0 {
 		note += "; no printable run matched the request"
 	}
+	complete := !enumerationStopped && !scanTruncated
+	if !complete {
+		note += "; the answer is partial because a budget was reached"
+	}
 	report.Coverage = &schema.Coverage{
 		RequestedTargets: 1, MappedTargets: 1, MatchedTargets: total,
 		Sources: []string{"strings"}, ScannedSections: len(sections), ScannedBytes: scannedBytes,
-		Complete: true, Note: note,
+		Complete: complete, Note: note,
 	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
@@ -1582,7 +1648,7 @@ func annotateDataRefOwners(ctx context.Context, artifact *core.Artifact, refs []
 		}
 		return
 	}
-	parents, _ := scanRefs(ctx, artifact, anchors, nil, maxOwnerScanBytes)
+	parents, _ := scanRefs(ctx, artifact, reify.SymbolBoundaries(artifact), anchors, nil, maxOwnerScanBytes)
 	for index := range refs {
 		ref := &refs[index]
 		if !ownerlessDataRef(artifact, ref) {
@@ -1922,9 +1988,11 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		for _, match := range result.Matches {
 			targets = append(targets, referenceTarget(artifact, match.Address))
 		}
-		refs, _ := scanRefs(ctx, artifact, targets, nil, maxWithRefsScanBytes)
+		boundaries := reify.SymbolBoundaries(artifact)
+		refs, _ := scanRefs(ctx, artifact, boundaries, targets, nil, maxWithRefsScanBytes)
 		for target, refs := range refs {
-			for _, ref := range expandRefOwners(ctx, artifact, refs) {
+			expanded, _ := expandRefOwners(ctx, artifact, boundaries, refs)
+			for _, ref := range expanded {
 				refsByTarget[target] = append(refsByTarget[target], schema.ConstantRef{
 					From: ref.From, Function: ref.FuncAddress, FunctionName: ref.FuncName,
 					Instruction: ref.Instruction, Kind: string(ref.Kind), Confidence: ref.Confidence,
