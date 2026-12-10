@@ -206,7 +206,7 @@ func TestProjectGC(t *testing.T) {
 	store := t.TempDir()
 	report := runCLI(t, "project", "create", path, "--store", store, "--deterministic", "--json")
 	projectID := projectObject(t, report)["project_id"].(string)
-	gc := runCLI(t, "project", "gc", projectID, "--store", store, "--deterministic", "--json")
+	gc := runCLI(t, "project", "gc", projectID, "--store", store, "--dry-run=false", "--deterministic", "--json")
 	removed := projectObject(t, gc)["removed"].([]any)
 	if len(removed) == 0 || projectObject(t, gc)["freed_bytes"] == float64(0) {
 		t.Fatalf("gc removed nothing: %v", projectObject(t, gc))

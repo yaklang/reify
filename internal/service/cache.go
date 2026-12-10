@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/yaklang/yaklang/common/yak/reify/project"
 
@@ -196,6 +197,169 @@ type cacheLocator struct {
 	Digest  string `json:"digest"`
 }
 
+// reportMeta is the sidecar that makes `project list` and `project stats`
+// cheap: one small JSON per cached report records the binary path, the build
+// versions that produced the entry, and how often the entry was served. The
+// report file itself is never opened to build the inventory.
+const reportMetaSchema = "reify-report-meta-v1"
+
+type reportMeta struct {
+	Schema          string `json:"schema"`
+	Key             string `json:"key"`
+	Command         string `json:"command,omitempty"`
+	Path            string `json:"path,omitempty"`
+	AnalyzerVersion string `json:"analyzer_version,omitempty"`
+	LoaderVersion   string `json:"loader_version,omitempty"`
+	CreatedAt       int64  `json:"created_at,omitempty"`
+	LastHitAt       int64  `json:"last_hit_at,omitempty"`
+	Hits            int64  `json:"hits,omitempty"`
+	ReportBytes     int64  `json:"report_bytes,omitempty"`
+}
+
+func reportMetaPath(reportPath string) string {
+	return strings.TrimSuffix(reportPath, ".json") + ".meta.json"
+}
+
+func readReportMeta(path string) (reportMeta, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return reportMeta{}, false
+	}
+	var meta reportMeta
+	if err := json.Unmarshal(raw, &meta); err != nil || meta.Key == "" {
+		return reportMeta{}, false
+	}
+	return meta, true
+}
+
+// writeReportMeta writes one sidecar through a temporary file so a concurrent
+// reader never sees a partial record.
+func writeReportMeta(path string, meta reportMeta) error {
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, ".meta-*")
+	if err != nil {
+		return err
+	}
+	name := temp.Name()
+	if _, err := temp.Write(raw); err != nil {
+		temp.Close()
+		_ = os.Remove(name)
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return os.Rename(name, path)
+}
+
+// recordCacheHit bumps the hit counter and the last-hit stamp. The write is
+// best effort: a missing sidecar must never turn a cache hit into a failure.
+func recordCacheHit(reportPath, key, command, sourcePath, analyzer, loader string) error {
+	metaPath := reportMetaPath(reportPath)
+	meta, ok := readReportMeta(metaPath)
+	if !ok {
+		meta = reportMeta{
+			Schema: reportMetaSchema, Key: key, Command: command, Path: sourcePath,
+			AnalyzerVersion: analyzer, LoaderVersion: loader, CreatedAt: time.Now().UnixMilli(),
+		}
+		if info, err := os.Stat(reportPath); err == nil {
+			meta.ReportBytes = info.Size()
+		}
+	}
+	meta.Hits++
+	meta.LastHitAt = time.Now().UnixMilli()
+	return writeReportMeta(metaPath, meta)
+}
+
+// writeReportSidecar records a freshly built entry. A refresh keeps the
+// original creation time and the accumulated hit counter.
+func writeReportSidecar(reportPath, key, command, sourcePath, analyzer, loader string) error {
+	metaPath := reportMetaPath(reportPath)
+	previous, ok := readReportMeta(metaPath)
+	meta := reportMeta{
+		Schema: reportMetaSchema, Key: key, Command: command, Path: sourcePath,
+		AnalyzerVersion: analyzer, LoaderVersion: loader, CreatedAt: time.Now().UnixMilli(),
+	}
+	if ok {
+		meta.CreatedAt = previous.CreatedAt
+		meta.Hits = previous.Hits
+		meta.LastHitAt = previous.LastHitAt
+	}
+	if info, err := os.Stat(reportPath); err == nil {
+		meta.ReportBytes = info.Size()
+	}
+	return writeReportMeta(metaPath, meta)
+}
+
+// cacheMissReason compares the requested key with the entries already stored
+// for the same binary. It distinguishes an empty cache from a version change
+// and from the same build with different options.
+func cacheMissReason(storeDir, digest, key, analyzer, loader string, refresh bool) string {
+	if refresh {
+		return "refresh"
+	}
+	if digest == "" {
+		return "no_cache"
+	}
+	dir := filepath.Join(storeDir, "reports", digest)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "no_cache"
+	}
+	metas := make(map[string]reportMeta)
+	reports := make(map[string]bool)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		if strings.HasSuffix(name, ".meta.json") {
+			if meta, ok := readReportMeta(filepath.Join(dir, name)); ok {
+				metas[meta.Key] = meta
+			}
+			continue
+		}
+		reports[strings.TrimSuffix(name, ".json")] = true
+	}
+	// A report file without a sidecar was written by an older build, so its
+	// versions cannot be compared.
+	legacy := 0
+	for reportKey := range reports {
+		if _, ok := metas[reportKey]; !ok {
+			legacy++
+		}
+	}
+	same, other, otherKey := 0, 0, false
+	for _, meta := range metas {
+		if meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
+			same++
+			if meta.Key != key {
+				otherKey = true
+			}
+			continue
+		}
+		other++
+	}
+	switch {
+	case same > 0 && otherKey:
+		return "options_changed"
+	case other > 0:
+		return "versions_changed"
+	case legacy > 0:
+		return "metadata_missing"
+	default:
+		return "no_cache"
+	}
+}
+
 func locatorPath(storeDir, path string, info os.FileInfo) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", filepath.Clean(path), info.Size(), info.ModTime().UnixNano())))
 	return filepath.Join(storeDir, "reports", "index", hex.EncodeToString(sum[:])+".json")
@@ -247,8 +411,15 @@ func writeLocator(path, file string, info os.FileInfo, digest string) error {
 // first answer is not delayed by a second pass over the image.
 func cachedReport(ctx context.Context, command, path string, o Options, run func() *schema.Report) *schema.Report {
 	o = mergeCacheOptions(ctx, o)
-	if o.NoCache || command == "project" {
+	if command == "project" {
 		return run()
+	}
+	if o.NoCache {
+		report := run()
+		if o.CacheStatus && report != nil {
+			report.Cache = &schema.CacheInfo{Hit: false, Reason: "cache_disabled"}
+		}
+		return report
 	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
@@ -257,6 +428,10 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 	store, err := project.OpenStore(o.ProjectStore)
 	if err != nil {
 		return run()
+	}
+	abs, absErr := filepath.Abs(path)
+	if absErr != nil {
+		abs = path
 	}
 	analyzer, loader := AnalyzerVersion(), LoaderVersion()
 	key := reportCacheKey(command, path, info, o, analyzer, loader)
@@ -284,6 +459,9 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 					AnalyzerVersion: analyzer, LoaderVersion: loader,
 				}
 			}
+			if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
+				cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
+			}
 			return cached
 		}
 	}
@@ -305,11 +483,14 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		report.Cache = &schema.CacheInfo{
 			Hit: false, Key: key, ProjectID: digest, ReportPath: reportPath,
 			AnalyzerVersion: analyzer, LoaderVersion: loader, Invalidated: o.Refresh,
+			Reason: cacheMissReason(store.Dir(), digest, key, analyzer, loader, o.Refresh),
 		}
 	}
 	if report.OK && report.Error == nil {
 		if err := writeCachedReport(reportPath, report); err != nil {
 			report.AddDiagnostic("warning", "cache_write", fmt.Sprintf("write report cache: %v", err))
+		} else if err := writeReportSidecar(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
+			report.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("write cache metadata: %v", err))
 		}
 	}
 	return report

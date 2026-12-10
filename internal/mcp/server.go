@@ -415,6 +415,28 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			ProjectStore: args.Store, ProjectLimit: args.Limit, ProjectOffset: args.Offset,
 			Deterministic: args.Deterministic,
 		})
+	case "reify_project_stats":
+		var args projectStatsArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.ProjectStats(ctx, service.Options{
+			ProjectID: args.ProjectID, ProjectStore: args.Store, ProjectLimit: args.Limit,
+			ProjectOffset: args.Offset, Deterministic: args.Deterministic,
+		})
+	case "reify_project_gc":
+		var args projectGCArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		dryRun := true
+		if args.DryRun != nil {
+			dryRun = *args.DryRun
+		}
+		report = service.ProjectGC(ctx, service.Options{
+			ProjectID: args.ProjectID, ProjectStore: args.Store, ProjectMaxSize: args.MaxSize,
+			ProjectOlderThan: args.OlderThan, ProjectDryRun: dryRun, Deterministic: args.Deterministic,
+		})
 	case "reify_project_analyze":
 		var args projectAnalyzeArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -1073,6 +1095,25 @@ type projectListArgs struct {
 	Deterministic  bool    `json:"deterministic"`
 }
 
+type projectStatsArgs struct {
+	ProjectID      string  `json:"project_id"`
+	Store          string  `json:"store"`
+	Limit          int     `json:"limit"`
+	Offset         int     `json:"offset"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+type projectGCArgs struct {
+	ProjectID      string  `json:"project_id"`
+	Store          string  `json:"store"`
+	MaxSize        string  `json:"max_size"`
+	OlderThan      string  `json:"older_than"`
+	DryRun         *bool   `json:"dry_run"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
 type projectAnalyzeArgs struct {
 	ProjectID      string  `json:"project_id"`
 	Store          string  `json:"store"`
@@ -1394,7 +1435,7 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_project_list",
 			"title":       "List binary projects",
-			"description": "List the projects in one store with binary identity, database size and creation time. Read-only.",
+			"description": "List every binary in one store with binary identity, report cache entry count, bytes and last use. Explicit projects and binaries only seen by the report cache are merged into one row. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"store":           map[string]any{"type": "string", "description": "project store directory"},
 				"limit":           map[string]any{"type": "integer", "description": "cap projects; -1 returns all"},
@@ -1403,6 +1444,35 @@ func tools() []map[string]any {
 			}, nil),
 			"outputSchema": outputSchema(),
 			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_project_stats",
+			"title":       "Report cache statistics",
+			"description": "Report total bytes, entry and binary counts, the analyzer/loader version groups and the per-binary entry count and last use of one store. With project_id, report one explicit project database. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"project_id":      map[string]any{"type": "string", "description": "optional project id (binary sha256); omit for the whole store"},
+				"store":           map[string]any{"type": "string", "description": "project store directory"},
+				"limit":           map[string]any{"type": "integer", "description": "cap the per-binary rows; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N binaries"},
+				"timeout_seconds": timeout, "deterministic": deterministic,
+			}, nil),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_project_gc",
+			"title":       "Clean the project store",
+			"description": "Select binaries by age or by a size budget and delete their report cache and project database. dry_run defaults to true, so the response lists the plan; pass dry_run=false to delete.",
+			"inputSchema": objectSchema(map[string]any{
+				"project_id":      map[string]any{"type": "string", "description": "remove only this binary; omit to apply the policy to the whole store"},
+				"store":           map[string]any{"type": "string", "description": "project store directory"},
+				"max_size":        map[string]any{"type": "string", "description": "keep the store under this size, for example 2GB"},
+				"older_than":      map[string]any{"type": "string", "description": "remove binaries unused for this long, for example 7d or 24h"},
+				"dry_run":         map[string]any{"type": "boolean", "description": "default true; false deletes the selected binaries"},
+				"timeout_seconds": timeout, "deterministic": deterministic,
+			}, nil),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": false, "destructiveHint": true},
 		},
 		{
 			"name":        "reify_project_analyze",

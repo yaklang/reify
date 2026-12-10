@@ -380,15 +380,19 @@ any request fails; --fail-fast marks later requests skipped.
 `,
 	"project": `usage: reify project create <binary> [--store DIR] [--json]
        reify project list [--store DIR] [--limit N] [--offset N] [--json]
-       reify project stats <id> [--store DIR] [--json]
-       reify project gc [id] [--store DIR] [--dry-run] [--json]
+       reify project stats [id] [--store DIR] [--json]
+       reify project gc [id] [--store DIR] [--max-size 2GB] [--older-than 7d] [--dry-run=false] [--json]
+       reify project clear --binary <sha256|path> [--store DIR] [--json]
        reify project analyze <id> (--func NAME|0xADDR | --all) [--store DIR] [--force] [--max-functions N] [--json]
        reify project read <id> --func NAME|0xADDR [--mode source|ssair] [--store DIR] [--json]
 
 A durable SQLite project store keyed by the binary sha256. create imports
 metadata only; analyze materialises LowIR, pseudo-source and SSAIR per
-function; read returns the stored view without parsing the binary. --store
-defaults to $YAKIT_HOME/reify-projects or ~/yakit-projects/reify-projects.
+function; read returns the stored view without parsing the binary. project
+list and stats also aggregate the report cache written by ordinary commands,
+so every binary appears once whether or not create ran. gc is a dry run by
+default; --dry-run=false applies it. --store defaults to
+$YAKIT_HOME/reify-projects or ~/yakit-projects/reify-projects.
 `,
 	"mcp": `usage: reify mcp
 

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -83,7 +82,8 @@ func zeroProjectTiming(value any) {
 			switch key {
 			case "elapsed_ms", "import_millis", "parse_millis", "persist_millis",
 				"started_at", "finished_at", "deadline_at", "heartbeat_at",
-				"created_at", "updated_at", "imported_at":
+				"created_at", "updated_at", "imported_at", "last_used_at",
+				"last_hit_at", "first_seen_at":
 				if _, ok := item.(string); ok {
 					typed[key] = ""
 				} else {
@@ -102,14 +102,6 @@ func zeroProjectTiming(value any) {
 
 func projectRef(reference string) string {
 	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(reference), "@"))
-}
-
-func projectSummaryTotal(summaries []project.ProjectSummary) int64 {
-	var total int64
-	for _, summary := range summaries {
-		total += summary.DatabaseBytes
-	}
-	return total
 }
 
 // ProjectCreate imports a binary and reports its identity and stored volumes.
@@ -148,56 +140,9 @@ func ProjectCreate(ctx context.Context, o Options) *schema.Report {
 	return report
 }
 
-// ProjectList lists the projects in one store.
-func ProjectList(ctx context.Context, o Options) *schema.Report {
-	o = mergeCacheOptions(ctx, o)
-	report := projectReport()
-	store, err := project.OpenStore(o.ProjectStore)
-	if err != nil {
-		return projectFail(report, err)
-	}
-	summaries, err := store.List(ctx)
-	if err != nil {
-		return projectFail(report, err)
-	}
-	total := len(summaries)
-	limit := o.ProjectLimit
-	if limit == 0 {
-		limit = 200
-	}
-	page := summaries
-	if o.ProjectOffset > 0 {
-		if o.ProjectOffset >= len(page) {
-			page = nil
-		} else {
-			page = page[o.ProjectOffset:]
-		}
-	}
-	if limit > 0 && len(page) > limit {
-		page = page[:limit]
-	}
-	report.Projects = make([]map[string]any, 0, len(page))
-	for _, summary := range page {
-		report.Projects = append(report.Projects, projectMap(summary))
-	}
-	report.Project = map[string]any{"store": store.Dir()}
-	report.Stats.Total = total
-	report.Stats.Returned = len(report.Projects)
-	report.Stats.Limit = limit
-	report.Stats.ProjectsTotal = total
-	report.Stats.ProjectBytes = projectSummaryTotal(summaries)
-	if len(report.Projects) < total {
-		report.MarkTruncated("projects")
-	}
-	if o.Deterministic {
-		zeroProjectTiming(report.Projects)
-	}
-	return report
-}
-
-// ProjectStats reports the stored volumes and materialisation counts of one
-// project.
-func ProjectStats(ctx context.Context, o Options) *schema.Report {
+// projectStatsOne reports the stored volumes and materialisation counts of one
+// explicit project database.
+func projectStatsOne(ctx context.Context, o Options) *schema.Report {
 	o = mergeCacheOptions(ctx, o)
 	report := projectReport()
 	store, err := project.OpenStore(o.ProjectStore)
@@ -225,78 +170,6 @@ func ProjectStats(ctx context.Context, o Options) *schema.Report {
 	if o.Deterministic {
 		zeroProjectTiming(report.Project)
 	}
-	return report
-}
-
-// ProjectGC removes one project, or stale staging files when no id is given.
-func ProjectGC(ctx context.Context, o Options) *schema.Report {
-	o = mergeCacheOptions(ctx, o)
-	report := projectReport()
-	store, err := project.OpenStore(o.ProjectStore)
-	if err != nil {
-		return projectFail(report, err)
-	}
-	removed := make([]map[string]any, 0)
-	var freed int64
-	remove := func(path string) {
-		info, statErr := os.Stat(path)
-		if statErr != nil || info.IsDir() {
-			return
-		}
-		if !o.ProjectDryRun {
-			if err := os.Remove(path); err != nil {
-				report.AddDiagnostic("error", "project_gc_remove", fmt.Sprintf("remove %s: %v", path, err))
-				return
-			}
-		}
-		removed = append(removed, map[string]any{"path": path, "bytes": info.Size()})
-		freed += info.Size()
-	}
-	if o.ProjectID != "" {
-		handle, err := store.OpenID(ctx, o.ProjectID, append(projectOptions(), project.WithReadOnly())...)
-		if err != nil {
-			return projectFail(report, err)
-		}
-		databasePath := handle.DatabasePath()
-		_ = handle.Close()
-		for _, suffix := range []string{"", "-wal", "-shm", ".lock"} {
-			remove(databasePath + suffix)
-		}
-	} else {
-		entries, err := os.ReadDir(store.Dir())
-		if err != nil && !os.IsNotExist(err) {
-			return projectFail(report, err)
-		}
-		cutoff := time.Now().Add(-time.Hour)
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || !strings.Contains(name, ".sqlite.building.") {
-				continue
-			}
-			info, err := entry.Info()
-			if err != nil || info.ModTime().After(cutoff) {
-				continue
-			}
-			remove(filepath.Join(store.Dir(), name))
-			for _, suffix := range []string{"-wal", "-shm", ".lock"} {
-				remove(filepath.Join(store.Dir(), name) + suffix)
-			}
-		}
-	}
-	summaries, err := store.List(ctx)
-	if err != nil {
-		return projectFail(report, err)
-	}
-	report.Project = map[string]any{
-		"store":         store.Dir(),
-		"dry_run":       o.ProjectDryRun,
-		"removed":       projectValue(removed),
-		"freed_bytes":   freed,
-		"projects":      len(summaries),
-		"project_bytes": projectSummaryTotal(summaries),
-	}
-	report.Stats.ProjectsTotal = len(summaries)
-	report.Stats.ProjectBytes = projectSummaryTotal(summaries)
 	return report
 }
 

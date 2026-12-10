@@ -629,7 +629,10 @@ reify project create "$FILE" --store /tmp/reify-store --json
 reify project analyze <id> --func main --store /tmp/reify-store --json
 reify project read <id> --func main --mode source --store /tmp/reify-store --json
 reify project read <id> --func main --mode ssair --store /tmp/reify-store --json
-reify project gc <id> --store /tmp/reify-store --dry-run --json
+reify project list --store /tmp/reify-store --json
+reify project stats --store /tmp/reify-store --json
+reify project gc --max-size 2GB --older-than 7d --store /tmp/reify-store --json
+reify project clear --binary "$FILE" --store /tmp/reify-store --json
 ```
 
 **Read:** with `--cache-status`, `cache.hit` says whether the envelope came
@@ -637,9 +640,21 @@ from the store, `cache.project_id` is the binary sha256 and `cache.report_path`
 is the JSON file. `--no-cache` bypasses the store; `--refresh` recomputes and
 overwrites. The key includes the analyzer and loader build identity (module
 version, VCS commit and Go version) and every option that changes the answer,
-so a rebuild never reuses an older analysis. `project list` and `project stats`
-show the durable store; `project analyze` is resumable (`cached` counts layer
-hits, `--force` re-renders); `project read` never parses the binary.
+so a rebuild never reuses an older analysis. A miss with `--cache-status` says
+why in `cache.reason`: `no_cache`, `versions_changed`, `options_changed`,
+`metadata_missing`, `refresh` or `cache_disabled`.
+
+`project list` and `project stats` merge the explicit project databases with the
+report cache, so a binary appears once whether or not `project create` ran:
+`report_entries`, `report_bytes`, `commands`, `last_used_at` and
+`analyzer_versions`/`loader_versions` describe its cache; `database_bytes`
+describes the project database. `project stats` without an id reports the store
+totals plus one row per analyzer/loader version group. `project gc` selects by
+`--older-than` first, then evicts the least recently used binaries until
+`--max-size` holds; it is a dry run unless `--dry-run=false`. `project clear
+--binary <sha256|path>` deletes one binary's reports, locators and database.
+`project analyze` is resumable (`cached` counts layer hits, `--force`
+re-renders); `project read` never parses the binary.
 
 ## MCP
 
@@ -656,8 +671,10 @@ Call a tool with the JSON-RPC `tools/call` method. The data tools are
 `reify_strings`, `reify_relocs`, `reify_dynamic`, `reify_dump`,
 `reify_addr2line`, `reify_verify`, `reify_table`, `reify_source`,
 `reify_java`, `reify_imports`, `reify_debuglink`, `reify_project_create`,
-`reify_project_list`, `reify_project_analyze` and `reify_project_read`. The CLI
-and MCP fill the same `stats` fields, including `output_bytes` and `clipped`.
+`reify_project_list`, `reify_project_stats`, `reify_project_gc`,
+`reify_project_analyze` and `reify_project_read`. The CLI and MCP fill the same
+`stats` fields, including `output_bytes` and `clipped`. `project clear` is
+CLI-only because it deletes without a dry run.
 MCP tools accept `store`, `no_cache`, `refresh` and `cache_status`.
 
 Example:

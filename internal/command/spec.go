@@ -65,9 +65,10 @@ var Specs = []Spec{
 	{Name: "addr2line", Summary: "map an address through DWARF line info", MCP: true},
 	{Name: "source", Summary: "lift one function to pseudo-C (alias: lift --mode source)", MCP: true},
 	{Name: "java", Summary: "list classes and methods in .class/.jar, or decompile one class", MCP: true},
-	// Project is a command group: one CLI verb family, four MCP tools.
-	{Name: "project", Summary: "create, list, stats, gc, analyze and read a durable binary project store", MCP: true,
-		MCPNames: []string{"reify_project_create", "reify_project_list", "reify_project_analyze", "reify_project_read"},
+	// Project is a command group: one CLI verb family, six MCP tools. clear is
+	// CLI-only because it deletes without a dry run.
+	{Name: "project", Summary: "create, list, stats, gc, clear, analyze and read a durable binary project store", MCP: true,
+		MCPNames: []string{"reify_project_create", "reify_project_list", "reify_project_stats", "reify_project_gc", "reify_project_analyze", "reify_project_read"},
 		Primary:  "projects"},
 	// Batch is CLI-only: it runs other commands in-process, and an MCP client
 	// already batches requests over JSON-RPC.

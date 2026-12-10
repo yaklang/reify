@@ -18,7 +18,10 @@ func runProject(ctx context.Context, args []string, env Env) int {
 	function := f.set.String("func", "", "function name, 0xADDR or @0xADDR")
 	all := f.set.Bool("all", false, "analyze every function")
 	force := f.set.Bool("force", false, "recompute even when a layer is cached")
-	dryRun := f.set.Bool("dry-run", false, "list what gc would remove")
+	dryRun := f.set.Bool("dry-run", true, "report the cleanup plan without deleting; pass --dry-run=false to apply")
+	maxSize := f.set.String("max-size", "", "gc size budget, for example 2GB")
+	olderThan := f.set.String("older-than", "", "gc age limit, for example 7d or 24h")
+	binary := f.set.String("binary", "", "clear target: binary sha256 or path")
 	mode := f.set.String("mode", "source", "read mode: source or ssair")
 	maxFunctions := f.set.Int("max-functions", 0, "cap analyze --all; 0 analyzes every function")
 	timeout := f.Timeout()
@@ -29,7 +32,7 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		return usageFail("project", env, *jsonOut, err)
 	}
 	if len(positionals) == 0 {
-		return usageFail("project", env, *jsonOut, fmt.Errorf("project requires a subcommand\nusage: reify project create|list|stats|gc|analyze|read"))
+		return usageFail("project", env, *jsonOut, fmt.Errorf("project requires a subcommand\nusage: reify project create|list|stats|gc|clear|analyze|read"))
 	}
 	subcommand, rest := positionals[0], positionals[1:]
 	duration, err := parseTimeout(*timeout)
@@ -41,15 +44,18 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		storeValue = project.DefaultStoreDir()
 	}
 	options := service.Options{
-		Timeout:       duration,
-		Deterministic: *deterministic,
-		ProjectStore:  storeValue,
-		ProjectAll:    *all,
-		ProjectForce:  *force,
-		ProjectDryRun: *dryRun,
-		ProjectMode:   *mode,
-		ProjectLimit:  *f.Limit(),
-		ProjectOffset: *f.Offset(),
+		Timeout:          duration,
+		Deterministic:    *deterministic,
+		ProjectStore:     storeValue,
+		ProjectAll:       *all,
+		ProjectForce:     *force,
+		ProjectDryRun:    *dryRun,
+		ProjectMaxSize:   *maxSize,
+		ProjectOlderThan: *olderThan,
+		ProjectBinary:    *binary,
+		ProjectMode:      *mode,
+		ProjectLimit:     *f.Limit(),
+		ProjectOffset:    *f.Offset(),
 	}
 	if *maxFunctions > 0 {
 		options.ProjectLimit = *maxFunctions
@@ -75,10 +81,12 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		report := service.ProjectList(ctx, options)
 		return emit(report, *jsonOut, f, env, func() { renderProjectList(report, env.Stdout) })
 	case "stats":
-		if ok, code := requireArgs(1, "project stats needs one project id"); !ok {
-			return code
+		if len(rest) > 1 {
+			return usageFail("project", env, *jsonOut, fmt.Errorf("project stats takes at most one project id"))
 		}
-		options.ProjectID = rest[0]
+		if len(rest) == 1 {
+			options.ProjectID = rest[0]
+		}
 		report := service.ProjectStats(ctx, options)
 		return emit(report, *jsonOut, f, env, func() { renderProjectStats(report, env.Stdout) })
 	case "gc":
@@ -90,6 +98,15 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		}
 		report := service.ProjectGC(ctx, options)
 		return emit(report, *jsonOut, f, env, func() { renderProjectGC(report, env.Stdout) })
+	case "clear":
+		if ok, code := requireArgs(0, "project clear takes no positional argument; use --binary"); !ok {
+			return code
+		}
+		if strings.TrimSpace(*binary) == "" {
+			return usageFail("project", env, *jsonOut, fmt.Errorf("project clear requires --binary <sha256|path>"))
+		}
+		report := service.ProjectClear(ctx, options)
+		return emit(report, *jsonOut, f, env, func() { renderProjectClear(report, env.Stdout) })
 	case "analyze":
 		if ok, code := requireArgs(1, "project analyze needs one project id"); !ok {
 			return code
@@ -116,7 +133,7 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		report := service.ProjectRead(ctx, options)
 		return emit(report, *jsonOut, f, env, func() { renderProjectRead(report, env.Stdout) })
 	default:
-		return usageFail("project", env, *jsonOut, fmt.Errorf("unknown project subcommand %q (want create, list, stats, gc, analyze or read)", subcommand))
+		return usageFail("project", env, *jsonOut, fmt.Errorf("unknown project subcommand %q (want create, list, stats, gc, clear, analyze or read)", subcommand))
 	}
 }
 

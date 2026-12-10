@@ -43,7 +43,7 @@ carry the same value, so either expression works.
 | `reify addr2line` | `line.address` | — |
 | `reify source` | `function.address`, `instructions[].address` | — |
 | `reify java` | — | — |
-| `reify project` | `project.binary.entry_address`, `project.stats.*` has no address; `project.function.address` for analyze/read | `project.function` carries the resolved boundary |
+| `reify project` | `project.binary.entry_address` on create and stats-by-id; `project.function.address` on analyze/read; `project list` rows carry `source_path` and cache sizes, no address | `project.function` carries the resolved boundary |
 | `reify batch` | `results[].report` uses the fields of the request command | — |
 | `reify mcp` | — | — |
 | `reify version` | — | — |

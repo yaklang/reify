@@ -595,17 +595,38 @@ func renderProjectCreate(report *schema.Report, w io.Writer) {
 
 func renderProjectList(report *schema.Report, w io.Writer) {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "PROJECT\tFORMAT\tARCH\tBYTES\tCREATED")
+	fmt.Fprintln(table, "PROJECT\tSOURCE\tEXPLICIT\tBYTES\tENTRIES\tLAST USED")
 	for _, summary := range report.Projects {
-		binary, _ := summary["binary"].(map[string]any)
-		fmt.Fprintf(table, "%v\t%v\t%v\t%s\t%v\n", summary["project_id"], binary["format"],
-			binary["architecture"], humanBytes(numberInt(summary["database_bytes"])), summary["created_at"])
+		fmt.Fprintf(table, "%v\t%v\t%v\t%s\t%v\t%v\n", summary["project_id"], summary["source_path"],
+			summary["explicit"], humanBytes(numberInt(summary["total_bytes"])), summary["report_entries"], summary["last_used_at"])
 	}
 	_ = table.Flush()
-	fmt.Fprintf(w, "projects=%d bytes=%s\n", report.Stats.ProjectsTotal, humanBytes(report.Stats.ProjectBytes))
+	fmt.Fprintf(w, "binaries=%d reports=%d bytes=%s\n", report.Stats.ProjectsTotal,
+		report.Stats.ReportEntries, humanBytes(report.Stats.ProjectBytes))
 }
 
 func renderProjectStats(report *schema.Report, w io.Writer) {
+	if projectField(report, "binary_count") != nil {
+		fmt.Fprintf(w, "store:   %s\n", projectString(report, "store"))
+		fmt.Fprintf(w, "binaries: %v (reports %v, database %s, reports %s, total %s)\n",
+			projectField(report, "binary_count"), projectField(report, "report_count"),
+			humanBytes(projectInt(report, "project_bytes")), humanBytes(projectInt(report, "report_bytes")),
+			humanBytes(projectInt(report, "total_bytes")))
+		versions, _ := projectField(report, "versions").([]any)
+		for _, item := range versions {
+			entry, _ := item.(map[string]any)
+			fmt.Fprintf(w, "  version analyzer=%v loader=%v binaries=%v entries=%v bytes=%s\n",
+				entry["analyzer_version"], entry["loader_version"], entry["binaries"], entry["entries"],
+				humanBytes(numberInt(entry["bytes"])))
+		}
+		binaries, _ := projectField(report, "binaries").([]any)
+		for _, item := range binaries {
+			entry, _ := item.(map[string]any)
+			fmt.Fprintf(w, "%s\t%v\tentries=%v\tbytes=%s\tlast=%v\n", entry["project_id"], entry["source_path"],
+				entry["report_entries"], humanBytes(numberInt(entry["total_bytes"])), entry["last_used_at"])
+		}
+		return
+	}
 	fmt.Fprintf(w, "project:  %s\n", projectString(report, "project_id"))
 	fmt.Fprintf(w, "database: %s (%s)\n", projectString(report, "database_path"), humanBytes(projectInt(report, "database_bytes")))
 	if stats, ok := projectField(report, "stats").(map[string]any); ok {
@@ -617,12 +638,26 @@ func renderProjectGC(report *schema.Report, w io.Writer) {
 	removed, _ := projectField(report, "removed").([]any)
 	for _, item := range removed {
 		entry, _ := item.(map[string]any)
-		fmt.Fprintf(w, "%s\t%s\n", humanBytes(numberInt(entry["bytes"])), entry["path"])
+		target, _ := entry["project_id"].(string)
+		if target == "" {
+			target, _ = entry["path"].(string)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", humanBytes(numberInt(entry["bytes"])), entry["reason"], target)
 	}
-	fmt.Fprintf(w, "store=%s dry_run=%v removed=%d freed=%s projects=%v bytes=%s\n",
+	fmt.Fprintf(w, "store=%s dry_run=%v removed=%d freed=%s binaries=%v reports=%v bytes=%s\n",
 		projectString(report, "store"), projectField(report, "dry_run"), len(removed),
 		humanBytes(projectInt(report, "freed_bytes")), projectField(report, "projects"),
-		humanBytes(projectInt(report, "project_bytes")))
+		projectField(report, "report_entries"), humanBytes(projectInt(report, "total_bytes")))
+}
+
+func renderProjectClear(report *schema.Report, w io.Writer) {
+	removed, _ := projectField(report, "removed").([]any)
+	for _, item := range removed {
+		entry, _ := item.(map[string]any)
+		fmt.Fprintf(w, "%s\t%s\t%s\n", humanBytes(numberInt(entry["bytes"])), entry["kind"], entry["path"])
+	}
+	fmt.Fprintf(w, "binary=%s found=%v removed=%d freed=%s\n", projectString(report, "binary"),
+		projectField(report, "found"), len(removed), humanBytes(projectInt(report, "freed_bytes")))
 }
 
 func renderProjectAnalyze(report *schema.Report, w io.Writer) {

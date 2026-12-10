@@ -188,9 +188,13 @@ type Options struct {
 	ProjectAll      bool
 	ProjectForce    bool
 	ProjectDryRun   bool
-	ProjectMode     string
-	ProjectLimit    int
-	ProjectOffset   int
+	// ProjectMaxSize and ProjectOlderThan drive the gc policy. They keep the
+	// text form the caller wrote (2GB, 7d) and the service parses them.
+	ProjectMaxSize   string
+	ProjectOlderThan string
+	ProjectMode      string
+	ProjectLimit     int
+	ProjectOffset    int
 	// Progress receives throttled scan ticks.
 	Progress func(Progress)
 }

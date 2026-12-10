@@ -151,7 +151,10 @@ reify project create "$FILE" --store /tmp/reify-store --json
 reify project list --store /tmp/reify-store --json
 reify project analyze <id> --func main --store /tmp/reify-store --json
 reify project read <id> --func main --mode source --store /tmp/reify-store --json
-reify project gc <id> --store /tmp/reify-store --json
+reify project list --store /tmp/reify-store --json
+reify project stats --store /tmp/reify-store --json
+reify project gc --max-size 2GB --older-than 7d --store /tmp/reify-store --json
+reify project clear --binary "$FILE" --store /tmp/reify-store --json
 
 # 服务与身份
 reify mcp
@@ -257,14 +260,18 @@ reify --help
 | 所有数据命令 | `--refresh` | 重新计算并覆盖缓存 |
 | 所有数据命令 | `--cache-status` | 增加 `cache.hit`、`key`、`project_id`、`report_path`、`analyzer_version`、`loader_version` |
 | `strings` | `--used-by TEXT` 有界 | 只扫描匹配的函数符号区间；4 MiB 预算，超限设置 `stats.clipped` 与 `xref_scan_truncated`；stripped 镜像返回 `used_by_unavailable` |
-| `project` | `create`、`list`、`stats`、`gc`、`analyze`、`read` | 持久项目库；`--func`、`--all`、`--mode source|ssair`、`--force`、`--dry-run` |
-| MCP | `reify_project_create/list/analyze/read` | 与 CLI 共用同一 service 路径，参数含 `store`、`no_cache`、`refresh`、`cache_status` |
+| `project` | `create`、`list`、`stats`、`gc`、`clear`、`analyze`、`read` | 持久库；`list`/`stats` 合并显式项目与报告缓存条目；`gc` 支持 `--max-size`、`--older-than`，默认 dry-run，`--dry-run=false` 才删除；`clear --binary <sha256|path>` 删除单个二进制 |
+| MCP | `reify_project_create/list/stats/gc/analyze/read` | 与 CLI 共用同一 service 路径，参数含 `store`、`no_cache`、`refresh`、`cache_status`；`clear` 无清理计划，只在 CLI 提供 |
 
 报告缓存位于 `<store>/reports/<sha256>/<key>.json`。缓存键包含 analyzer 与
 loader 的构建身份（模块版本、VCS commit、Go 版本）和所有影响结果的参数，
 重新编译后不会命中旧分析。首次调用并行计算哈希与命令结果；命中时直接读
 缓存信封，不加载二进制。`project analyze` 按函数保存汇编、LowIR 与源码；
-`project read` 不再解析二进制。
+`project read` 不再解析二进制。`project list` 与 `project stats` 同时统计只有
+报告缓存知道的二进制，无论是否执行过 `create`，每个二进制只出现一行。
+`--cache-status` 未命中时 `cache.reason` 给出原因：`no_cache`、
+`versions_changed`、`options_changed`、`metadata_missing`、`refresh` 或
+`cache_disabled`。
 
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。

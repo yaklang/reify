@@ -396,9 +396,12 @@ type DumpResult struct {
 }
 
 // CacheInfo describes one cache decision. Hit=true means the answer was read
-// from the store; the command did not parse the binary.
+// from the store; the command did not parse the binary. Reason explains a miss:
+// no_cache, versions_changed, options_changed, metadata_missing, refresh or
+// cache_disabled.
 type CacheInfo struct {
 	Hit             bool   `json:"hit"`
+	Reason          string `json:"reason,omitempty"`
 	Key             string `json:"key,omitempty"`
 	ProjectID       string `json:"project_id,omitempty"`
 	ReportPath      string `json:"report_path,omitempty"`
@@ -721,8 +724,12 @@ type Stats struct {
 	OutputBytes int64 `json:"output_bytes"`
 	Clipped     bool  `json:"clipped"`
 	// ProjectsTotal and ProjectBytes describe the store for `project list`.
+	// ProjectsTotal counts binaries, including the ones only the report cache
+	// knows. ReportEntries and ReportBytes cover the cached reports alone.
 	ProjectsTotal int   `json:"projects_total"`
 	ProjectBytes  int64 `json:"project_bytes"`
+	ReportEntries int   `json:"report_entries"`
+	ReportBytes   int64 `json:"report_bytes"`
 	// BatchOK, BatchFailed and BatchSkipped count batch items. Failed
 	// excludes skipped items.
 	BatchOK      int            `json:"batch_ok"`
