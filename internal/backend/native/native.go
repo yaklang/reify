@@ -736,13 +736,62 @@ func referenceTarget(artifact *core.Artifact, address uint64) uint64 {
 	return address
 }
 
+// Scan budgets keep a reference query bounded on a large image. The decoder
+// costs roughly one second per ten megabytes, so these caps return well inside
+// two seconds and mark the result partial instead of running for minutes.
+const (
+	maxUsedByScanBytes   = 4 << 20
+	maxWithRefsScanBytes = 16 << 20
+	maxOwnerScanBytes    = 2 << 20
+	maxOwnerExpansions   = 32
+)
+
+// symbolRanges resolves the function symbols whose name contains text. A
+// stripped image has no such symbols, so --used-by can stop before scanning.
+func symbolRanges(artifact *core.Artifact, text string) ([]corexref.AddressRange, bool) {
+	if artifact == nil || artifact.Image == nil || strings.TrimSpace(text) == "" {
+		return nil, false
+	}
+	needle := strings.ToLower(text)
+	matches := make([]corexref.AddressRange, 0)
+	for _, item := range artifact.Image.Symbols {
+		if item.Kind != symbol.SymbolFunction || item.Address == 0 || item.Size == 0 {
+			continue
+		}
+		if !strings.Contains(strings.ToLower(item.Name), needle) {
+			continue
+		}
+		matches = append(matches, corexref.AddressRange{Start: item.Address, End: item.Address + item.Size, Name: item.Name})
+	}
+	sort.Slice(matches, func(i, j int) bool { return matches[i].Start < matches[j].Start })
+	kept := make([]corexref.AddressRange, 0, len(matches))
+	var total uint64
+	truncated := false
+	for _, item := range matches {
+		if total >= maxUsedByScanBytes {
+			truncated = true
+			break
+		}
+		if size := item.End - item.Start; total+size > maxUsedByScanBytes {
+			item.End = item.Start + (maxUsedByScanBytes - total)
+			truncated = true
+		}
+		total += item.End - item.Start
+		kept = append(kept, item)
+	}
+	return kept, truncated
+}
+
 func expandRefOwners(ctx context.Context, artifact *core.Artifact, refs []corexref.Ref) []corexref.Ref {
 	result := append([]corexref.Ref(nil), refs...)
-	for _, ref := range refs {
+	for index, ref := range refs {
+		if index >= maxOwnerExpansions {
+			break
+		}
 		if ref.FuncName != "" || ref.From == 0 {
 			continue
 		}
-		parents := scanRefs(ctx, artifact, []uint64{ref.From})
+		parents, _ := scanRefs(ctx, artifact, []uint64{ref.From}, nil, maxOwnerScanBytes)
 		for _, parent := range parents[ref.From] {
 			if parent.FuncName != "" {
 				result = append(result, parent)
@@ -752,22 +801,23 @@ func expandRefOwners(ctx context.Context, artifact *core.Artifact, refs []corexr
 	return result
 }
 
-func scanRefs(ctx context.Context, artifact *core.Artifact, targets []uint64) map[uint64][]corexref.Ref {
+func scanRefs(ctx context.Context, artifact *core.Artifact, targets []uint64, ranges []corexref.AddressRange, maxBytes uint64) (map[uint64][]corexref.Ref, bool) {
 	result := map[uint64][]corexref.Ref{}
 	if len(targets) == 0 || artifact == nil {
-		return result
+		return result, false
 	}
 	scan, err := corexref.Scan(ctx, artifact, corexref.Options{
-		Targets: targets, Discover: true, IncludeRelocations: true,
+		Targets: targets, Discover: len(ranges) == 0, IncludeRelocations: true,
 		IncludeDataPointers: true, IncludeGOT: true,
+		Ranges: ranges, MaxScanBytes: maxBytes,
 	})
 	if err != nil {
-		return result
+		return result, false
 	}
 	for _, ref := range scan.Refs {
 		result[ref.To] = append(result[ref.To], ref)
 	}
-	return result
+	return result, scan.Truncated
 }
 
 // Strings extracts printable runs.
@@ -826,16 +876,35 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	}
 	all = filtered
 	refsByTarget := map[uint64][]schema.StringRef{}
-	if strings.TrimSpace(o.StringsUsedBy) != "" || o.StringsWithRefs {
+	usedBy := strings.TrimSpace(o.StringsUsedBy)
+	scanTruncated := false
+	if usedBy != "" || o.StringsWithRefs {
 		targets := make([]uint64, 0, len(all))
 		for _, item := range all {
 			if item.Mapped {
 				targets = append(targets, referenceTarget(artifact, item.Address))
 			}
 		}
-		for target, refs := range scanRefs(ctx, artifact, targets) {
-			for _, ref := range expandRefOwners(ctx, artifact, refs) {
-				if !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(o.StringsUsedBy)) {
+		var refs map[uint64][]corexref.Ref
+		if usedBy != "" {
+			ranges, rangeTruncated := symbolRanges(artifact, usedBy)
+			scanTruncated = rangeTruncated
+			if len(ranges) == 0 {
+				report.AddDiagnostic("warning", "used_by_unavailable",
+					fmt.Sprintf("no function symbol matches %q; the image is stripped, so --used-by cannot attribute references", usedBy))
+			} else {
+				refs, scanTruncated = scanRefs(ctx, artifact, targets, ranges, maxUsedByScanBytes)
+				scanTruncated = scanTruncated || rangeTruncated
+			}
+		} else {
+			refs, scanTruncated = scanRefs(ctx, artifact, targets, nil, maxWithRefsScanBytes)
+		}
+		for target, list := range refs {
+			if usedBy == "" {
+				list = expandRefOwners(ctx, artifact, list)
+			}
+			for _, ref := range list {
+				if !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(usedBy)) {
 					continue
 				}
 				refsByTarget[target] = append(refsByTarget[target], schema.StringRef{
@@ -844,7 +913,7 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 				})
 			}
 		}
-		if strings.TrimSpace(o.StringsUsedBy) != "" {
+		if usedBy != "" {
 			filtered = filtered[:0]
 			for _, item := range all {
 				if len(refsByTarget[referenceTarget(artifact, item.Address)]) > 0 {
@@ -853,6 +922,10 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 			}
 			all = filtered
 		}
+	}
+	if scanTruncated {
+		report.Stats.Clipped = true
+		report.AddDiagnostic("warning", "xref_scan_truncated", "reference scan reached its byte budget; --used-by is partial")
 	}
 	total := len(all)
 	offset := o.StringsOffset
@@ -1379,7 +1452,7 @@ func annotateDataRefOwners(ctx context.Context, artifact *core.Artifact, refs []
 		}
 		return
 	}
-	parents := scanRefs(ctx, artifact, anchors)
+	parents, _ := scanRefs(ctx, artifact, anchors, nil, maxOwnerScanBytes)
 	for index := range refs {
 		ref := &refs[index]
 		if !ownerlessDataRef(artifact, ref) {
@@ -1718,7 +1791,8 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		for _, match := range result.Matches {
 			targets = append(targets, referenceTarget(artifact, match.Address))
 		}
-		for target, refs := range scanRefs(ctx, artifact, targets) {
+		refs, _ := scanRefs(ctx, artifact, targets, nil, maxWithRefsScanBytes)
+		for target, refs := range refs {
 			for _, ref := range expandRefOwners(ctx, artifact, refs) {
 				refsByTarget[target] = append(refsByTarget[target], schema.ConstantRef{
 					From: ref.From, Function: ref.FuncAddress, FunctionName: ref.FuncName,
