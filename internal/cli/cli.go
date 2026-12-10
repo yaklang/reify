@@ -16,6 +16,7 @@ import (
 
 	"github.com/yaklang/reify"
 	"github.com/yaklang/reify/internal/command"
+	"github.com/yaklang/reify/internal/service"
 )
 
 // Exit codes are part of the CLI contract.
@@ -59,6 +60,15 @@ func Run(ctx context.Context, args []string, env Env) int {
 		case args[0] == "--json" || args[0] == "--hex" || strings.HasPrefix(args[0], "--hex="):
 			common = append(common, args[0])
 			args = args[1:]
+		case args[0] == "--no-cache" || args[0] == "--refresh" || args[0] == "--cache-status":
+			common = append(common, args[0])
+			args = args[1:]
+		case strings.HasPrefix(args[0], "--store="):
+			common = append(common, args[0])
+			args = args[1:]
+		case args[0] == "--store" && len(args) > 1:
+			common = append(common, args[0], args[1])
+			args = args[2:]
 		case strings.HasPrefix(args[0], "--timeout="):
 			common = append(common, args[0])
 			args = args[1:]
@@ -76,6 +86,7 @@ commandReady:
 	}
 	command := args[0]
 	rest := append(common, args[1:]...)
+	ctx = service.WithCacheOptions(ctx, parseCacheOptions(rest))
 	if containsHelp(rest) {
 		if text, ok := commandHelp[command]; ok {
 			fmt.Fprint(env.Stdout, text)
@@ -129,6 +140,8 @@ commandReady:
 		return runJava(ctx, rest, env)
 	case "batch":
 		return runBatch(ctx, rest, env)
+	case "project":
+		return runProject(ctx, rest, env)
 	case "relocs":
 		return runRelocs(ctx, rest, env)
 	case "dynamic":
@@ -365,6 +378,18 @@ args array. results[i].report is the exact envelope the single command produces.
 Exit code is 0 when every request succeeds, 2 for malformed input, and 5 when
 any request fails; --fail-fast marks later requests skipped.
 `,
+	"project": `usage: reify project create <binary> [--store DIR] [--json]
+       reify project list [--store DIR] [--limit N] [--offset N] [--json]
+       reify project stats <id> [--store DIR] [--json]
+       reify project gc [id] [--store DIR] [--dry-run] [--json]
+       reify project analyze <id> (--func NAME|0xADDR | --all) [--store DIR] [--force] [--max-functions N] [--json]
+       reify project read <id> --func NAME|0xADDR [--mode source|ssair] [--store DIR] [--json]
+
+A durable SQLite project store keyed by the binary sha256. create imports
+metadata only; analyze materialises LowIR, pseudo-source and SSAIR per
+function; read returns the stored view without parsing the binary. --store
+defaults to $YAKIT_HOME/reify-projects or ~/yakit-projects/reify-projects.
+`,
 	"mcp": `usage: reify mcp
 
 Run the MCP stdio server.
@@ -430,6 +455,10 @@ type flags struct {
 	jqLines      *bool
 	summary      *bool
 	hex          *bool
+	storeDir     *string
+	noCache      *bool
+	refresh      *bool
+	cacheStatus  *bool
 	limit        *int
 	offset       *int
 	provided     map[string]bool
@@ -454,6 +483,10 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 	f.jq = set.String("jq", "", "apply a jq expression after filter and fields, for example '.sections[] | .name'")
 	f.jqLines = set.Bool("jq-lines", false, "print each jq result as one compact JSON line; --jq-lines EXPR is shorthand for --jq EXPR")
 	f.hex = set.Bool("hex", false, "write addresses and offsets as hexadecimal strings")
+	f.storeDir = set.String("store", "", "project and report cache directory; empty uses the user project store")
+	f.noCache = set.Bool("no-cache", false, "bypass the project and report cache")
+	f.refresh = set.Bool("refresh", false, "recompute and overwrite the cached answer")
+	f.cacheStatus = set.Bool("cache-status", false, "add the cache decision block to the report")
 	f.summary = set.Bool("summary", false, "keep only counts and first/last samples of large lists")
 	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
 	if name == "detect" || name == "symbols" {
@@ -467,6 +500,36 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 }
 
 func (f *flags) JSON() *bool { return f.set.Bool("json", false, "print the unified JSON envelope") }
+
+// Store is the cache directory. Empty means the user project store.
+func (f *flags) Store() *string { return f.storeDir }
+
+// NoCache bypasses the durable cache.
+func (f *flags) NoCache() *bool { return f.noCache }
+
+// Refresh recomputes and overwrites the cached answer.
+func (f *flags) Refresh() *bool { return f.refresh }
+
+func parseCacheOptions(args []string) service.Options {
+	var o service.Options
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		switch {
+		case arg == "--no-cache":
+			o.NoCache = true
+		case arg == "--refresh":
+			o.Refresh = true
+		case arg == "--cache-status":
+			o.CacheStatus = true
+		case arg == "--store" && index+1 < len(args):
+			o.ProjectStore = args[index+1]
+			index++
+		case strings.HasPrefix(arg, "--store="):
+			o.ProjectStore = strings.TrimPrefix(arg, "--store=")
+		}
+	}
+	return o
+}
 
 // defaultOutputFormat changes the --format default before parsing. An explicit
 // --format on the command line still wins.

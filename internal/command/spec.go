@@ -14,6 +14,10 @@ type Spec struct {
 	Summary string
 	// MCP controls whether the command is exposed through the MCP tool list.
 	MCP bool
+	// MCPNames overrides the derived tool name. A command group such as
+	// `project` exposes one tool per subcommand, so one CLI command maps to
+	// several tools.
+	MCPNames []string
 	// Primary names the report field that paging, filtering and table output
 	// treat as the main list. Empty means the report has no single list.
 	Primary string
@@ -21,6 +25,18 @@ type Spec struct {
 
 // MCPName is the stable MCP tool name for a data command.
 func (s Spec) MCPName() string { return "reify_" + strings.ReplaceAll(s.Name, "-", "_") }
+
+// ToolNames lists every MCP tool the spec exposes. A command group returns its
+// explicit names; a single data command returns its derived name.
+func (s Spec) ToolNames() []string {
+	if len(s.MCPNames) > 0 {
+		return s.MCPNames
+	}
+	if s.MCP {
+		return []string{s.MCPName()}
+	}
+	return nil
+}
 
 // Specs is the authoritative command set. Infrastructure commands such as
 // mcp, version and help are deliberately not MCP tools.
@@ -49,6 +65,10 @@ var Specs = []Spec{
 	{Name: "addr2line", Summary: "map an address through DWARF line info", MCP: true},
 	{Name: "source", Summary: "lift one function to pseudo-C (alias: lift --mode source)", MCP: true},
 	{Name: "java", Summary: "list classes and methods in .class/.jar, or decompile one class", MCP: true},
+	// Project is a command group: one CLI verb family, four MCP tools.
+	{Name: "project", Summary: "create, list, stats, gc, analyze and read a durable binary project store", MCP: true,
+		MCPNames: []string{"reify_project_create", "reify_project_list", "reify_project_analyze", "reify_project_read"},
+		Primary:  "projects"},
 	// Batch is CLI-only: it runs other commands in-process, and an MCP client
 	// already batches requests over JSON-RPC.
 	{Name: "batch", Summary: "run a list of reify commands and return one report per request"},

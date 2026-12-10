@@ -141,6 +141,11 @@ and read `strings[].address`, `strings[].value` and `strings[].used_by[]`.
 `--match TEXT` is a case-insensitive literal substring; `--match-regex EXPR`
 is a regular expression. Numeric `0x` literals are accepted in `--jq`.
 
+`--used-by TEXT` resolves the function symbols first and scans only those
+ranges. The scan has a 4 MiB budget: a stripped image returns the
+`used_by_unavailable` diagnostic instead of scanning the whole image, and a
+budget hit sets `stats.clipped` plus `xref_scan_truncated`.
+
 ### 3. Who calls this function, and what does it call?
 
 **Problem:** "I need one level of callers and callees with call sites and edge
@@ -611,6 +616,31 @@ count the run. Exit code is 0 when every request succeeds, 2 for malformed
 input and 5 when any request fails; `--fail-fast` marks later requests
 skipped. `--hex` at the batch level is added to every request.
 
+### 22. Cache results and keep a durable project
+
+**Problem:** "The binary is large, and the next command parses it again."
+
+**Commands:**
+
+```bash
+reify functions "$FILE" --store /tmp/reify-store --cache-status --json
+reify disasm "$FILE" --func main --store /tmp/reify-store --json
+reify project create "$FILE" --store /tmp/reify-store --json
+reify project analyze <id> --func main --store /tmp/reify-store --json
+reify project read <id> --func main --mode source --store /tmp/reify-store --json
+reify project read <id> --func main --mode ssair --store /tmp/reify-store --json
+reify project gc <id> --store /tmp/reify-store --dry-run --json
+```
+
+**Read:** with `--cache-status`, `cache.hit` says whether the envelope came
+from the store, `cache.project_id` is the binary sha256 and `cache.report_path`
+is the JSON file. `--no-cache` bypasses the store; `--refresh` recomputes and
+overwrites. The key includes the analyzer and loader build identity (module
+version, VCS commit and Go version) and every option that changes the answer,
+so a rebuild never reuses an older analysis. `project list` and `project stats`
+show the durable store; `project analyze` is resumable (`cached` counts layer
+hits, `--force` re-renders); `project read` never parses the binary.
+
 ## MCP
 
 The MCP server exposes the same data commands. Start it with:
@@ -625,8 +655,10 @@ Call a tool with the JSON-RPC `tools/call` method. The data tools are
 `reify_xref`, `reify_explain`, `reify_extract`, `reify_constants`,
 `reify_strings`, `reify_relocs`, `reify_dynamic`, `reify_dump`,
 `reify_addr2line`, `reify_verify`, `reify_table`, `reify_source`,
-`reify_java`, `reify_imports` and `reify_debuglink`. The CLI and MCP fill the
-same `stats` fields, including `output_bytes` and `clipped`.
+`reify_java`, `reify_imports`, `reify_debuglink`, `reify_project_create`,
+`reify_project_list`, `reify_project_analyze` and `reify_project_read`. The CLI
+and MCP fill the same `stats` fields, including `output_bytes` and `clipped`.
+MCP tools accept `store`, `no_cache`, `refresh` and `cache_status`.
 
 Example:
 
@@ -653,6 +685,8 @@ Example:
   float.
 - `batch` items embed the single-command envelope, so one jq path works for a
   batch and for a single call.
+- `--cache-status` adds the cache decision; the default envelope is identical
+  on a hit and a miss.
 
 ## Build note
 

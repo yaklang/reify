@@ -172,6 +172,25 @@ type Options struct {
 	FunctionsView          string
 	FunctionsCount         bool
 	SectionsProgramHeaders bool
+	// Project store controls. ProjectFunction is a name, 0xADDR or @0xADDR;
+	// ProjectAll selects every function; ProjectLimit and ProjectOffset page
+	// the analyze-all target list and the project list.
+	ProjectStore string
+	// CacheKeyExtra disambiguates reports built from a function list.
+	CacheKeyExtra string
+	// CacheStatus adds the cache decision block to the report.
+	CacheStatus     bool
+	NoCache         bool
+	Refresh         bool
+	ProjectID       string
+	ProjectBinary   string
+	ProjectFunction string
+	ProjectAll      bool
+	ProjectForce    bool
+	ProjectDryRun   bool
+	ProjectMode     string
+	ProjectLimit    int
+	ProjectOffset   int
 	// Progress receives throttled scan ticks.
 	Progress func(Progress)
 }
@@ -188,7 +207,7 @@ type Progress struct {
 
 // Detect identifies an input and, for native images, reports symbols and
 // language metadata. Default timeout: 60s.
-func Detect(ctx context.Context, path string, o Options) *schema.Report {
+func DetectUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("detect")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -248,7 +267,7 @@ func Detect(ctx context.Context, path string, o Options) *schema.Report {
 
 // Structs recovers aggregate layouts from a native image. Default timeout:
 // 10m.
-func Structs(ctx context.Context, path string, o Options) *schema.Report {
+func StructsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("structs")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -311,7 +330,7 @@ func Structs(ctx context.Context, path string, o Options) *schema.Report {
 
 // Lift renders one representation layer. mode defaults to ssair when empty.
 // Default timeout: 10m.
-func Lift(ctx context.Context, path string, o Options) *schema.Report {
+func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("lift")
 	report.Backend = schema.BackendYaklangReify
 	o.Func = normalizeFunctionSelector(o.Func)
@@ -391,7 +410,7 @@ func Lift(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Disasm renders assembly. Default timeout: 10m.
-func Disasm(ctx context.Context, path string, o Options) *schema.Report {
+func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("disasm")
 	report.Backend = schema.BackendYaklangReify
 	o.Func = normalizeFunctionSelector(o.Func)
@@ -460,7 +479,7 @@ func Disasm(ctx context.Context, path string, o Options) *schema.Report {
 
 // Explain merges function, section, symbol, xref and disassembly facts for one
 // address. Default timeout: 10m.
-func Explain(ctx context.Context, path string, o Options) *schema.Report {
+func ExplainUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("explain")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -496,7 +515,7 @@ func Explain(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Extract decodes one typed value from a file address. Default timeout: 60s.
-func Extract(ctx context.Context, path string, o Options) *schema.Report {
+func ExtractUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("extract")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -573,7 +592,7 @@ func parseExtractAddress(raw string) (uint64, error) {
 
 // Functions lists recovered function boundaries without decoding bodies.
 // Default timeout: 2m.
-func Functions(ctx context.Context, path string, o Options) *schema.Report {
+func FunctionsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("functions")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -618,7 +637,7 @@ func Functions(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Sections lists image sections. Default timeout: 60s.
-func Sections(ctx context.Context, path string, o Options) *schema.Report {
+func SectionsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("sections")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -654,7 +673,7 @@ func Sections(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Imports lists dynamic imports with an optional PLT join. Default timeout: 60s.
-func Imports(ctx context.Context, path string, o Options) *schema.Report {
+func ImportsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("imports")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -689,7 +708,7 @@ func Imports(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Debuglink reports and optionally verifies .gnu_debuglink.
-func Debuglink(ctx context.Context, path string, o Options) *schema.Report {
+func DebuglinkUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("debuglink")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -723,7 +742,7 @@ func Debuglink(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Xref finds direct references to one or more addresses. Default timeout: 5m.
-func Xref(ctx context.Context, path string, o Options) *schema.Report {
+func XrefUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("xref")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -777,7 +796,7 @@ func Xref(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Constants searches one typed value. Default timeout: 60s.
-func Constants(ctx context.Context, path string, o Options) *schema.Report {
+func ConstantsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("constants")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -822,7 +841,7 @@ func Constants(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Relocations lists loader relocations. Default timeout: 60s.
-func Relocations(ctx context.Context, path string, o Options) *schema.Report {
+func RelocationsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("relocs")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -854,7 +873,7 @@ func Relocations(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Dynamic lists dynamic dependencies and symbols. Default timeout: 60s.
-func Dynamic(ctx context.Context, path string, o Options) *schema.Report {
+func DynamicUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("dynamic")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -887,7 +906,7 @@ func Dynamic(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Strings extracts printable runs. Default timeout: 60s.
-func Strings(ctx context.Context, path string, o Options) *schema.Report {
+func StringsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("strings")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -925,7 +944,7 @@ func Strings(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Dump renders a section or range as hex and ASCII. Default timeout: 60s.
-func Dump(ctx context.Context, path string, o Options) *schema.Report {
+func DumpUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("dump")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -958,7 +977,7 @@ func Dump(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Addr2Line maps one address through DWARF. Default timeout: 60s.
-func Addr2Line(ctx context.Context, path string, o Options) *schema.Report {
+func Addr2LineUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("addr2line")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -991,7 +1010,7 @@ func Addr2Line(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Java lists classes and optionally decompiles one. Default timeout: 5m.
-func Java(ctx context.Context, path string, o Options) *schema.Report {
+func JavaUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("java")
 	report.Backend = schema.BackendJavaJive
 	o.Class = normalizeClassSelector(o.Class)
@@ -1204,7 +1223,7 @@ func fail(report *schema.Report, code string, err error) *schema.Report {
 }
 
 // Entry recovers the entry-to-main chain and its call-site arguments.
-func Entry(ctx context.Context, path string, o Options) *schema.Report {
+func EntryUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("entry")
 	input, err := describe(path)
 	report.Input = input
@@ -1226,7 +1245,7 @@ func Entry(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Calls lists direct callers and callees around one function.
-func Calls(ctx context.Context, path string, o Options) *schema.Report {
+func CallsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("calls")
 	input, err := describe(path)
 	report.Input = input
@@ -1250,7 +1269,7 @@ func Calls(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Verify samples one address through independent artifact and line paths.
-func Verify(ctx context.Context, path string, o Options) *schema.Report {
+func VerifyUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("verify")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -1272,7 +1291,7 @@ func Verify(ctx context.Context, path string, o Options) *schema.Report {
 }
 
 // Table decodes a fixed-stride array into named fields.
-func Table(ctx context.Context, path string, o Options) *schema.Report {
+func TableUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report := schema.New("table")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -1317,7 +1336,7 @@ func SplitFunctionList(value string) []string {
 // keeps function and function_name; a batch of more than one function also
 // starts each text block with a "; function NAME (0xADDR)" header, so plain
 // text still says which function a row belongs to.
-func DisasmFunctions(ctx context.Context, path string, names []string, o Options) *schema.Report {
+func DisasmFunctionsUncached(ctx context.Context, path string, names []string, o Options) *schema.Report {
 	merged := schema.New("disasm")
 	merged.Backend = schema.BackendYaklangReify
 	hasBase := false
@@ -1329,7 +1348,7 @@ func DisasmFunctions(ctx context.Context, path string, names []string, o Options
 		itemOptions.Address = ""
 		itemOptions.Size = ""
 		itemOptions.All = false
-		item := Disasm(ctx, path, itemOptions)
+		item := DisasmUncached(ctx, path, itemOptions)
 		if !item.OK {
 			lastFailure = item.Error.Message
 			merged.AddDiagnostic("warning", "function_failed", fmt.Sprintf("%s: %s", name, lastFailure))
@@ -1378,4 +1397,167 @@ func functionBlockHeader(item *schema.Report, requested string) string {
 		return fmt.Sprintf("; function %s (0x%x)", name, address)
 	}
 	return "; function " + name
+}
+
+// Detect is the cache-first entry point. A cache hit never parses the binary.
+func Detect(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "detect", path, o, func() *schema.Report {
+		return DetectUncached(ctx, path, o)
+	})
+}
+
+// Structs is the cache-first entry point. A cache hit never parses the binary.
+func Structs(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "structs", path, o, func() *schema.Report {
+		return StructsUncached(ctx, path, o)
+	})
+}
+
+// Lift is the cache-first entry point. A cache hit never parses the binary.
+func Lift(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "lift", path, o, func() *schema.Report {
+		return LiftUncached(ctx, path, o)
+	})
+}
+
+// Disasm is the cache-first entry point. A cache hit never parses the binary.
+func Disasm(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "disasm", path, o, func() *schema.Report {
+		return DisasmUncached(ctx, path, o)
+	})
+}
+
+// Explain is the cache-first entry point. A cache hit never parses the binary.
+func Explain(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "explain", path, o, func() *schema.Report {
+		return ExplainUncached(ctx, path, o)
+	})
+}
+
+// Extract is the cache-first entry point. A cache hit never parses the binary.
+func Extract(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "extract", path, o, func() *schema.Report {
+		return ExtractUncached(ctx, path, o)
+	})
+}
+
+// Functions is the cache-first entry point. A cache hit never parses the binary.
+func Functions(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "functions", path, o, func() *schema.Report {
+		return FunctionsUncached(ctx, path, o)
+	})
+}
+
+// Sections is the cache-first entry point. A cache hit never parses the binary.
+func Sections(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "sections", path, o, func() *schema.Report {
+		return SectionsUncached(ctx, path, o)
+	})
+}
+
+// Imports is the cache-first entry point. A cache hit never parses the binary.
+func Imports(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "imports", path, o, func() *schema.Report {
+		return ImportsUncached(ctx, path, o)
+	})
+}
+
+// Debuglink is the cache-first entry point. A cache hit never parses the binary.
+func Debuglink(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "debuglink", path, o, func() *schema.Report {
+		return DebuglinkUncached(ctx, path, o)
+	})
+}
+
+// Xref is the cache-first entry point. A cache hit never parses the binary.
+func Xref(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "xref", path, o, func() *schema.Report {
+		return XrefUncached(ctx, path, o)
+	})
+}
+
+// Constants is the cache-first entry point. A cache hit never parses the binary.
+func Constants(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "constants", path, o, func() *schema.Report {
+		return ConstantsUncached(ctx, path, o)
+	})
+}
+
+// Relocations is the cache-first entry point. A cache hit never parses the binary.
+func Relocations(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "relocs", path, o, func() *schema.Report {
+		return RelocationsUncached(ctx, path, o)
+	})
+}
+
+// Dynamic is the cache-first entry point. A cache hit never parses the binary.
+func Dynamic(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "dynamic", path, o, func() *schema.Report {
+		return DynamicUncached(ctx, path, o)
+	})
+}
+
+// Strings is the cache-first entry point. A cache hit never parses the binary.
+func Strings(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "strings", path, o, func() *schema.Report {
+		return StringsUncached(ctx, path, o)
+	})
+}
+
+// Dump is the cache-first entry point. A cache hit never parses the binary.
+func Dump(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "dump", path, o, func() *schema.Report {
+		return DumpUncached(ctx, path, o)
+	})
+}
+
+// Addr2Line is the cache-first entry point. A cache hit never parses the binary.
+func Addr2Line(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "addr2line", path, o, func() *schema.Report {
+		return Addr2LineUncached(ctx, path, o)
+	})
+}
+
+// Java is the cache-first entry point. A cache hit never parses the binary.
+func Java(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "java", path, o, func() *schema.Report {
+		return JavaUncached(ctx, path, o)
+	})
+}
+
+// Entry is the cache-first entry point. A cache hit never parses the binary.
+func Entry(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "entry", path, o, func() *schema.Report {
+		return EntryUncached(ctx, path, o)
+	})
+}
+
+// Calls is the cache-first entry point. A cache hit never parses the binary.
+func Calls(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "calls", path, o, func() *schema.Report {
+		return CallsUncached(ctx, path, o)
+	})
+}
+
+// Verify is the cache-first entry point. A cache hit never parses the binary.
+func Verify(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "verify", path, o, func() *schema.Report {
+		return VerifyUncached(ctx, path, o)
+	})
+}
+
+// Table is the cache-first entry point. A cache hit never parses the binary.
+func Table(ctx context.Context, path string, o Options) *schema.Report {
+	return cachedReport(ctx, "table", path, o, func() *schema.Report {
+		return TableUncached(ctx, path, o)
+	})
+}
+
+// DisasmFunctions merges several functions into one report and shares the
+// report cache with Disasm.
+func DisasmFunctions(ctx context.Context, path string, names []string, o Options) *schema.Report {
+	o.CacheKeyExtra = strings.Join(names, ",")
+	return cachedReport(ctx, "disasm", path, o, func() *schema.Report {
+		return DisasmFunctionsUncached(ctx, path, names, o)
+	})
 }

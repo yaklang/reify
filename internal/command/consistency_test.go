@@ -100,7 +100,9 @@ func TestCLICommandNamesMatchMCPTools(t *testing.T) {
 		if infra[spec.Name] {
 			continue
 		}
-		want[spec.MCPName()] = true
+		for _, name := range spec.ToolNames() {
+			want[name] = true
+		}
 	}
 	got := make(map[string]bool)
 	for _, name := range listMCPTools(t) {

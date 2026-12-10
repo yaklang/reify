@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
@@ -574,6 +575,119 @@ func renderDebuglink(report *schema.Report, w io.Writer) {
 	}
 	if info.Verified {
 		fmt.Fprintf(w, "CRC32 match: %v (actual 0x%08x)\n", info.CRC32Match, info.ActualCRC32)
+	}
+}
+
+func renderProjectCreate(report *schema.Report, w io.Writer) {
+	fmt.Fprintf(w, "project:   %s\n", projectString(report, "project_id"))
+	fmt.Fprintf(w, "store:     %s\n", projectString(report, "store"))
+	fmt.Fprintf(w, "database:  %s (%s)\n", projectString(report, "database_path"), humanBytes(projectInt(report, "database_bytes")))
+	if binary, ok := projectField(report, "binary").(map[string]any); ok {
+		fmt.Fprintf(w, "binary:    %v (%s, %v/%v)\n", binary["filename"], humanBytes(numberInt(binary["source_size"])),
+			binary["format"], binary["architecture"])
+	}
+	if stats, ok := projectField(report, "stats").(map[string]any); ok {
+		fmt.Fprintf(w, "sections:  %v\nsymbols:   %v\nfunctions: %v\nrelocations: %v\n",
+			stats["sections"], stats["symbols"], stats["functions"], stats["relocations"])
+	}
+	fmt.Fprintf(w, "elapsed:   %v ms\n", projectField(report, "elapsed_ms"))
+}
+
+func renderProjectList(report *schema.Report, w io.Writer) {
+	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(table, "PROJECT\tFORMAT\tARCH\tBYTES\tCREATED")
+	for _, summary := range report.Projects {
+		binary, _ := summary["binary"].(map[string]any)
+		fmt.Fprintf(table, "%v\t%v\t%v\t%s\t%v\n", summary["project_id"], binary["format"],
+			binary["architecture"], humanBytes(numberInt(summary["database_bytes"])), summary["created_at"])
+	}
+	_ = table.Flush()
+	fmt.Fprintf(w, "projects=%d bytes=%s\n", report.Stats.ProjectsTotal, humanBytes(report.Stats.ProjectBytes))
+}
+
+func renderProjectStats(report *schema.Report, w io.Writer) {
+	fmt.Fprintf(w, "project:  %s\n", projectString(report, "project_id"))
+	fmt.Fprintf(w, "database: %s (%s)\n", projectString(report, "database_path"), humanBytes(projectInt(report, "database_bytes")))
+	if stats, ok := projectField(report, "stats").(map[string]any); ok {
+		writeStats(w, "stats", stats)
+	}
+}
+
+func renderProjectGC(report *schema.Report, w io.Writer) {
+	removed, _ := projectField(report, "removed").([]any)
+	for _, item := range removed {
+		entry, _ := item.(map[string]any)
+		fmt.Fprintf(w, "%s\t%s\n", humanBytes(numberInt(entry["bytes"])), entry["path"])
+	}
+	fmt.Fprintf(w, "store=%s dry_run=%v removed=%d freed=%s projects=%v bytes=%s\n",
+		projectString(report, "store"), projectField(report, "dry_run"), len(removed),
+		humanBytes(projectInt(report, "freed_bytes")), projectField(report, "projects"),
+		humanBytes(projectInt(report, "project_bytes")))
+}
+
+func renderProjectAnalyze(report *schema.Report, w io.Writer) {
+	functions, _ := projectField(report, "functions").([]any)
+	for _, item := range functions {
+		entry, _ := item.(map[string]any)
+		function, _ := entry["function"].(map[string]any)
+		status := "parsed"
+		if entry["cache_hit"] == true {
+			status = "cached"
+		}
+		if message, ok := entry["error"].(string); ok && message != "" {
+			status = "failed: " + message
+		}
+		fmt.Fprintf(w, "%s\t0x%x\t%s\t%s\n", function["name"], numberInt(function["address"]), status, entry["mode"])
+		if message, ok := entry["ssair_error"].(string); ok && message != "" {
+			fmt.Fprintf(w, "  ssair: %s\n", message)
+		}
+	}
+	fmt.Fprintf(w, "analyzed=%v cached=%v failed=%v elapsed=%v ms\n",
+		projectField(report, "analyzed"), projectField(report, "cached"), projectField(report, "failed"), projectField(report, "elapsed_ms"))
+}
+
+func renderProjectRead(report *schema.Report, w io.Writer) {
+	function, _ := projectField(report, "function").(map[string]any)
+	fmt.Fprintf(w, "project:  %s\nfunction: %s (0x%x)\nmode:     %s cache_hit=%v\n---\n",
+		projectString(report, "project_id"), function["name"], numberInt(function["address"]),
+		projectString(report, "mode"), projectField(report, "cache_hit"))
+	text, _ := projectField(report, "text").(string)
+	fmt.Fprint(w, text)
+	if !strings.HasSuffix(text, "\n") {
+		fmt.Fprintln(w)
+	}
+}
+
+func humanBytes(value int64) string {
+	const unit = 1024
+	if value < unit {
+		return fmt.Sprintf("%d B", value)
+	}
+	div, exp := int64(unit), 0
+	for n := value / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(value)/float64(div), "KMGTPE"[exp])
+}
+
+func projectInt(report *schema.Report, key string) int64 {
+	return numberInt(projectField(report, key))
+}
+
+func numberInt(value any) int64 {
+	switch typed := value.(type) {
+	case int64:
+		return typed
+	case int:
+		return int64(typed)
+	case float64:
+		return int64(typed)
+	case json.Number:
+		parsed, _ := typed.Int64()
+		return parsed
+	default:
+		return 0
 	}
 }
 

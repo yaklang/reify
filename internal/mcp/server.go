@@ -245,6 +245,24 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		}
 		delete(params.Arguments, "hex")
 	}
+	cacheOptions := service.Options{}
+	if raw, ok := params.Arguments["store"]; ok {
+		if err := json.Unmarshal(raw, &cacheOptions.ProjectStore); err != nil {
+			return nil, &rpcError{Code: -32602, Message: "store must be a string"}
+		}
+		delete(params.Arguments, "store")
+	}
+	for key, target := range map[string]*bool{"no_cache": &cacheOptions.NoCache, "refresh": &cacheOptions.Refresh, "cache_status": &cacheOptions.CacheStatus} {
+		if raw, ok := params.Arguments[key]; ok {
+			if err := json.Unmarshal(raw, target); err != nil || string(raw) == "null" {
+				return nil, &rpcError{Code: -32602, Message: key + " must be a boolean"}
+			}
+			delete(params.Arguments, key)
+		}
+	}
+	if cacheOptions.ProjectStore != "" || cacheOptions.NoCache || cacheOptions.Refresh || cacheOptions.CacheStatus {
+		ctx = service.WithCacheOptions(ctx, cacheOptions)
+	}
 	var report *schema.Report
 	var instructionLimit, instructionOffset int
 	switch params.Name {
@@ -379,6 +397,44 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			Offset: args.Offset, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
+	case "reify_project_create":
+		var args projectCreateArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.ProjectCreate(ctx, service.Options{
+			Timeout: args.timeout(), ProjectBinary: args.Path, ProjectStore: args.Store,
+			Deterministic: args.Deterministic,
+		})
+	case "reify_project_list":
+		var args projectListArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.ProjectList(ctx, service.Options{
+			ProjectStore: args.Store, ProjectLimit: args.Limit, ProjectOffset: args.Offset,
+			Deterministic: args.Deterministic,
+		})
+	case "reify_project_analyze":
+		var args projectAnalyzeArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.ProjectAnalyze(ctx, service.Options{
+			Timeout: args.timeout(), ProjectID: args.ProjectID, ProjectStore: args.Store,
+			ProjectFunction: args.Function, ProjectAll: args.All, ProjectForce: args.Force,
+			ProjectLimit: args.MaxFunctions, Deterministic: args.Deterministic,
+		})
+	case "reify_project_read":
+		var args projectReadArgs
+		if err := decodeArgs(params.Arguments, &args); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		report = service.ProjectRead(ctx, service.Options{
+			Timeout: args.timeout(), ProjectID: args.ProjectID, ProjectStore: args.Store,
+			ProjectFunction: args.Function, ProjectMode: args.Mode,
+			Deterministic: args.Deterministic,
+		})
 	case "reify_disasm":
 		var args disasmArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -1000,6 +1056,47 @@ func seconds(value float64) time.Duration {
 	return time.Duration(value * float64(time.Second))
 }
 
+type projectCreateArgs struct {
+	Path           string  `json:"path"`
+	Store          string  `json:"store"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a projectCreateArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
+type projectListArgs struct {
+	Store          string  `json:"store"`
+	Limit          int     `json:"limit"`
+	Offset         int     `json:"offset"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+type projectAnalyzeArgs struct {
+	ProjectID      string  `json:"project_id"`
+	Store          string  `json:"store"`
+	Function       string  `json:"function"`
+	All            bool    `json:"all"`
+	Force          bool    `json:"force"`
+	MaxFunctions   int     `json:"max_functions"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a projectAnalyzeArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
+type projectReadArgs struct {
+	ProjectID      string  `json:"project_id"`
+	Store          string  `json:"store"`
+	Function       string  `json:"function"`
+	Mode           string  `json:"mode"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+	Deterministic  bool    `json:"deterministic"`
+}
+
+func (a projectReadArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
 type constantsArgs struct {
 	Path            string   `json:"path"`
 	Value           string   `json:"value"`
@@ -1283,6 +1380,61 @@ func tools() []map[string]any {
 			"annotations":  map[string]any{"readOnlyHint": true},
 		},
 		{
+			"name":        "reify_project_create",
+			"title":       "Create a binary project",
+			"description": "Import a binary into the durable project store keyed by sha256. Only metadata and lightweight indexes are written; no function is parsed. Read-only on the input.",
+			"inputSchema": objectSchema(map[string]any{
+				"path":            path,
+				"store":           map[string]any{"type": "string", "description": "project store directory; defaults to the user project store"},
+				"timeout_seconds": timeout, "deterministic": deterministic,
+			}, []string{"path"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_project_list",
+			"title":       "List binary projects",
+			"description": "List the projects in one store with binary identity, database size and creation time. Read-only.",
+			"inputSchema": objectSchema(map[string]any{
+				"store":           map[string]any{"type": "string", "description": "project store directory"},
+				"limit":           map[string]any{"type": "integer", "description": "cap projects; -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N projects"},
+				"timeout_seconds": timeout, "deterministic": deterministic,
+			}, nil),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_project_analyze",
+			"title":       "Analyze a project",
+			"description": "Persist LowIR, pseudo-source and SSAIR for one function or every function in a project. Cached layers are skipped, so an interrupted run resumes where it stopped.",
+			"inputSchema": objectSchema(map[string]any{
+				"project_id":      map[string]any{"type": "string", "description": "project id (binary sha256)"},
+				"store":           map[string]any{"type": "string", "description": "project store directory"},
+				"function":        map[string]any{"type": "string", "description": "function name, 0xADDR or @0xADDR"},
+				"all":             map[string]any{"type": "boolean", "description": "analyze every function"},
+				"force":           map[string]any{"type": "boolean", "description": "recompute even when a layer is cached"},
+				"max_functions":   map[string]any{"type": "integer", "minimum": 0, "description": "cap analyze --all; 0 analyzes every function"},
+				"timeout_seconds": timeout, "deterministic": deterministic,
+			}, []string{"project_id"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
+			"name":        "reify_project_read",
+			"title":       "Read a project view",
+			"description": "Return the stored pseudo-source or SSAIR of one function without parsing the binary. The function must have been analyzed first.",
+			"inputSchema": objectSchema(map[string]any{
+				"project_id":      map[string]any{"type": "string", "description": "project id (binary sha256)"},
+				"store":           map[string]any{"type": "string", "description": "project store directory"},
+				"function":        map[string]any{"type": "string", "description": "function name, 0xADDR or @0xADDR"},
+				"mode":            map[string]any{"type": "string", "enum": []string{"source", "ssair"}, "description": "stored view to return; default source"},
+				"timeout_seconds": timeout, "deterministic": deterministic,
+			}, []string{"project_id", "function"}),
+			"outputSchema": outputSchema(),
+			"annotations":  map[string]any{"readOnlyHint": true},
+		},
+		{
 			"name":        "reify_symbols",
 			"title":       "List symbols",
 			"description": "List symbols with address, size, kind and demangled name. Dynamic symbols are included. Read-only.",
@@ -1562,6 +1714,10 @@ func tools() []map[string]any {
 
 func objectSchema(properties map[string]any, required []string) map[string]any {
 	properties["hex"] = map[string]any{"type": "boolean", "description": "write addresses and offsets as 0x strings; sizes and counts stay numeric"}
+	properties["store"] = map[string]any{"type": "string", "description": "project and report cache directory; empty uses the user project store"}
+	properties["no_cache"] = map[string]any{"type": "boolean", "description": "bypass the project and report cache"}
+	properties["refresh"] = map[string]any{"type": "boolean", "description": "recompute and overwrite the cached answer"}
+	properties["cache_status"] = map[string]any{"type": "boolean", "description": "add the cache decision block to the report"}
 	return map[string]any{
 		"type":                 "object",
 		"properties":           properties,

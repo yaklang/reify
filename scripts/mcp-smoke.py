@@ -56,8 +56,8 @@ try:
     send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     tools = [tool["name"] for tool in recv()["result"]["tools"]]
     print("tools:", tools)
-    if len(tools) != 24:
-        raise SystemExit(f"want 24 tools, got {len(tools)}")
+    if len(tools) != 28:
+        raise SystemExit(f"want 28 tools, got {len(tools)}")
 
     is_error, report = call(3, "reify_detect", {"path": "/bin/ls", "detail": "summary"})
     if is_error or not report.get("ok"):

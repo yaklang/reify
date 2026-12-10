@@ -41,7 +41,7 @@ func hexRecord(parent string, object map[string]any) {
 				"entry_point", "e_entry", "e_phoff", "e_shoff", "pc_begin", "base",
 				"from", "from_address", "to", "function", "caller", "callee", "site", "site_offset",
 				"call_target", "target_address", "table_address", "conflicts_with", "slot", "got", "plt",
-				"pointer_value", "resolved_address":
+				"pointer_value", "resolved_address", "entry_address", "virtual_address", "image_base":
 				object[key] = hexNumber(v)
 			case "value":
 				if parent == "relocations" || ((parent == "extract" || parent == "extracts") && object["pointer_value"] != nil) {

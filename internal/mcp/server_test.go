@@ -61,8 +61,8 @@ func TestServerInitializeListAndDetect(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Result.Tools) != 24 {
-		t.Fatalf("want 24 tools, got %d", len(list.Result.Tools))
+	if len(list.Result.Tools) != 28 {
+		t.Fatalf("want 28 tools, got %d", len(list.Result.Tools))
 	}
 	var call struct {
 		Result struct {
@@ -107,7 +107,9 @@ func TestToolCatalogueMatchesCommandSpec(t *testing.T) {
 	}
 	want := make(map[string]bool)
 	for _, spec := range command.MCP() {
-		want[spec.MCPName()] = true
+		for _, name := range spec.ToolNames() {
+			want[name] = true
+		}
 	}
 	if len(got) != len(want) {
 		t.Fatalf("tool count: got %d want %d (%v vs %v)", len(got), len(want), got, want)

@@ -163,6 +163,15 @@ type Report struct {
 	Verification *Verification `json:"verification,omitempty"`
 	// Table is a structured array decode.
 	Table *TableResult `json:"table,omitempty"`
+	// Cache reports whether this answer came from the durable cache. A nil
+	// value means the command ran with --no-cache or has no cache key.
+	Cache *CacheInfo `json:"cache,omitempty"`
+	// Project carries the durable project store answer. The store owns the
+	// shape; the CLI and MCP surface it unchanged.
+	Project map[string]any `json:"project,omitempty"`
+	// Projects is the project list. It is a top-level list so filter, sort and
+	// paging apply like any other primary list.
+	Projects []map[string]any `json:"projects,omitempty"`
 	// Results holds one item per batch request. Each item embeds the report
 	// the single command would have produced.
 	Results []BatchItem `json:"results,omitempty"`
@@ -384,6 +393,18 @@ type DumpResult struct {
 	Section    string     `json:"section,omitempty"`
 	Size       uint64     `json:"size"`
 	Lines      []DumpLine `json:"lines"`
+}
+
+// CacheInfo describes one cache decision. Hit=true means the answer was read
+// from the store; the command did not parse the binary.
+type CacheInfo struct {
+	Hit             bool   `json:"hit"`
+	Key             string `json:"key,omitempty"`
+	ProjectID       string `json:"project_id,omitempty"`
+	ReportPath      string `json:"report_path,omitempty"`
+	AnalyzerVersion string `json:"analyzer_version,omitempty"`
+	LoaderVersion   string `json:"loader_version,omitempty"`
+	Invalidated     bool   `json:"invalidated,omitempty"`
 }
 
 // BatchItem is one request result. Report is the exact envelope the command
@@ -699,6 +720,9 @@ type Stats struct {
 	// a limit or by --summary.
 	OutputBytes int64 `json:"output_bytes"`
 	Clipped     bool  `json:"clipped"`
+	// ProjectsTotal and ProjectBytes describe the store for `project list`.
+	ProjectsTotal int   `json:"projects_total"`
+	ProjectBytes  int64 `json:"project_bytes"`
 	// BatchOK, BatchFailed and BatchSkipped count batch items. Failed
 	// excludes skipped items.
 	BatchOK      int            `json:"batch_ok"`

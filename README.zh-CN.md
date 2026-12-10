@@ -145,6 +145,14 @@ reify structs "$FILE" --min-fields 2 --max-structs 20 --json
 reify java "$JAR" --max-classes 20 --json
 reify java "$JAR" --class com.example.App --source --json
 
+# 缓存与持久项目
+reify functions "$FILE" --store /tmp/reify-store --cache-status --json
+reify project create "$FILE" --store /tmp/reify-store --json
+reify project list --store /tmp/reify-store --json
+reify project analyze <id> --func main --store /tmp/reify-store --json
+reify project read <id> --func main --mode source --store /tmp/reify-store --json
+reify project gc <id> --store /tmp/reify-store --json
+
 # 服务与身份
 reify mcp
 reify version
@@ -239,6 +247,24 @@ reify --help
 | `dump` | `--format text --json` 为 rc=2 | text 是十六进制清单；JSON 信封读 `dump.lines` |
 | `dump` | `section` 由地址回填 | `.bun` 内的范围不再输出空节名 |
 | `batch` | `--file PATH`、`--fail-fast` | 一个进程跑多条命令；`results[].report` 就是单命令信封 |
+
+### 第十一轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| 所有数据命令 | `--store DIR` | 缓存根目录；为空时用 `project.DefaultStoreDir()` |
+| 所有数据命令 | `--no-cache` | 绕过持久缓存，重新解析 |
+| 所有数据命令 | `--refresh` | 重新计算并覆盖缓存 |
+| 所有数据命令 | `--cache-status` | 增加 `cache.hit`、`key`、`project_id`、`report_path`、`analyzer_version`、`loader_version` |
+| `strings` | `--used-by TEXT` 有界 | 只扫描匹配的函数符号区间；4 MiB 预算，超限设置 `stats.clipped` 与 `xref_scan_truncated`；stripped 镜像返回 `used_by_unavailable` |
+| `project` | `create`、`list`、`stats`、`gc`、`analyze`、`read` | 持久项目库；`--func`、`--all`、`--mode source|ssair`、`--force`、`--dry-run` |
+| MCP | `reify_project_create/list/analyze/read` | 与 CLI 共用同一 service 路径，参数含 `store`、`no_cache`、`refresh`、`cache_status` |
+
+报告缓存位于 `<store>/reports/<sha256>/<key>.json`。缓存键包含 analyzer 与
+loader 的构建身份（模块版本、VCS commit、Go 版本）和所有影响结果的参数，
+重新编译后不会命中旧分析。首次调用并行计算哈希与命令结果；命中时直接读
+缓存信封，不加载二进制。`project analyze` 按函数保存汇编、LowIR 与源码；
+`project read` 不再解析二进制。
 
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。

@@ -147,6 +147,14 @@ reify structs "$FILE" --min-fields 2 --max-structs 20 --json
 reify java "$JAR" --max-classes 20 --json
 reify java "$JAR" --class com.example.App --source --json
 
+# Cache and durable projects
+reify functions "$FILE" --store /tmp/reify-store --cache-status --json
+reify project create "$FILE" --store /tmp/reify-store --json
+reify project list --store /tmp/reify-store --json
+reify project analyze <id> --func main --store /tmp/reify-store --json
+reify project read <id> --func main --mode source --store /tmp/reify-store --json
+reify project gc <id> --store /tmp/reify-store --json
+
 # Server and identity
 reify mcp
 reify version
@@ -248,6 +256,26 @@ reify --help
 | `dump` | `--format text --json` is rc=2 | the text format is a hex listing; read `dump.lines` from the JSON envelope |
 | `dump` | `section` filled from the address | a range inside `.bun` names its section instead of an empty string |
 | `batch` | `--file PATH`, `--fail-fast` | run many commands in one process; `results[].report` is the single-command envelope |
+
+### Round-11 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| every data command | `--store DIR` | cache root; empty uses `project.DefaultStoreDir()` |
+| every data command | `--no-cache` | bypass the durable cache and parse again |
+| every data command | `--refresh` | recompute and overwrite the cached answer |
+| every data command | `--cache-status` | add `cache.hit`, `key`, `project_id`, `report_path`, `analyzer_version`, `loader_version` |
+| `strings` | `--used-by TEXT` is bounded | scan only the matching function symbol ranges; 4 MiB budget, `stats.clipped` and `xref_scan_truncated`; a stripped image returns `used_by_unavailable` |
+| `project` | `create`, `list`, `stats`, `gc`, `analyze`, `read` | durable project store; `--func`, `--all`, `--mode source|ssair`, `--force`, `--dry-run` |
+| MCP | `reify_project_create/list/analyze/read` | the same service path as the CLI, with `store`, `no_cache`, `refresh` and `cache_status` |
+
+The report cache lives under `<store>/reports/<sha256>/<key>.json`. The key
+covers the analyzer and loader build identity (module version, VCS commit and Go
+version) and every option that changes the answer, so a rebuild never reuses an
+older analysis. The first call hashes the image in parallel with the command; a
+hit returns the stored envelope without loading the binary. `project analyze`
+stores assembly, LowIR and source per function; `project read` never parses the
+binary again.
 
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the

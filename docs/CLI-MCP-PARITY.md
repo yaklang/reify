@@ -6,8 +6,8 @@
 
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
-| CLI 命令 | 28 | 24 个 MCP 数据命令 + 仅 CLI 的 `batch` + `mcp`、`version`、`help` |
-| MCP 工具 | 24 | 与 24 个 MCP 数据命令一一对应；`batch` 不暴露 |
+| CLI 命令 | 28 | 24 个数据命令组（含 `project` 子命令组）+ 仅 CLI 的 `batch` + `mcp`、`version`、`help` |
+| MCP 工具 | 28 | 24 个单命令工具 + 4 个 `project` 工具；`batch` 不暴露 |
 | 数据命令差异 | 0 | `command.MCP()`、实际 `tools/list` 与 CLI 数据命令集合相等 |
 
 本轮新增 `entry`、`calls`、`verify`、`table` 四个数据命令，并为已有命令增加
@@ -208,7 +208,7 @@ handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"reify_explain","arguments":{"path":"/bin/ls","address":"0x3040"}}}
 ```
 
-`tools/list` 返回 24 个工具：
+`tools/list` 返回 28 个工具：
 
 ```text
 reify_detect reify_entry reify_calls reify_verify reify_table reify_structs
@@ -250,3 +250,12 @@ reify_addr2line reify_constants reify_xref reify_explain reify_extract reify_dis
 - 基础设施命令与 `batch` 没有 MCP 工具。
 - `--fields`、`--filter`、`--jq` 等输出控制只在 CLI 侧；MCP 返回完整
   `structuredContent`，由客户端处理。
+
+第 11 轮把缓存接到普通命令：`--store`、`--no-cache`、`--refresh`、
+`--cache-status` 在 CLI 与 MCP 共用同一 service 路径；MCP 参数名是
+`store`、`no_cache`、`refresh`、`cache_status`。`project` 子命令组映射 4 个
+MCP 工具（`reify_project_create/list/analyze/read`），`spec.ToolNames()`
+是唯一目录，实际 `tools/list` 为 28。`strings --used-by` 改为按函数符号
+区间扫描，并有 4 MiB 预算；stripped 镜像返回 `used_by_unavailable`，
+超限设置 `clipped` 与 `xref_scan_truncated`。
+
