@@ -263,6 +263,19 @@ reify --help
 | `dump` | `section` filled from the address | a range inside `.bun` names its section instead of an empty string |
 | `batch` | `--file PATH`, `--fail-fast` | run many commands in one process; `results[].report` is the single-command envelope |
 
+### Round-12 parameters
+
+| Command | New field or flag | Use |
+| --- | --- | --- |
+| `batch` | `--jq-lines EXPR` with `--file` | the separate expression is no longer read as an input path |
+| `--jq` | `hex()` accepts `0x` strings | composes with `--hex`; a bad string names the accepted forms |
+| `--jq-lines` | top-level comma expressions | `.xrefs|length, .coverage` evaluates as two expressions, one result per line |
+| `disasm` | `--addr A` without `--size`; `--func 0xADDR`/`@0xADDR` | render the recovered function that contains the address |
+| `source` | `--sourcemap` in `--help`; `--detail body` drops inline data | body renders data as a one-line note; the map flag is discoverable |
+| `--summary` | key sections and `stats.sections_omitted` | `.text`, `.rodata`, `.data` and `.bun` are never hidden |
+| `xref` | `from`/`to` in `--help` | records never carry `address` |
+| MCP | `summary` argument | same samples, key sections and counts as the CLI |
+
 ### Round-11 parameters
 
 | Command | New field or flag | Use |
@@ -358,8 +371,8 @@ Every command accepts the same flags:
 --sort name[:asc|desc]
 --limit N --offset N            # page the primary list; -1 means all when supported
 --jq '.sections[] | .name'
---jq-lines [EXPR]               # one raw result per line; EXPR is shorthand for --jq EXPR (either side of the path)
---summary                       # counts plus first/last samples of large lists
+--jq-lines [EXPR]               # one raw result per line; EXPR is shorthand for --jq EXPR (either side of the path); top-level commas split expressions
+--summary                       # counts plus first/last samples; key sections always stay
 --detail summary|body|full
 --save PATH                     # write the full report before --detail
 --deterministic                 # clear timing fields for repeatable output
@@ -375,9 +388,12 @@ The positional path and `--file PATH` are interchangeable; `--addr` and
 `--address` are synonyms wherever an address is accepted. A misspelled flag is
 a usage error (rc=2) with a suggestion, never a warning.
 `--jq` runs on the full envelope; `--jq keys` returns its top-level field
-names on every command, including `strings`. `--summary` keeps the first and
-last samples of each list; with `--format text` it prints those samples and
-then every `stats.*` counter, nested `stats.boundaries.*` included.
+names on every command, including `strings`. `--jq-lines` splits top-level
+commas into separate expressions and prints one result per line. `--summary`
+keeps the first and last samples of each list. For `sections` it also keeps
+`.text`, `.rodata`, `.data` and `.bun`, and reports the omitted count in
+`stats.sections_omitted`; with `--format text` it prints the samples and then
+every `stats.*` counter, nested `stats.boundaries.*` included.
 `--hex` changes representation only: sizes, lengths, counts and flags stay
 numbers. `--jq 'hex(.address)'` and `--jq '.address | hex'` format one value
 inside the query. Legacy spellings keep a canonical alias: `sections[]`
@@ -400,8 +416,8 @@ annotations. `disasm` returns every instruction by default. An explicit
 `truncated:["instructions"]` and a `instructions_paged` diagnostic.
 
 Self-verification is part of the output contract: function records carry
-`source`, `trusted` and `confidence`; xref records carry `confidence` and their
-scan carries `coverage`; constants, strings and extracts carry `source`,
+`source`, `trusted` and `confidence`; xref records use `from`/`to` (there is no
+`address` field) and carry `confidence`, and their scan carries `coverage`; constants, strings and extracts carry `source`,
 `confidence`, `file_offset` and `section_offset`. See the sampling checks in
 [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md).
 

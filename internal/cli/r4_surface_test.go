@@ -60,8 +60,21 @@ func TestR4SummaryAndOutputStats(t *testing.T) {
 	}
 	report, _, _ := runRawMap(t, "sections", "/bin/ls", "--json", "--limit", "-1", "--summary")
 	sections := report["sections"].([]any)
-	if len(sections) > 6 {
-		t.Fatalf("summary kept %d sections", len(sections))
+	names := make(map[string]bool, len(sections))
+	for _, item := range sections {
+		names[item.(map[string]any)["name"].(string)] = true
+	}
+	for _, key := range []string{".text", ".rodata", ".data"} {
+		if !names[key] {
+			t.Fatalf("summary dropped %s: %v", key, names)
+		}
+	}
+	total := numberField(t, report, "stats.sections")
+	if len(sections) >= total {
+		t.Fatalf("summary kept %d of %d sections", len(sections), total)
+	}
+	if omitted := numberField(t, report, "stats.sections_omitted"); omitted != total-len(sections) {
+		t.Fatalf("sections_omitted=%d want %d", omitted, total-len(sections))
 	}
 	if !containsString(stringSliceField(t, report, "truncated"), "sections") {
 		t.Fatalf("summary truncated=%v", report["truncated"])

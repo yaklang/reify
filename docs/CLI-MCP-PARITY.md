@@ -249,8 +249,8 @@ reify_trace
 - `reify_source` 的 MCP 参数不含 `--data external --save` 的文件写出；MCP
   只返回结构化结果，不写用户目录。
 - 基础设施命令与 `batch` 没有 MCP 工具。
-- `--fields`、`--filter`、`--jq` 等输出控制只在 CLI 侧；MCP 返回完整
-  `structuredContent`，由客户端处理。
+- `--fields`、`--filter`、`--jq` 等输出控制只在 CLI 侧；MCP 支持全局
+  `hex` 与 `summary`，其余返回完整 `structuredContent`，由客户端处理。
 
 第 11 轮把缓存接到普通命令：`--store`、`--no-cache`、`--refresh`、
 `--cache-status` 在 CLI 与 MCP 共用同一 service 路径；MCP 参数名是
@@ -272,6 +272,14 @@ CLI 提供：它不做 dry-run，MCP 仅暴露默认预览的 `gc`。
 `project gc` 在 `--max-size` 淘汰时优先清理它们。
 `strings --used-by` 改为按函数符号区间扫描，并有 4 MiB 预算；stripped 镜像
 返回 `used_by_unavailable`，超限设置 `clipped` 与 `xref_scan_truncated`。
+
+第 13 轮修复表面层缺口：`batch --file` 后的 `--jq-lines EXPR` 取下一个
+token 作为表达式；`--jq-lines` 按顶层逗号拆分多个表达式。`hex()` 接受
+`--hex` 产生的 `0x` 字符串。`disasm --addr A` 省略 `--size` 时反汇编地址
+所在函数，`--func` 接受裸 `0x` 与 `@0x`。`source --detail body` 不再内联
+数据数组，`--sourcemap` 进入帮助。`--summary` 对 `sections` 保留
+`.text`/`.rodata`/`.data`/`.bun` 并写 `stats.sections_omitted`；MCP 新增全局
+`summary` 参数。`xref` 帮助说明记录使用 `from`/`to`。
 
 第 12 轮增加字节级可追溯：`source --sourcemap` 把每一行伪代码映射到
 LowIR 指令（`id`、`address`、`size`、`file_offset`、`bytes`、`section`）；

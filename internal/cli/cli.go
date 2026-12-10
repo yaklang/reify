@@ -250,7 +250,7 @@ instruction behind that line; --refresh re-renders it. A source cached before
 the sourcemap layer existed returns sourcemap_unavailable with reason
 cache_missing; it never returns an empty instruction list.
 `,
-	"disasm": `usage: reify disasm <file|--file PATH> [--func NAME|--addr|--address A --size N | --range A-B | --funcs A,B | --func-file PATH | --all]
+	"disasm": `usage: reify disasm <file|--file PATH> [--func NAME|0xADDR|@0xADDR | --addr|--address A [--size N] | --range A-B | --funcs A,B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]
                    [--lines A-B | --offset N --limit N] [--strict-boundary]
                    [--detail full|body|summary]
@@ -266,7 +266,10 @@ instructions[] the same way for --json. --lines is 1-based and inclusive;
 "A-" runs to the last line and "-B" starts at line 1.
 --funcs takes a comma-separated list; every instruction carries function and
 function_name, and text output starts each block with a "; function" header.
---addr and --address are synonyms on every command that takes an address.
+--func accepts a symbol name, a bare 0xADDR or @0xADDR. --addr alone renders
+the recovered function that contains the address; --size then narrows the
+range. --addr and --address are synonyms on every command that takes an
+address.
 `,
 	"functions": `usage: reify functions <file> [--filter TEXT] [--limit N] [--offset N]
                           [--check-boundary [--addr 0xADDR]] [--json]
@@ -299,6 +302,8 @@ Every answer contains coverage: requested/mapped/matched targets, sources,
 scanned sections/bytes, complete, truncated and a note. complete=true with 0
 hits means the selected sources were scanned and found no direct reference.
 Hits carry the containing function and an exact/heuristic confidence.
+Each record uses from/to (aliases from_address/to_address); there is no address
+field. Read it as .xrefs[0].from and use --hex to print 0x strings.
 `,
 	"constants": `usage: reify constants <file> --value VALUE [--kind KIND] [--min-len N] [--max-len N]
                         [--section NAME] [--encoding utf8|ascii|utf16le|utf16be]
@@ -373,15 +378,19 @@ E_NO_DEBUG_INFO instead of a fabricated file and line.
 
 List symbols, including dynamic symbols and demangled C++ names.
 `,
-	"source": `usage: reify source <file> --func NAME|--address A --size N [--data inline|external --save PATH] [--code-only] [--detail body|summary] [--format text|json] [--json]
+	"source": `usage: reify source <file> --func NAME|--address A --size N [--data inline|external --save PATH]
+                     [--code-only] [--sourcemap] [--detail body|summary] [--format text|json] [--json]
 
 Lift one function to pseudo-C reconstructed from SSA. Alias for lift --mode source.
 Use --data external --save to keep data blobs out of the C file. --code-only
-replaces every inline data initializer with a one-line note.
+replaces every inline data initializer with a one-line note. --detail body drops
+inline data as well. --sourcemap maps every emitted line to LowIR instructions
+(id, address, size, file_offset, bytes, section); a cached report from before
+the sourcemap layer returns sourcemap.available=false with a reason.
 `,
 	"java": `usage: reify java <file.class|file.jar|dir> [--class NAME] [--source] [--max-classes N] [--offset N] [--verbose] [--json]
 `,
-	"batch": `usage: reify batch [--file PATH] [--fail-fast] [--max-requests N] [--hex] [--jq EXPR] [--json]
+	"batch": `usage: reify batch [--file PATH] [--fail-fast] [--max-requests N] [--hex] [--jq EXPR] [--jq-lines EXPR] [--json]
 
 Run several reify commands in one process. Requests come from --file or stdin.
 Accepted forms: a JSON array, one request per line (JSONL), or {"requests": [...]}.
@@ -442,7 +451,8 @@ Common flags:
   --sort FIELD[:asc|desc]
   --hex               show addresses and offsets as 0x strings in structured output
   --jq EXPR           query the report; use hex(.address) or .address | hex
-  --jq-lines [EXPR]   print one raw jq result per line (EXPR defaults to --jq)
+  --jq-lines [EXPR]   print one raw jq result per line (EXPR defaults to --jq);
+                      top-level commas split separate expressions
   --summary           keep counts and first/last samples of large lists
   --detail LEVEL      summary, body or full
   Unknown flags are ignored with a warning that names the likely typo.
@@ -987,12 +997,20 @@ func (f *flags) parse(args []string) ([]string, error) {
 		}
 		positionals = append(positionals, arg)
 	}
-	if jqLinesCandidate >= 0 && len(positionals) == 2 && !f.IsSet("jq") {
-		// Two existing paths are two inputs; the expression then needs the
-		// --jq-lines=EXPR form. Otherwise the token before or after the path is
-		// the expression, never a second input.
-		if _, err := os.Stat(positionals[jqLinesCandidate]); err != nil {
-			flagArgs = append(flagArgs, "--jq="+positionals[jqLinesCandidate])
+	if jqLinesCandidate >= 0 && jqLinesCandidate < len(positionals) && !f.IsSet("jq") {
+		// --file already names the input, so the candidate is always the
+		// expression. Without --file, a lone existing path is the input and two
+		// existing paths are two inputs; the expression then needs the
+		// --jq-lines=EXPR form. Any other candidate is the expression.
+		expression := positionals[jqLinesCandidate]
+		fileSet := f.file != nil && strings.TrimSpace(*f.file) != ""
+		useAsExpression := fileSet
+		if !fileSet {
+			_, statErr := os.Stat(expression)
+			useAsExpression = statErr != nil
+		}
+		if useAsExpression {
+			flagArgs = append(flagArgs, "--jq="+expression)
 			f.provided["jq"] = true
 			positionals = append(positionals[:jqLinesCandidate], positionals[jqLinesCandidate+1:]...)
 		}

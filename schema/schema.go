@@ -791,6 +791,7 @@ type Stats struct {
 	RecoverMS           int64 `json:"recover_ms"`
 	TruncatedSymbols    int   `json:"truncated_symbols"`
 	TruncatedFunctions  int   `json:"truncated_functions"`
+	SectionsOmitted     int   `json:"sections_omitted,omitempty"`
 	FDETotal            int   `json:"fde_total"`
 	CallsTotal          int   `json:"calls_total"`
 	ReachabilityTotal   int   `json:"reachability_total"`

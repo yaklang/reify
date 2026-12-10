@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"math/big"
+	"strconv"
+	"strings"
 
 	"github.com/itchyny/gojq"
 )
@@ -35,6 +37,43 @@ func compileJQ(expr string) (func(any) ([]any, error), error) {
 	}, nil
 }
 
+// splitJQExpressions splits a --jq-lines expression on top-level commas so
+// ".xrefs|length, .coverage" evaluates as two expressions. Commas inside
+// strings, arrays, objects and parentheses stay part of one expression.
+func splitJQExpressions(expression string) []string {
+	var parts []string
+	depth, start := 0, 0
+	inString := false
+	for index := 0; index < len(expression); index++ {
+		char := expression[index]
+		if inString {
+			if char == '\\' && index+1 < len(expression) {
+				index++
+			} else if char == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch char {
+		case '"':
+			inString = true
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				parts = append(parts, strings.TrimSpace(expression[start:index]))
+				start = index + 1
+			}
+		}
+	}
+	parts = append(parts, strings.TrimSpace(expression[start:]))
+	return parts
+}
+
 func jqHex(input any, args []any) any {
 	if len(args) == 1 {
 		input = args[0]
@@ -44,6 +83,15 @@ func jqHex(input any, args []any) any {
 		return fmt.Sprintf("%#x", n)
 	case *big.Int:
 		return fmt.Sprintf("%#x", n)
+	case string:
+		// --hex already rendered the value. Keep it unchanged so hex() and
+		// --hex compose instead of failing on the string form.
+		if strings.HasPrefix(n, "0x") || strings.HasPrefix(n, "0X") {
+			if _, err := strconv.ParseUint(n[2:], 16, 64); err == nil {
+				return n
+			}
+		}
+		return fmt.Errorf("hex expects an integer or a 0x-prefixed string, got string %q", n)
 	default:
 		return fmt.Errorf("hex expects an integer, got %T", input)
 	}

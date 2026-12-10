@@ -31,7 +31,8 @@ flag.
 - `--jq 'hex(.address)'` and `--jq '.address | hex'` format one value; `hex`
   accepts a negative integer and returns `-0x…`.
 - `--jq EXPR` runs jq inside reify after filter, fields, sort and limit.
-- `--jq-lines` prints each jq result on its own line.
+- `--jq-lines` prints each jq result on its own line. It also splits top-level
+  commas into separate expressions, so `.xrefs|length, .coverage` answers both.
 - `--lines A-B` prints disasm body lines A-B (1-based, inclusive); `A-` and
   `-B` leave one end open. `--offset/--limit` page the same lines for text and
   page `instructions[]` for JSON.
@@ -39,8 +40,10 @@ flag.
 - `--filter K=V` keeps matching records; `contains`, `~` and `!~` match text.
 - `--sort FIELD[:asc|desc]` orders the primary list before paging.
 - `--summary` keeps counts and first/last samples instead of the full list.
-  With `--format text` it prints those samples and then every `stats.*` line,
-  nested `stats.boundaries.*` included.
+  Section samples always keep `.text`, `.rodata`, `.data` and `.bun`, and
+  `stats.sections_omitted` gives the omitted count. With `--format text` it
+  prints those samples and then every `stats.*` line, nested
+  `stats.boundaries.*` included.
 - `--jq keys` lists the envelope's top-level field names for every command,
   including `strings`; `keys_unsorted` works the same way.
 
@@ -68,8 +71,10 @@ reads any report. The full table is `docs/ADDRESS-FIELDS.md`.
   `command`, `stats`, `truncated`, `error` and non-empty `diagnostics` remain,
   so counters and clipping state survive the projection.
 - `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`. The expression may
-  sit before or after the input path; `--jq-lines=EXPR` is never ambiguous. The
-  old `--jq EXPR --jq-lines` spelling stays valid.
+  sit before or after the input path, and `--file PATH` already names the
+  input; `--jq-lines=EXPR` is never ambiguous. Top-level commas split separate
+  expressions; commas inside strings, arrays, objects and parentheses do not.
+  The old `--jq EXPR --jq-lines` spelling stays valid.
 - `--sort` runs before `--limit` and `--offset`, so the page holds the first
   rows in the requested order.
 - The `0x400000` in the last row is a stand-in; use the address from the
@@ -190,6 +195,9 @@ reify disasm "$FILE" --func "$FUNC" \
   --annotate calls,imports,strings --with-function --resolve-targets \
   --format text
 reify disasm "$FILE" --funcs sub_0xADDR,sub_0xADDR --format text
+# The address alone is enough: render the function that contains it.
+reify disasm "$FILE" --addr 0xADDR --format text
+reify disasm "$FILE" --func @0xADDR --format text
 ```
 
 **Read:** the address and bytes columns, the mnemonic, `target`/`target_address`
@@ -204,6 +212,10 @@ absolute 1-based window: `reify disasm "$FILE" --func main --lines 120-160`.
 **Annotate only:** `--annotate-only` keeps only instructions that carry a
 requested annotation. `--annotate strings --annotate-only` therefore prints
 string hits alone, with no unannotated instruction and no assembly text.
+
+**Address selector:** `--addr A` without `--size` renders the recovered
+function that contains A; add `--size` to narrow the range. `--func` accepts a
+symbol name, a bare `0xADDR` or `@0xADDR`.
 
 **Next:** When the function boundary is uncertain, run
 `reify explain "$FILE" --addr 0xADDR --json` and read
@@ -582,15 +594,18 @@ code."
 **Command:**
 
 ```bash
-reify source "$FILE" --func main --code-only --detail body
-reify source "$FILE" --func main --code-only --detail full --json
+reify source "$FILE" --func main --detail body
+reify source "$FILE" --func main --detail full --json
 ```
 
-**Read:** `source`, `truncated`, `stats.instructions`. Every data initializer
-becomes a one-line `data omitted` note, so function bodies stay visible.
+**Read:** `source`, `truncated`, `stats.instructions`. `--detail body` already
+drops inline data: every initializer becomes a one-line `data omitted` note, so
+function bodies stay visible. `--code-only` produces the same note at `--detail
+full`. For byte-level provenance add `--sourcemap`; see §23.
 
-**Next:** When the data bytes are still needed, rerun without `--code-only`, or
-use `--data external --save PATH` to keep them out of the C file.
+**Next:** When the data bytes are still needed, rerun with `--detail full`
+without `--code-only`, or use `--data external --save PATH` to keep them out of
+the C file.
 
 ### 21. Run several queries without a shell loop
 
@@ -608,13 +623,15 @@ cat > /tmp/requests.json <<'JSON'
 ]
 JSON
 reify batch --file /tmp/requests.json --jq '.results[] | {id, ok, exit_code}'
+reify batch --file /tmp/requests.json --jq-lines '.results[].id'
 ```
 
 **Read:** `results[i].report` is the exact envelope the single command
 produces. `stats.batch_ok`, `stats.batch_failed` and `stats.batch_skipped`
 count the run. Exit code is 0 when every request succeeds, 2 for malformed
 input and 5 when any request fails; `--fail-fast` marks later requests
-skipped. `--hex` at the batch level is added to every request.
+skipped. `--hex` at the batch level is added to every request. With `--file`,
+`--jq` and `--jq-lines` take the next token as the expression, not as a path.
 
 ### 22. Cache results and keep a durable project
 
@@ -732,7 +749,10 @@ Example:
 - `--fields` projects list records and the top-level envelope; requested keys
   plus the machine envelope survive.
 - `--jq-lines EXPR` is shorthand for `--jq EXPR --jq-lines`; the expression may
-  sit before or after the input path, and `--jq-lines=EXPR` is always safe.
+  sit before or after the input path, `--file` already names the input, and
+  `--jq-lines=EXPR` is always safe. Top-level commas split expressions.
+- `xref` records use `from`/`to` (aliases `from_address`/`to_address`); there
+  is no `address` field.
 - `truncated` lists the arrays that were capped.
 - Address fields keep one spelling per concept; commands with a legacy spelling
   also emit the canonical alias. See `docs/ADDRESS-FIELDS.md`.

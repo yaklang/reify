@@ -30,6 +30,10 @@ import (
 	"github.com/yaklang/reify/schema"
 )
 
+// ErrAddressNotInFunction reports an address outside every recovered boundary.
+// The caller maps it to E_ADDR_UNMAPPED.
+var ErrAddressNotInFunction = errors.New("address is not in any recovered function")
+
 // Options controls one native call.
 type Options struct {
 	// Format forces a loader, as in the yaklang CLI. Empty means magic.
@@ -455,6 +459,51 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	fillIncomplete(report, result.Incomplete)
 	fillDataFiles(report, result.Data)
 	return report, nil
+}
+
+// ResolveFunctionAt finds the recovered function that contains one address.
+// A sized function symbol answers directly; otherwise the whole boundary scan
+// runs. The returned range is the function the address belongs to, so
+// `disasm --addr A` can render that function without --size.
+func ResolveFunctionAt(ctx context.Context, path string, o Options) (uint64, uint64, string, error) {
+	address, err := strconv.ParseUint(strings.TrimSpace(o.Address), 0, 64)
+	if err != nil {
+		return 0, 0, "", fmt.Errorf("invalid address %q: %w", o.Address, err)
+	}
+	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	if err != nil {
+		return 0, 0, "", mapBackendError(err)
+	}
+	defer artifact.Close()
+	applyDebugFile(artifact, o)
+	if artifact.Image != nil {
+		if entry, ok := artifact.Image.SymbolAt(address); ok && entry.Kind == symbol.SymbolFunction &&
+			entry.Size > 0 && address >= entry.Address && address < entry.Address+entry.Size {
+			return entry.Address, entry.Size, entry.Name, nil
+		}
+	}
+	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	if err != nil {
+		return 0, 0, "", mapBackendError(err)
+	}
+	var owner *core.FunctionBoundary
+	for index := range boundaries {
+		boundary := &boundaries[index]
+		if address < boundary.Address || address >= boundary.Address+boundary.Size {
+			continue
+		}
+		if owner == nil || boundary.Size < owner.Size {
+			owner = boundary
+		}
+	}
+	if owner == nil || owner.Size == 0 {
+		return 0, 0, "", fmt.Errorf("%w: 0x%x", ErrAddressNotInFunction, address)
+	}
+	name := owner.Name
+	if name == "" {
+		name = fmt.Sprintf("sub_0x%x", owner.Address)
+	}
+	return owner.Address, owner.Size, name, nil
 }
 
 // Disasm renders assembly for a region or function.

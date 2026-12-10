@@ -427,9 +427,28 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--func and --address are mutually exclusive"))
 	}
-	if (o.Address == "") != (o.Size == "") {
+	if o.Address != "" && o.Size == "" {
+		// --addr alone renders the whole function that contains the address.
+		input, inputErr := describe(path)
+		report.Input = input
+		if inputErr != nil {
+			return fail(report, schema.CodeInputNotFound, inputErr)
+		}
+		address, size, _, err := native.ResolveFunctionAt(ctx, path, native.Options{
+			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
+		})
+		if err != nil {
+			report.Input, _ = describe(path)
+			if errors.Is(err, native.ErrAddressNotInFunction) {
+				return fail(report, schema.CodeAddrUnmapped, err)
+			}
+			return fail(report, classify(err), err)
+		}
+		o.Address = fmt.Sprintf("0x%x", address)
+		o.Size = fmt.Sprintf("0x%x", size)
+	} else if o.Size != "" && o.Address == "" {
 		report.Input, _ = describe(path)
-		return fail(report, schema.CodeUsage, fmt.Errorf("--address and --size must be given together"))
+		return fail(report, schema.CodeUsage, fmt.Errorf("--size requires --addr"))
 	}
 	input, err := describe(path)
 	report.Input = input

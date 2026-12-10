@@ -81,36 +81,49 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 	if options.JQ == "" {
 		return root, nil
 	}
-	// strings --jq sees the strings array directly. Every other command sees
-	// the full envelope and keeps the old primary-list retry. keys is the one
-	// exception: on the array it would return [0], while an operator asking for
-	// keys wants the envelope's top-level names, as on every other command.
-	jqInput := any(root)
-	if options.Primary == "strings" && !strings.Contains(options.JQ, ".strings") && !wantsTopLevelKeys(options.JQ) {
-		if primary, ok := primaryArrayFor(root, options.Primary); ok {
-			jqInput = primary
+	run := func(expression string) ([]any, error) {
+		apply, err := compileJQ(normalizeJQExpression(expression))
+		if err != nil {
+			return nil, err
 		}
-	}
-	apply, err := compileJQ(normalizeJQExpression(options.JQ))
-	if err != nil {
-		return nil, err
-	}
-	values, err := apply(jqInput)
-	if err != nil && options.Primary == "strings" {
-		// The direct array scope is the strings contract. Envelope paths such
-		// as .strings[] remain accepted, so retry once on the full report.
-		values, err = apply(root)
-	} else if err != nil {
-		// A list command is most often queried as ".[] | .field". If the whole
-		// envelope does not support the expression, retry on its primary list.
-		if primary, ok := primaryArrayFor(root, options.Primary); ok {
-			if retried, retryErr := apply(primary); retryErr == nil {
-				values, err = retried, nil
+		input := any(root)
+		if options.Primary == "strings" && !strings.Contains(expression, ".strings") && !wantsTopLevelKeys(expression) {
+			if primary, ok := primaryArrayFor(root, options.Primary); ok {
+				input = primary
 			}
 		}
+		values, err := apply(input)
+		if err != nil && options.Primary == "strings" {
+			// The direct array scope is the strings contract. Envelope paths
+			// such as .strings[] remain accepted, so retry once on the full report.
+			values, err = apply(root)
+		} else if err != nil {
+			// A list command is most often queried as ".[] | .field". If the whole
+			// envelope does not support the expression, retry on its primary list.
+			if primary, ok := primaryArrayFor(root, options.Primary); ok {
+				if retried, retryErr := apply(primary); retryErr == nil {
+					values, err = retried, nil
+				}
+			}
+		}
+		return values, err
 	}
-	if err != nil {
-		return nil, err
+	expressions := []string{options.JQ}
+	if options.JQLines {
+		expressions = splitJQExpressions(options.JQ)
+	}
+	values := make([]any, 0)
+	for _, expression := range expressions {
+		part, err := run(expression)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, part...)
+	}
+	if options.JQLines && len(expressions) > 1 {
+		// One line per expression result; never re-collapse the answers into a
+		// jq comma expression, which binds inside a pipe.
+		return values, nil
 	}
 	switch len(values) {
 	case 0:
@@ -133,35 +146,9 @@ func wantsTopLevelKeys(expression string) bool {
 }
 
 // summarizeObject keeps the first and last samples of every array and leaves
-// the counters in stats untouched. It is the output-only --summary mode; a
-// command-level --detail summary still decides its own payload.
+// the counters in stats untouched. It is the output-only --summary mode.
 func summarizeObject(object map[string]any) {
-	summarizeValue(object, object, "")
-}
-
-func summarizeValue(value any, root map[string]any, prefix string) {
-	object, ok := value.(map[string]any)
-	if !ok {
-		return
-	}
-	for field, item := range object {
-		path := field
-		if prefix != "" {
-			path = prefix + "." + field
-		}
-		switch typed := item.(type) {
-		case []any:
-			if len(typed) > 6 {
-				sample := make([]any, 0, 6)
-				sample = append(sample, typed[:3]...)
-				sample = append(sample, typed[len(typed)-3:]...)
-				object[field] = sample
-				appendTruncated(root, path)
-			}
-		case map[string]any:
-			summarizeValue(typed, root, path)
-		}
-	}
+	schema.Summarize(object)
 }
 
 var jqDefaultShorthand = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^,}\s]+)`)

@@ -186,7 +186,8 @@ func TestSourceMapEngine(t *testing.T) {
 	}
 
 	mcpReport := callMCP(t, "reify_source", map[string]any{
-		"path": path, "function": "r6_second", "sourcemap": true, "store": store, "deterministic": true,
+		"path": path, "function": "r6_second", "sourcemap": true, "detail": "full",
+		"store": store, "deterministic": true,
 	})
 	cliJSON, _ := json.Marshal(info)
 	mcpJSON, _ := json.Marshal(sourceMapOf(t, mcpReport))

@@ -245,6 +245,13 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		}
 		delete(params.Arguments, "hex")
 	}
+	summary := false
+	if raw, ok := params.Arguments["summary"]; ok {
+		if err := json.Unmarshal(raw, &summary); err != nil || string(raw) == "null" {
+			return nil, &rpcError{Code: -32602, Message: "summary must be a boolean"}
+		}
+		delete(params.Arguments, "summary")
+	}
 	cacheOptions := service.Options{}
 	if raw, ok := params.Arguments["store"]; ok {
 		if err := json.Unmarshal(raw, &cacheOptions.ProjectStore); err != nil {
@@ -362,14 +369,18 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if maxSymbols == 0 {
 			maxSymbols = -1
 		}
+		// The body level never inlines data; the renderer's one-line note keeps
+		// the symbol and the references intact.
+		liftDetail := detail(args.Detail, "body")
+		codeOnly := args.CodeOnly || (args.Mode == "source" && liftDetail == "body")
 		report = service.Lift(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Mode: args.Mode, Func: args.Function,
 			Address: args.Address, Size: args.Size, Section: args.Section,
 			Callers: args.Callers, Callees: args.Callees, StrictBoundary: args.StrictBoundary,
-			CodeOnly: args.CodeOnly, MaxSymbols: maxSymbols,
+			CodeOnly: codeOnly, MaxSymbols: maxSymbols,
 			Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail, "body"))
+		report = service.ApplyDetail(report, liftDetail)
 	case "reify_source":
 		var args liftArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -379,18 +390,19 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if maxSymbols == 0 {
 			maxSymbols = -1
 		}
+		sourceDetail := detail(args.Detail, "body")
 		options := service.Options{
 			Timeout: args.timeout(), Mode: "source", Func: args.Function,
 			Address: args.Address, Size: args.Size, StrictBoundary: args.StrictBoundary,
-			CodeOnly: args.CodeOnly, MaxSymbols: maxSymbols, SourceMap: args.SourceMap,
-			ProjectStore: args.Store, Deterministic: args.Deterministic,
+			CodeOnly: args.CodeOnly || sourceDetail == "body", MaxSymbols: maxSymbols,
+			SourceMap: args.SourceMap, ProjectStore: args.Store, Deterministic: args.Deterministic,
 		}
 		report = service.Lift(ctx, args.Path, options)
 		if args.SourceMap {
 			service.FinalizeSourceMap(report)
 		}
 		report.Command = "source"
-		report = service.ApplyDetail(report, detail(args.Detail, "body"))
+		report = service.ApplyDetail(report, sourceDetail)
 	case "reify_trace":
 		var args traceArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -833,7 +845,10 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 	if hex {
 		schema.HexAddresses(object)
 	}
-	schema.MeasureOutput(object, report, false)
+	if summary {
+		schema.Summarize(object)
+	}
+	schema.MeasureOutput(object, report, summary)
 	return object, nil
 }
 
@@ -1852,6 +1867,7 @@ func tools() []map[string]any {
 
 func objectSchema(properties map[string]any, required []string) map[string]any {
 	properties["hex"] = map[string]any{"type": "boolean", "description": "write addresses and offsets as 0x strings; sizes and counts stay numeric"}
+	properties["summary"] = map[string]any{"type": "boolean", "description": "keep first/last samples, always keep key sections, and report omissions"}
 	properties["store"] = map[string]any{"type": "string", "description": "project and report cache directory; empty uses the user project store"}
 	properties["no_cache"] = map[string]any{"type": "boolean", "description": "bypass the project and report cache"}
 	properties["refresh"] = map[string]any{"type": "boolean", "description": "recompute and overwrite the cached answer"}

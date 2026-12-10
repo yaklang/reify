@@ -254,6 +254,19 @@ reify --help
 | `dump` | `section` 由地址回填 | `.bun` 内的范围不再输出空节名 |
 | `batch` | `--file PATH`、`--fail-fast` | 一个进程跑多条命令；`results[].report` 就是单命令信封 |
 
+### 第十二轮参数
+
+| 命令 | 新字段或参数 | 用途 |
+| --- | --- | --- |
+| `batch` | `--file` 后接 `--jq-lines EXPR` | 独立表达式不再被当成输入路径 |
+| `--jq` | `hex()` 接受 `0x` 字符串 | 与 `--hex` 可组合；错误信息给出可用形式 |
+| `--jq-lines` | 顶层逗号表达式 | `.xrefs|length, .coverage` 作为两个表达式逐行输出 |
+| `disasm` | `--addr A` 省略 `--size`；`--func 0xADDR`/`@0xADDR` | 自动反汇编地址所在函数 |
+| `source` | `--help` 列出 `--sourcemap`；`--detail body` 不内联数据 | body 用一行说明替代数据数组；映射参数可发现 |
+| `--summary` | 保留关键节与 `stats.sections_omitted` | `.text`、`.rodata`、`.data`、`.bun` 不再被隐藏 |
+| `xref` | `--help` 说明 `from`/`to` | 记录没有 `address` 字段 |
+| MCP | `summary` 参数 | 与 CLI 相同的样本、关键节与计数 |
+
 ### 第十一轮参数
 
 | 命令 | 新字段或参数 | 用途 |
@@ -342,7 +355,7 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 --sort name[:asc|desc]
 --limit N --offset N            # 对主列表分页；支持时 -1 表示全部
 --jq '.sections[] | .name'
---jq-lines [EXPR]               # 每行一个原始结果；EXPR 等价于 --jq EXPR（路径前后均可）
+--jq-lines [EXPR]               # 每行一个原始结果；EXPR 等价于 --jq EXPR（路径前后均可）；顶层逗号分隔多个表达式
 --summary
 --detail summary|body|full
 --save PATH                     # 先写完整报告，再应用 --detail
@@ -365,8 +378,8 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
 `stats.returned`、`stats.total`、`truncated:["instructions"]` 和
 `instructions_paged` 诊断。
 
-输出要能自证：函数记录带 `source`、`trusted`、`confidence`；xref 记录带
-`confidence`，扫描带 `coverage`；constants/strings/extract 带 `source`、
+输出要能自证：函数记录带 `source`、`trusted`、`confidence`；xref 记录用
+`from`/`to`（没有 `address` 字段）并带 `confidence`，扫描带 `coverage`；constants/strings/extract 带 `source`、
 `confidence`、`file_offset` 和 `section_offset`。抽样命令见
 [REVERSE-ENGINEERING-WORKFLOW.md](docs/REVERSE-ENGINEERING-WORKFLOW.md)。
 
@@ -401,8 +414,11 @@ reify xref "$FILE" --addr 0x3040 --sources insn --json --progress=false
 
 `--jq` 使用完整信封路径（`.extract.string_value`、`.sections[]`）；表达式在
 信封上失败时，会在主列表上重试。`--jq keys` 在任意命令返回信封顶层字段名；
-`strings` 只有这一表达式走信封，其余仍用数组直接作用域。`--summary` 在 text
-模式先打印首尾样本，再逐行打印全部 `stats.*`，含嵌套 `stats.boundaries.*`。
+`strings` 只有这一表达式走信封，其余仍用数组直接作用域。`--jq-lines` 按顶层
+逗号拆分多个表达式，每个结果一行。`--summary` 保留首尾样本；对 `sections`
+还保留 `.text`、`.rodata`、`.data`、`.bun`，并在 `stats.sections_omitted`
+给出省略数。text 模式先打印样本，再逐行打印全部 `stats.*`，含嵌套
+`stats.boundaries.*`。
 `--hex` 只改表示：大小、长度、计数和 flags 仍是数字。`--jq 'hex(.address)'`
 和 `--jq '.address | hex'` 在查询内格式化单个值。旧拼写保留规范别名：
 `sections[]` 同时有 `vaddr`/`address` 与 `offset`/`file_offset`；`strings[].size`
