@@ -202,26 +202,18 @@ func TestSourceMapCacheMissing(t *testing.T) {
 	// A plain source render caches the text without a sourcemap.
 	runCLI(t, "source", path, "--func", "r6_second", "--store", store, "--deterministic", "--json")
 
+	// A cache entry written without a sourcemap is rebuilt on demand. The
+	// rebuilt answer carries the map and replaces the old entry.
 	cached := runCLI(t, "source", path, "--func", "r6_second", "--sourcemap", "--store", store, "--deterministic", "--json")
-	if cache := cached["cache"].(map[string]any); cache["hit"] != true {
-		t.Fatalf("expected a cache hit: %v", cache)
+	if cache := cached["cache"].(map[string]any); cache["hit"] != false {
+		t.Fatalf("expected a rebuild, not a stale hit: %v", cache)
 	}
 	info := sourceMapOf(t, cached)
-	if info["available"] != false || info["reason"] != "cache_missing" {
-		t.Fatalf("sourcemap: %v", info)
+	if info["available"] != true {
+		t.Fatalf("sourcemap after rebuild: %v", info)
 	}
-	if lines, _ := info["lines"].([]any); len(lines) != 0 {
-		t.Fatalf("cache miss returned lines: %v", info["lines"])
-	}
-	found := false
-	for _, item := range cached["diagnostics"].([]any) {
-		diagnostic := item.(map[string]any)
-		if diagnostic["code"] == "sourcemap_unavailable" && strings.Contains(fmt.Sprint(diagnostic["message"]), "--refresh") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("diagnostics: %v", cached["diagnostics"])
+	if lines, _ := info["lines"].([]any); len(lines) == 0 {
+		t.Fatal("rebuilt sourcemap has no lines")
 	}
 
 	refreshed := runCLI(t, "source", path, "--func", "r6_second", "--sourcemap", "--refresh", "--store", store, "--deterministic", "--json")
@@ -270,15 +262,15 @@ func TestTraceLineCacheMissing(t *testing.T) {
 	plainStore := t.TempDir()
 	runCLI(t, "source", path, "--func", "r6_second", "--store", plainStore, "--deterministic", "--json")
 	code, raw, stderr := runCommandRaw(t, "trace", path, "--func", "r6_second", "--line", strconv.Itoa(number), "--store", plainStore, "--deterministic", "--json")
-	if code != 4 || !strings.Contains(stderr, "cache_missing") {
-		t.Fatalf("cache-missing trace rc=%d stderr=%s", code, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("trace without code-only rc=%d stderr=%s", code, stderr)
 	}
 	var report map[string]any
 	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatal(err)
 	}
-	if info, _ := report["error"].(map[string]any); info["code"] != "sourcemap_unavailable" {
-		t.Fatalf("error: %v", report["error"])
+	if info := traceInfo(t, report); len(info["instructions"].([]any)) == 0 {
+		t.Fatalf("trace after automatic sourcemap rebuild: %v", info)
 	}
 
 	refreshed := runCLI(t, "trace", path, "--func", "r6_second", "--line", strconv.Itoa(number), "--store", plainStore, "--refresh", "--deterministic", "--cache-status", "--json")

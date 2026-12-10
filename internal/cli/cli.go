@@ -253,16 +253,16 @@ calling convention, argument registers/stack slots and widths, and the return
 register; --line-addresses appends the first machine address of each line.
 `,
 	"trace": `usage: reify trace <file> --addr 0xADDR [--json]
-       reify trace <file> --func NAME|0xADDR --line N [--store DIR] [--json]
+       reify trace <file> --func NAME|0xADDR --line N [--code-only] [--store DIR] [--json]
 
 Trace one address or one pseudo-source line back to machine bytes.
 --addr reports the instruction encoding, file offset, owning function and
 section. --func/--line reads the cached source render and reports every
-instruction behind that line; --refresh re-renders it. A label or blank line
-resolves to the next emitting line; a declaration reports
-sourcemap_unavailable instead of guessing. A source
-cached before the sourcemap layer existed returns sourcemap_unavailable with
-reason cache_missing; it never returns an empty instruction list.
+instruction behind that line; --refresh re-renders it. --code-only selects
+body-only line numbering. Without it, trace retries the code-only render when
+the plain line is a declaration; a label or blank line resolves to the next
+emitting line. A source cached before the sourcemap layer existed is rebuilt,
+not returned as an empty instruction list.
 `,
 	"disasm": `usage: reify disasm <file|--file PATH> [--func NAME|0xADDR|@0xADDR | --addr|--address A [--size N] | --range A-B | --funcs A,B | --func-file PATH | --all]
                    [--annotate calls,imports,strings] [--annotate-only]
@@ -509,7 +509,7 @@ var commandExamples = map[string][]string{
 	"calls":     {"reify calls /bin/ls --func main", "reify calls /bin/ls --all --limit 50", "reify calls /bin/ls --func main --reverse"},
 	"verify":    {"reify verify /bin/ls --addr 0x401000", "reify verify app.exe --addr 0x140001000 --json"},
 	"table":     {"reify table /bin/ls --addr 0x2000 --stride 32 --count 8 --field name:ptr@0 --field value:u64@8", "reify table app.exe --addr 0x140010000 --stride 16 --count 4 --field id:u32@0 --field ptr:ptr@8 --json"},
-	"structs":   {"reify structs /bin/ls", "reify structs app.exe --min-fields 2 --max-structs 50", "reify structs app.exe --struct recovered_1 --json"},
+	"structs":   {"reify structs /bin/ls", "reify structs app.exe --min-fields 2 --max-structs 50", "reify structs app.exe --struct recovered_0x20 --json"},
 	"lift":      {"reify lift /bin/ls --mode asm --func main", "reify lift /bin/ls --mode source --func main --code-only", "reify lift app.exe --mode ssair --func 0x140001000 --json"},
 	"disasm":    {"reify disasm /bin/ls --func main", "reify disasm app.exe --addr 0x140001000 --size 64 --annotate calls,strings"},
 	"functions": {"reify functions /bin/ls --limit 20", "reify functions app.exe --check-boundary", "reify functions app.exe --addr 0x140001000 --json"},
@@ -572,7 +572,7 @@ Commands:
 	fmt.Fprint(w, `
 Common tasks (problem -> command):
   find entry / main                 reify entry <file>
-  who references a string           reify strings <file> --with-refs
+  who references a string           reify xref <file> --from-strings TEXT --with-values
   enumerate strings                 reify strings <file> [--min-len N] [--section NAME]
   find any value by content         reify search <file> --value VALUE [--substring|--regex]
   disassemble one function          reify disasm <file> --func NAME
@@ -599,7 +599,7 @@ Common flags:
                       top-level commas split separate expressions
   --summary           keep counts and first/last samples of large lists
   --detail LEVEL      summary, body or full
-  Unknown flags are ignored with a warning that names the likely typo.
+  Unknown flags are usage errors; a close name suggests the intended flag.
 
 Backends:
   native ELF/PE/Mach-O/COFF/ar  -> yaklang common/yak/reify

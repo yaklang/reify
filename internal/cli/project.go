@@ -35,6 +35,10 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		return usageFail("project", env, *jsonOut, fmt.Errorf("project requires a subcommand\nusage: reify project create|list|stats|gc|clear|analyze|read"))
 	}
 	subcommand, rest := positionals[0], positionals[1:]
+	if subcommand == "read" && !*jsonOut {
+		// A saved view is source text by default; --json keeps the envelope.
+		f.defaultOutputFormat("text")
+	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
 		return usageFail("project", env, *jsonOut, err)

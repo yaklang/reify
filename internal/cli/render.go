@@ -725,10 +725,8 @@ func renderProjectAnalyze(report *schema.Report, w io.Writer) {
 }
 
 func renderProjectRead(report *schema.Report, w io.Writer) {
-	function, _ := projectField(report, "function").(map[string]any)
-	fmt.Fprintf(w, "project:  %s\nfunction: %s (0x%x)\nmode:     %s cache_hit=%v\n---\n",
-		projectString(report, "project_id"), function["name"], numberInt(function["address"]),
-		projectString(report, "mode"), projectField(report, "cache_hit"))
+	// Text is the default output: a caller redirects it to a .c file. The
+	// envelope stays available with --json.
 	text, _ := projectField(report, "text").(string)
 	fmt.Fprint(w, text)
 	if !strings.HasSuffix(text, "\n") {

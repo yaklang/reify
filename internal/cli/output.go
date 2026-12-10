@@ -242,7 +242,13 @@ func filterObjectArrays(object map[string]any, filters []string, primary string)
 		return
 	}
 	if array, ok := value.([]any); ok {
-		setPath(object, key, filterArray(array))
+		kept := filterArray(array)
+		setPath(object, key, kept)
+		if key == "table.rows" {
+			if table, ok := object["table"].(map[string]any); ok {
+				table["count"] = len(kept)
+			}
+		}
 	}
 }
 

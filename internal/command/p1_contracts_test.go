@@ -83,8 +83,12 @@ func TestTableFilterAppliesToNestedRows(t *testing.T) {
 		t.Skip("table fixture address has no rows")
 	}
 	filtered := runCLI(t, append(base, "--filter", "val=999999999")...)
-	if rows := filtered["table"].(map[string]any)["rows"].([]any); len(rows) != 0 {
+	table = filtered["table"].(map[string]any)
+	if rows := table["rows"].([]any); len(rows) != 0 {
 		t.Fatalf("--filter was ignored for table.rows: %d rows", len(rows))
+	}
+	if count := table["count"].(float64); count != 0 {
+		t.Fatalf("table.count=%v after filter, want 0", count)
 	}
 }
 

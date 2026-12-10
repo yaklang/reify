@@ -89,6 +89,20 @@ func TraceLine(ctx context.Context, path string, o Options) *schema.Report {
 	rendered := cachedReport(ctx, "lift", path, o, func() *schema.Report {
 		return LiftUncached(ctx, path, o)
 	})
+	// A caller with a line number from the code-only form must not need an
+	// undocumented flag. If the plain render cannot supply the line, render
+	// the code-only form and use its map instead.
+	if !sourceLineUsable(rendered, o.TraceLine) {
+		retry := o
+		retry.CodeOnly = true
+		alternate := cachedReport(ctx, "lift", path, retry, func() *schema.Report {
+			return LiftUncached(ctx, path, retry)
+		})
+		if sourceLineUsable(alternate, o.TraceLine) {
+			rendered = alternate
+			o = retry
+		}
+	}
 	cacheStatus := mergeCacheOptions(ctx, o).CacheStatus
 	report := traceReport(rendered, cacheStatus)
 	if rendered.Error != nil || !rendered.OK {
@@ -163,6 +177,19 @@ func TraceLine(ctx context.Context, path string, o Options) *schema.Report {
 // traceReport copies the image identity of a source render into a trace
 // envelope. The source payload (pseudo-C, functions, symbols, data files) stays
 // behind: a trace answers one line or one address, not the whole program.
+func sourceLineUsable(report *schema.Report, line int) bool {
+	if report == nil || report.Error != nil || !report.OK || report.SourceMap == nil || !report.SourceMap.Available {
+		return false
+	}
+	for _, item := range report.SourceMap.Lines {
+		if item.Line != line {
+			continue
+		}
+		return len(item.Instructions) > 0 || isCodeLabel(item.Text)
+	}
+	return false
+}
+
 func isCodeLabel(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {

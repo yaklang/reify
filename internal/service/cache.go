@@ -455,16 +455,21 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		meta, metaOK := readReportMeta(reportMetaPath(reportPath))
 		if metaOK && meta.Key == key && meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
 			if cached, ok := readCachedReport(reportPath); ok {
-				if o.CacheStatus || o.SourceMap {
-					cached.Cache = &schema.CacheInfo{
-						Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
-						AnalyzerVersion: analyzer, LoaderVersion: loader,
+				// A cache entry written before the sourcemap layer has no map.
+				// A caller that asked for one must get a real rebuild, and the
+				// rebuild rewrites the same key with the map.
+				if !o.SourceMap || (cached.SourceMap != nil && cached.SourceMap.Available) {
+					if o.CacheStatus || o.SourceMap {
+						cached.Cache = &schema.CacheInfo{
+							Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
+							AnalyzerVersion: analyzer, LoaderVersion: loader,
+						}
 					}
+					if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
+						cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
+					}
+					return cached
 				}
-				if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
-					cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
-				}
-				return cached
 			}
 		}
 	}
