@@ -1,80 +1,95 @@
-# zword 设计借鉴与可执行清单
+# zword 设计借鉴与可执行清单（第二轮）
 
-评审对象：zword 0.2.0（Rust，Apache-2.0），`docs/architecture.md`、`docs/agent-workflow.md`、`benchmarks/`。
-对照对象：reify 0.1.0（Go facade）+ `yaklang/common/yak/reify`（引擎）。
+评审对象：zword 0.2.0（Rust，Apache-2.0），`docs/architecture.md`、`docs/agent-workflow.md`、`src/{ir,ssa,decompile,decomp_store}.rs`。
+对照对象：reify `203fa5b2c6` + `yaklang/common/yak/reify`（HEAD `8132234e9c`）。
 日期：2026-12-10。本文只评审，不改代码。
 
 ## 0. 结论
 
-zword 值得借鉴的不是“Rust 更快”，而是四件事：
+zword 值得借鉴的仍是四件事：持久化产物图、答案级证据模型、快慢分离、有界回复。第二轮补一个更重要的结论：
 
-1. **持久化产物图**：镜像、函数图、IR/SSA、伪代码、状态都有内容寻址 ID，可断点续跑、可多进程认领、可重启后按 ID 回读。
-2. **答案级证据模型**：每个答案带 `status`（complete/partial/unsupported/failed）、`inferred[]`、`partial_reasons`、`evidence`，并明确说“缺行不等于不存在”。
-3. **快慢分离**：`sweep-prepare` 只做发现，`sweep-run` 分片深化；单函数 one-call 工具不需要完整 sweep。
-4. **有界回复**：单页 128/256 条、固定分页、pinned ID，MCP 多客户端共享一个 store。
+**我们的分层 IR 并不比 zword 多。** reify 是 ASM → LowIR → YakSSA（HIR 指令集）→ C，官方文档称“三层表示”；`ssair` 是 SSA 的文本，不是独立层。zword 是 graph → IR → SSA → HIR → 伪代码，四层都可独立落库、按 artifact ID 回读。我们的优势在 LowIR 的架构中立边界与 13 个 parser，不在层数。
 
-reify 的强项是入口层收敛：CLI/MCP 共用 `internal/service`，有等价性测试；zword 的命令面更宽，但 CLI/MCP 的边界没有这类约束。reify 不应为了“对齐”而复制 zword 的全部格式与工具面；应按下面的收益/成本顺序补四个缺口：单函数性能路径、批处理接口、每函数状态、持久化存储。
+速度方面，本轮快照修复了三个问题：`source` 聚焦路径从分钟级降到 0.32–0.38 s；tmux/ffmpeg main 的 `resolveMember` 栈溢出已修；大初始化器默认外置。但批量反编译仍慢 20–100 倍，这是现在最大的性能缺口。
 
-## 1. 分层对照
+## 1. 多层 IR 对比
 
-zword 文档中的分层：artifact graph → image loaders → code discovery → semantic frontends → decompiler → durable analysis → interfaces。
+### 1.1 reify 的层
 
-| 层 | zword | reify 现状 | 差距 |
+| 层 | 表示 | 职责 | 独立使用 |
 |---|---|---|---|
-| artifact graph | 内容寻址的镜像/函数图/IR/伪代码节点，`binary_id` 与 artifact ID | `schema.Report` 一次性返回；引擎有 `project.Store`（SQLite，`Import/Open/OpenID/Reimport/List`），CLI 不暴露 | **缺接口层**；引擎有存储，产品没有 |
-| image loaders | ELF/PE/Mach-O/COFF/ar/firmware/DMG/APFS/dyld cache | ELF/PE/Mach-O/COFF/ar + Java；`loader/` 分包 | 格式面窄，但不是当前瓶颈 |
-| code discovery | 独立阶段，记录候选与未探索区间；`sweep-prepare` | `asm2lowir.Discover` 一次完成；`BoundaryStats` 只有计数 | 缺“未探索区间”这一等公民 |
-| semantic frontends | x86-64/AArch64/i386/ARM32/ARM64e + CIL/DEX/JVM/WASM | x86-64/AArch64/ARM32 等 + Java（javajive） | 缺 CIL/DEX/WASM；按需求再加 |
-| decompiler | IR→SSA→C，逐行字节 provenance | `asm2lowir→lowir2ssa→ssa2source`，有 provenance | 层数相同，单位成本不同 |
-| durable analysis | per-function 发现/IR/伪代码/状态落盘、可续跑、可认领 | 只有 `project.Store` 的镜像级保存；没有 per-function 状态与认领 | **最大结构差距** |
-| interfaces | CLI + stdio/HTTP MCP，同一引擎，有界回复，pinned 分页 | CLI + stdio MCP，同一 service；无 store、无 pin、无 HTTP | MCP 并发与分页落后 |
+| ASM | `core.Disassembly{Text, Instructions}` | 人读反汇编；不进入语义 | `lift --mode asm`、`disasm` |
+| LowIR | `core.LowIR`（Function/Block/Instruction，显式寄存器/内存/效果，`Address`） | 机器级、具体结构、统一 opcode | `lift --mode lowir`；`lowirtext` |
+| YakSSA/HIR | `ssa.Program`；寄存器在支配边界插 Phi，内存槽不插 Phi | 高层值关系、平台分析生态 | `lift --mode ssair`；`ssairtext` |
+| source | C 文本（`ssa2source` → `csource`） | 结构化、命名、类型、数据外置 | `lift --mode source` |
 
-一句话：reify 的**解析分层**不比 zword 少；少的是**产物层**（artifact graph + durable analysis）与**答案层**（状态/证据/分页）。
+### 1.2 zword 的层
 
-## 2. 性能规则对照
-
-任务列出的六条规则，逐条对照：
-
-| 规则 | zword 做法 | reify 现状 | 证据 |
+| 层 | 表示 | 职责 | 独立使用 |
 |---|---|---|---|
-| immutable snapshots | `zword import` 捕获内容寻址快照，后续按 `binary_id` 读，不依赖原文件 | 每次调用重新打开路径；`input.sha256` 只做标识，不做快照 | `explain` 每次重载；node `sections` 4.12 s |
-| bounded range reads | 按页读、按范围读；store 里读 artifact 页 | `core.ByteReader` 有分页缓存与 `Slice`（`core/reader.go`），但 CLI 仍物化整镜像与索引 | `reify sections node` 89.5 MiB |
-| compact intervals/bitsets | sweep 区间、覆盖范围、未探索字节用紧凑区间表示 | `Coverage` 只有计数与 `complete/truncated`；无区间集合 | `schema.Coverage` |
-| 分离快速发现与深度提升 | `sweep-prepare` 发现候选；`sweep-run` 分片深化；one-call 工具按需准备 | 一次调用完成发现+解析+SSA+渲染；没有“只发现”接口 | `functions` 与 `source` 都重跑发现 |
-| 优先级调度 | `--workers`、候选 deadline、跨进程 claim、`preparing` 后后台继续 | 无调度器；`LiftStream` 有 batch/workers，但 CLI 不暴露 | `stream.go` 有 workers；CLI 无 |
-| 缓存键含引擎版本 | artifact 带 `analyzer_version`、`ir_schema_version`、`ssa_schema_version`；store 升级前要求复制 | 无缓存键；`reify version` 有 build 信息，但结果不复用 | zword artifact 头 |
+| graph | `FunctionGraph`/`InstructionRecord`，原始字节 | 代码发现与可达图 | `analyze`、`sweep-*` |
+| IR | `FunctionIr`；`InstructionIr{address,size,bytes,status,effects}` | 语义效果、架构 lifter、字节证据 | `read-semantic-document ir` |
+| SSA | `FunctionSsa{blocks,definitions,status,issues}` | IR→SSA 绑定 | `read-semantic-document ssa` |
+| HIR | `hir::Function{insns,blocks,values,vars,origins,...}` | 剪枝 SSA、结构化、来源表 | `read-semantic-document hir` |
+| 伪代码 | 渲染器 + 逐行 provenance token | C 文本与可重放证据 | `read-decompilation` |
 
-补充两条 zword 做对、reify 没做的工程规则：
+### 1.3 逐项判定
 
-- **回复有界**：`functions` 128/页、`strings`/`xrefs` 256/页。代价是枚举慢（见对比文档 §2.2），但单次内存可控。
-- **one-call 路径不需要完整 sweep**：`find-function`、`decompile`、`callers`、`xrefs` 都可在 2 s 预算内返回，超时就返回 `preparing` 而不是阻塞。
+| 维度 | 判定 | 依据 |
+|---|---|---|
+| 层数 | **zword 更多** | reify 3 个表示层；zword graph+IR+SSA+HIR+伪代码 |
+| LowIR 边界 | **reify 更好** | 统一 opcode；13 parser 产出相同形状；效果位显式 |
+| 架构中立性 | **reify 更好** | LowIR 小 opcode 集 + Frame/Registers/Canary；zword IR 枚举含 Aarch64/X86/ARM32 专有 op |
+| SSA 通用性 | **reify 更好** | YakSSA 跨语言；`ssamachine` 副表保持 SSA 机器无关；zword SSA/HIR 是 native 专用 |
+| 独立 HIR | **zword 更好** | zword SSA 与 HIR 分开；reify 结构化在 `ssa2source` |
+| 每层落库 | **zword 更好** | IR/SSA/HIR/伪代码都有 artifact ID；reify 只有 SSA 有 ssadb |
+| 源字节证据 | **zword 明显更好** | IR `bytes`、HIR `Insn.address/size` + origin、伪代码 token；reify LowIR 只有 Address |
+| 部分恢复状态 | **zword 更好** | 每层 Complete/Partial/Unsupported/Failed 或 Exact/Partial/Opaque |
+| 增量/续跑 | **zword 更好** | per-function 文档、resume、claims |
+| 内存 SSA | **zword 更好** | `MemId` 可 Phi；reify 内存槽不插 Phi |
+| 前端宽度 | **zword 更宽** | native + CIL/DEX/JVM/WASM + 固件 |
+| 文本往返 | **持平** | reify 可正向往返；zword 靠 pin 重放 |
+| 诊断 | **zword 更结构** | issues/assumptions/partial reasons |
+
+结论：我们更好的 4 点是 LowIR 边界、架构扩展点、SSA 通用性、层可独立调用；zword 更好的 5 点是层数、每层落库、字节证据、部分恢复状态、内存 SSA。把“层数多”当作优势不成立。
+
+## 2. 性能规则对照（更新）
+
+| 规则 | zword | reify 现状 | 新证据 |
+|---|---|---|---|
+| immutable snapshots | `import` 内容寻址，按 `binary_id` 读 | 每次按路径重开；`sha256` 只做标识 | 冷启动仍 18.6–115.3 ms |
+| bounded range reads | 按页读；store 读 artifact 页 | `ByteReader` 有分页缓存；CLI 仍物化整镜像与索引 | `sections` 38–49 MiB vs 8–9 MiB |
+| compact intervals/bitsets | sweep 区间/未探索字节 | Coverage 只有计数 | 未变 |
+| 快慢分离 | `sweep-prepare` / `sweep-run` | 一次调用完成发现+解析+SSA+渲染 | 全量仍是单命令管线 |
+| 优先级调度 | workers、deadline、claim、后台 preparing | `LiftStream` 有 workers；CLI 不暴露 | 批量 workers=1；无 deadline |
+| 缓存键含引擎版本 | artifact 带 analyzer/schema 版本 | 无缓存键 | 未变 |
+
+本轮变化：
+
+- **聚焦 source 快路径已做**：`aeddb4d` 复用 decoded counts、聚焦 source 单 batch。ls main 26.0→0.321 s，curl main 491→0.374 s，ffmpeg 0x11830 >600→0.382 s。
+- **栈溢出已修**：tmux/ffmpeg main 从 rc=2 变成 rc=0（5.04 s / 4.28 s）。
+- **大初始化器默认外置**：`b8f000e`；输出体积下降，但 20 函数编译率未复测。
+- **批量路径未变**：git 1,373.7 s，zword 20.78 s（66x）；tmux 514.3 s vs 5.13 s（100x）。表中 reify 全量取首跑 1 次。
 
 ## 3. 证据与置信度模型
 
-zword 的答案结构（`docs/agent-workflow.md`）：
+| 字段 | zword | reify | 差距 |
+|---|---|---|---|
+| 答案状态 | complete/partial/not_found/ambiguous/preparing/unsupported/failed | `ok` + diagnostics + error.code | 缺统一枚举 |
+| 每层状态 | Analysis Complete/Partial；Lift Exact/Partial/Opaque；SSA/HIR Complete/Partial/Unsupported/Failed | 无 | 缺每层状态 |
+| 推断清单 | `inferred[]` | 行级 confidence/trusted | 缺答案级清单 |
+| 缺失原因 | `partial_reasons`（bytes/reason） | coverage.complete/truncated/note | 缺数量与区间 |
+| 字节证据 | IR bytes、HIR Insn、伪代码 token | ASM 文本；LowIR/SSA 无 | 明显落后 |
+| pinned 分页 | artifact/index ID | offset/limit | 数据变化会漂移 |
 
-| 字段 | 作用 | reify 对应 |
-|---|---|---|
-| `status` = complete / partial / not_found / ambiguous / preparing / unsupported / failed | 答案级状态 | `ok` + `diagnostics` + `error.code`；没有统一状态枚举 |
-| `partial` / `partial_reasons`（含 `bytes`、`unreached_executable_bytes`） | 说明缺什么、缺多少 | `coverage.complete/truncated/note` |
-| `inferred[]` | 哪些键是推断的 | 行级 `confidence`、`trusted`；没有答案级 `inferred[]` |
-| `named_by` / `name_inferred_from` | 名字来源 | `Function.source`、`confidence` |
-| `evidence`（可选，逐行字节） | 行级 provenance | `instructions[]` 有地址/字节；伪 C 行没有逐行 pin |
-| pinned ID（`artifact_id`、`index_id`） | 分页期间结果不变 | `--offset/--limit` 无快照，数据变了结果就变 |
-
-reify 已经有的：`confidence: exact|heuristic`、`trusted`、`source: symbol|eh_frame|scan`、`diagnostics[]`、`coverage{complete,truncated,note}`。
-缺的：**答案级状态**、**推断键清单**、**每函数状态**、**pinned 分页**。
-
-对齐建议（不引新概念，只补字段）：
+建议新增字段（不引新概念）：
 
 ```json
 {
   "status": "partial",
-  "inferred": ["function.name", "function.size"],
+  "inferred": ["function.name"],
   "partial_reasons": [{"reason": "unreached_executable_bytes", "bytes": 5878}],
-  "functions": [
-    {"address": "0x3580", "status": "complete", "name": "sub_0x3580", "name_inferred_from": "entry_call"}
-  ]
+  "functions": [{"address": "0x3580", "status": "complete", "name_inferred_from": "entry_call"}]
 }
 ```
 
@@ -82,213 +97,179 @@ reify 已经有的：`confidence: exact|heuristic`、`trusted`、`source: symbol
 
 | 能力 | zword | reify |
 |---|---|---|
-| 镜像快照 | `zword import`，`binary_id` | 无（每次读路径） |
-| 函数发现结果 | `sweep-prepare` 持久化候选与未探索区间 | 无 |
-| per-function IR/SSA | 有，按 artifact ID 保存 | 引擎 `project.SaveSSA` 有；CLI 无 |
-| per-function 伪代码 | 有，`read-decompilation` | 无 |
-| per-function 状态 | complete/partial/unsupported/failed/pending | 无 |
-| 断点续跑 | `sweep-run` 重复调用继续未完成候选 | 无 |
-| 多进程共享 | 同一 store，磁盘 claim 不同候选 | 无 |
-| 重启后按 ID 回读 | 有，原文件可离线 | 无 |
-| 存储体积（实测 node） | 186.2 MB | 0（无 store） |
+| 镜像快照 | `import`，`binary_id` | 无 |
+| 每层文档 | IR/SSA/HIR/伪代码按 artifact ID | 只有 SSA（ssadb）；LowIR/ASM 不入库 |
+| 每函数状态 | 有 | 无 |
+| 断点续跑 | `sweep-run` | 无 |
+| 多进程共享 | 同一 store + 磁盘 claim | 无 |
+| 重启回读 | 有，原文件可离线 | 无 |
+| 存储体积（node） | 186.2 MB | 0 |
 
-reify 引擎里已经有 `common/yak/reify/project`：`OpenStore`、`Import`、`OpenID`、`Reimport`、`List`、`SaveSSA`。缺的是：
-
-1. facade/CLI 的 `--store` 与 `--project`；
-2. per-function 状态列与“未完成候选”表；
-3. 跨进程 claim（SQLite 事务即可，不必引入新数据库）；
-4. artifact ID 的稳定命名（内容哈希 + 引擎版本）。
+引擎里已有 `common/yak/reify/project`（`OpenStore/Import/OpenID/Reimport/List/SaveSSA`）。缺的是 facade 的 `--store`、per-function 状态表、claim、artifact ID 命名。
 
 ## 5. MCP 对照
 
 | 项 | zword | reify |
 |---|---|---|
-| 传输 | stdio + loopback Streamable HTTP | 仅 stdio |
-| 并发客户端 | HTTP 模式共享一个 worker pool；stdio 多进程共享 store | 每客户端一个进程，无共享状态 |
-| 相同请求合并 | 有（HTTP 模式） | 无 |
-| 分页 | 固定 128/256，pinned ID | `--limit/--offset`，无 pin |
-| 后台继续 | 预算耗尽返回 `preparing`，后台继续准备 | 超时直接失败 |
-| CLI/MCP 同一定义 | 同一引擎，工具面更宽 | 一个 `command.Spec` 目录 + 等价性测试，**这一项 reify 更强** |
-| 路径约束 | `--import-root` 限定可读目录；HTTP 必须 bearer token | 工具参数直接收路径，无根目录约束 |
-| 工具数量 | 远宽于 reify（含固件、Apple、PlayStation、调试器） | 24 个数据命令 |
+| 传输 | stdio + loopback HTTP + bearer token | 仅 stdio |
+| 并发 | HTTP 共享 worker pool；stdio 共享 store | 每客户端一进程，无共享 |
+| 路径约束 | `--import-root` 限定可读目录 | 工具参数直接收路径 |
+| 分页 | 固定 128/256 + pinned ID | offset/limit，无 pin |
+| 后台继续 | 预算耗尽返回 `preparing` | 超时失败 |
+| CLI/MCP 同一定义 | 同一引擎 | 一个 `command.Spec` + 等价性测试（我们更强） |
 
-reify 不需要把工具面铺到 zword 的规模；需要的是 HTTP 传输、共享 store、pinned 分页三件事。CLI/MCP 等价性不要退回。另建议补 `--import-root` 一类的路径约束：MCP 客户端不应能读任意路径。
+reify 需要的是 HTTP、共享 store、pinned 分页、`--import-root`；不需要扩到 100+ 工具。
 
-## 6. 可执行清单（按收益/成本排序）
+## 6. 可执行清单（按收益/成本重排）
 
-成本按“1 人日 ≈ 1”估算；收益用本次实测数字。
+### 已完成 / 已修复（本快照）
 
-### P0-BUG：`resolveMember` 递归加环检测（最高优先）
+- `resolveMember` 递归环检测：tmux/ffmpeg main 不再栈溢出（rc=0）。
+- 聚焦 source 单 batch：ls main 0.321 s、curl main 0.374 s、ffmpeg 0x11830 0.382 s。
+- 大初始化器默认外置：`--code-only` 可用，输出体积下降。
+- `batch` 命令：一次进程跑最多 1000 个命令请求（不共享镜像，不是全函数批量）。
 
-- 位置：`yaklang/common/yak/reify/core/ssa2source/csource/emit_ssa.go:2528/2533/2566`。
-- 现象：`reify source /usr/bin/tmux --address 0x5190 --size 8622` 在 5 s 后 `fatal error: stack overflow`，rc=2，峰值 RSS 1.09 GiB；`/usr/bin/ffmpeg` 的 main 0x9600 同样复现。当前 e752778 构建仍复现，a15d967 也能复现。
-- 改法：`resolveMember` 增加 visited 集合（按 `(value id, depth)` 或 `(struct, offset)`）；限制成员链深度；命中环时返回一个占位成员并记 `diagnostic`。
-- 预期：2/6 个 main 从崩溃变为可返回；这是正确性问题，不是性能问题。
-- 风险：环检测后输出会少字段；用 `partial` 状态标注而不是报错。
-- 成本：0.5–1 人日 + 回归测试（tmux/ffmpeg main）。
+### A1：批量反编译吞吐（最高优先，成本中高）
 
-### P0：单函数路径改用批处理 compile unit（收益最高，成本中）
+- 位置：`yaklang/common/yak/reify/stream.go`（`LiftStream`）、`decompile-all` 批量入口。
+- 证据：git 1,373.7 s vs zword 20.78 s（66x）；tmux 514.3 s vs 5.13 s（100x）；ffmpeg 100.1 s vs 1.20 s（83.5x）。
+- 现状：聚焦路径已快，但 `LiftStream` 的多 batch 路径未变。批量差距不是进程启动，是每函数 SSA/渲染成本。
+- 改法：先 profile git/tmux 的 batch（CPU + alloc），确认是 pass-1、SSA 构建还是渲染；再决定是否把聚焦路径的“复用 decoded counts / 单 batch”推广到 `LiftStream`。
+- 预期：把 20–100x 降到 10x 以内；这是当前最大的收益项。
+- 风险：批量与聚焦的 pass 集不同，输出会变。
+- 成本：3–5 人日（含 profile）。
 
-- 位置：`yaklang/common/yak/reify/reify.go`（`Lift`）、`source_limits.go:52`、`stream.go`。
-- 现状：单函数 `source --func` 与 `LiftStream` 走不同路径。`sourceBudget` 在渲染前对 `parsed.IR.Functions` 逐函数调用 `asm2lowir.DisassembleBatch` 重新计数（`source_limits.go:52`），是一次明确的二次反汇编。
-- 证据：ls main 单函数 26.0 s，而 `LiftStream` 反编译全部 340 个函数只用 11.98 s；curl main 491 s vs 全部 171 个函数 27.4 s；ffmpeg 0x11830 >600 s vs 全部 306 个函数 95.9 s；tmux/ffmpeg main 在 5 s 内栈溢出（需要 P0-BUG 先修）。
-- 改法：单函数也走 `streamSSAOrSource` 的单 batch 快路径；计数复用 `parsed` 已有的指令数，不再二次 `DisassembleBatch`。先 profile 确认 `source_limits.go` 与 pass-1 各自的占比。
-- 预期：病态函数从 26–600 s 降到与批量单函数同一量级（目标 <1 s）；MCP 单函数调用不再触发分钟级等待。
-- 风险：单函数可能依赖跨函数摘要；若 `Lift` 与 `LiftStream` 的 pass 集不同，砍掉会改变部分输出。用 `--fast` 语义做开关，并把“二次反汇编”和“pass-1”分开测量后再决定。
-- 成本：2–3 人日 + 1 次 profile。
+### A2：tmux/ffmpeg main 的 5 s 长尾（高优先，成本低中）
 
-### P1：`--data external` 成为 `source` 的默认或推荐路径（收益高，成本低）
-
-- 位置：`reify/internal/service/service.go`（`Lift`/`Source` 选项）、`schema`。
-- 证据：git main 默认 C 3,334,532 B；`--data external` 5,974 B（558 倍）。20 函数中位 3,333,518 B → 11,344 B（294 倍）。默认内联还引入 `uint8_t *` 与 `uint64_t` 的指针算术错误。
-- 改法：新增 `--code-only`（等价 `--data external` + 不写 data 文件），或把 `source` 默认改为 external、`--data inline` 保留旧行为。MCP 工具加同样参数。
-- 预期：输出体积降 2 个数量级；编译失败率不恶化（本次 8/20 不变），但可读性提升。
-- 风险：默认行为变更影响现有消费者。用显式参数 + 一个版本周期的弃用提示。
-- 成本：0.5 人日。
-
-### P2：MCP/进程内镜像缓存（收益高，成本中）
-
-- 位置：`reify/internal/mcp/server.go`、`internal/service`。
-- 证据：`reify sections node` 4.12 s、89.5 MiB；同一进程第二次调用仍重载。zword one-call 在 node 上 1.3 s（含 56 MB 镜像与索引），reify 单函数 5.1 s。
-- 改法：`Server` 持有 `map[cacheKey]*image`，键 = `abs_path + size + mtime + sha256(前 64 KiB) + engine build`；LRU 上限按 RSS 配置；`Close` 释放。
-- 预期：MCP 连续查询同一镜像，首答之后的布局/符号/字符串查询从秒级降到毫秒级；node 上每次省 4 s 与 80 MiB 重复分配。
-- 风险：文件被替换导致陈旧；内存上限；并发安全。键里带 mtime+size+engine version，命中前 `stat` 校验。
-- 成本：2 人日。
-
-### P3：批量反编译 CLI（收益中，成本低）
-
-- 位置：`reify/internal/cli`、`internal/command/spec.go`、`internal/service`。
-- 现状：CLI 无批量；本次用 `harness/decomp-all` 直接调 `LiftStream`。
-- 改法：`reify decompile <file> --all --mode source --out FILE [--workers N] [--data external]`，内部调 `LiftStream`，输出流式写文件。
-- 预期：去掉 N 次进程启动与 N 次镜像加载。node 68,804 个函数，每次启动约 20 ms，仅启动就约 23 分钟；批量化后这部分归零。注意：引擎本身仍比 zword 慢 18–95 倍，这个改动是“可用性”，不是“追平”。
-- 风险：输出格式与现有 `source` 不一致；需要定义批量 C 的分隔与头部。
-- 成本：1 人日。
-
-### P4：每函数状态与 inferred 标注（收益中高，成本低）
-
-- 位置：`reify/schema/schema.go`（`Function`、`Report`）、`internal/service`。
-- 改法：加 `Function.Status`（complete/partial/unsupported/failed/pending）、`Report.Status`、`Report.Inferred[]`、`Report.PartialReasons[]`；`source`/`functions` 填充。状态来源：边界 confidence、SSA 是否降级、渲染是否截断、是否超时。
-- 预期：agent 能区分“没有这个函数”和“没分析到”；对齐 zword 的答案模型；不改变现有字段。
-- 风险：schema 版本升级；状态判定口径要与现有 `diagnostics` 去重。
+- 位置：同 A1；先 profile 这两个具体函数。
+- 证据：tmux main 5.04 s、ffmpeg main 4.28 s；zword 226/169 ms。两者不是最大函数（8.6/13.4 KB）。
+- 改法：按 profile 结果处理；若是结构化或某个 pass 的二次扫描，单独修。
+- 预期：降到 <1 s。
+- 风险：低。
 - 成本：1–2 人日。
 
-### P5：xref 增加“立即数等于已映射地址”源（收益中，成本低）
+### A3：源字节证据贯穿 LowIR/SSA（高价值，成本中）
 
-- 位置：`yaklang/common/yak/reify` 的 xref 扫描 + `reify/internal/backend/native` 的来源映射。
-- 证据：10 个地址中 4 个 zword 多 1 条（ls `0x3580`、git `0x9f30`、`0xe87c0`、`0x304280`）；其余 6 个完全一致（4/4、17/17、88/88、2/2、1/1、1/1）。
-- 改法：新增 source `imm`（或并入 `data`），只匹配“立即数等于已映射地址且该地址是函数/字符串起点”的情况，带 `confidence: inferred`。
-- 预期：main 类地址不再漏；不引入海量误报（限制到已映射起点）。
-- 风险：立即数巧合导致误报；用 confidence + limit 控制。
+- 位置：`core/lowir.go`（`Instruction` 加 size/bytes 或 offset）、`core/asm2lowir`（填充）、`core/lowir2ssa`（给 SSA 指令设 range）、`schema`（输出）。
+- 证据：zword `InstructionIr.bytes`、HIR `Insn.address/size`；reify LowIR 只有 `Address`，SSA 不设 range，字节只在 ASM 文本里，facade 还要从文本列反解析（`internal/backend/native/instructions.go:26`）。
+- 改法：LowIR 指令加 `Size` 与 `Bytes`（或 `FileOffset` + 长度，按需读取）；`lowir2ssa` 用 `ssa.SetRange` 关联；source 行可反查指令。
+- 预期：`disasm`/`lift`/`source` 不再依赖文本解析；错误定位与证据链可用；为 per-function 落库做准备。
+- 风险：LowIR JSON 变大；用 offset+size 而不是内联 bytes 控制体积。
+- 成本：2–4 人日。
+
+### A4：每层落库与状态（高价值，成本高）
+
+- 位置：`internal/service` + `internal/cli` + `yaklang/common/yak/reify/project`。
+- 改法：`--store` 导入；per-function 保存 LowIR（或压缩块）、SSA、source、状态；`read-layer` 按 ID 回读；先做 SSA+source 两表，再加 LowIR。
+- 预期：断点续跑、离线回读、多 agent 共享；对齐 zword 的 IR/SSA/HIR 文档模型。
+- 风险：SQLite/WAL 体积与并发（历史 WAL 问题）；分两期。
+- 成本：1–2 周。
+
+### A5：独立结构化层或持久化结构（中高价值，成本高）
+
+- 位置：`core/ssa2source` 与 `ssamachine`。
+- 现状：reify 没有独立 HIR；结构化在渲染器里做。zword 的 HIR 是剪枝 SSA + 结构化 + origin。
+- 改法：要么把 `ssa2source` 的结构化结果抽成可序列化的 `StructuredFunction`，要么只持久化 SSA + provenance。先做后者，成本低。
+- 预期：source 之前的中间结果可检查/可重放；不改变 C 输出。
+- 风险：新增一层会扩大维护面；不要为对齐而造层。
+- 成本：3–5 人日（轻量方案）。
+
+### A6：内存 SSA（中价值，成本高）
+
+- 位置：`core/lowir2ssa`（内存槽）。
+- 证据：`docs/ssa.md` 明确“内存槽不插 Phi”；zword `MemId` 可 Phi。
+- 改法：对可证明的帧内槽做 MemorySSA/Phi；跨函数别名不做。
+- 预期：跨路径内存事实更准，结构恢复更好。
+- 风险：误报与复杂度；只对帧内槽启用。
+- 成本：1–2 周。
+
+### A7：进程内镜像缓存（中价值，成本中）
+
+- 位置：`internal/mcp`、`internal/service`。
+- 证据：冷启动 18.6–115.3 ms、38–49 MiB；MCP 连续查询同一镜像每次重载。
+- 改法：键 = path+size+mtime+sha256(前 64 KiB)+engine build；LRU；`stat` 校验。
+- 预期：MCP 首答之后毫秒级；sections/functions/strings 重复查询省 4–100 ms 与 40 MiB。
+- 风险：陈旧、内存上限。
+- 成本：2 人日。
+
+### A8：xref 立即数地址源（中价值，成本低）
+
+- 位置：`yaklang/common/yak/reify` xref + `internal/backend/native`。
+- 证据：第一轮 10 个地址里 4 个 zword 多 1 条（main 的 `_start` 写入等）。
+- 改法：新增 source `imm`，只匹配立即数等于已映射起点。
+- 预期：main 类地址不再漏。
+- 风险：巧合误报；confidence + limit。
 - 成本：0.5–1 人日。
 
-### P6：entry → main 推断（收益中，成本低）
+### A9：entry→main 推断（中价值，成本低）
 
-- 位置：`internal/service`（`detect`/`entry`）、`yaklang/common/yak/reify` 的入口分析。
-- 证据：zword 在 6/6 样本上给出 `main`（`name_inferred_from: first argument of the entry point's call to __libc_start_main`）；reify `source --func main` 在 ls 上直接报 `symbol "main" does not exist`；快照 a15d967 的退出码为 0（已在新构建修正为 5）。
-- 改法：复用 `entry` 命令的 `__libc_start_main` 参数分析，把第一个参数命名为 `main`，`confidence: inferred`、`source: entry_call`；`functions` 与 `source --func main` 都能命中。
-- 预期：stripped ELF/PE 上可按 `main` 查询；与 zword 的名字模型对齐。
-- 风险：非 glibc 启动序列误判；只在 `__libc_start_main` 调用形状匹配时启用。
-- 成本：1 人日（若 `entry` 已实现，主要是接线）。
+- 位置：`internal/service`（`entry`）。
+- 证据：本轮 `reify source /usr/bin/ls --func main` 仍 `backend_failed`（rc=5）；zword 6/6 给出 `main`（`name_inferred_from: __libc_start_main`）。
+- 改法：复用 `entry` 的 `__libc_start_main` 参数分析，命名 `main`，`confidence: inferred`。
+- 成本：1 人日。
 
-### P7：大列表流式输出/分页（收益中，成本中）
+### A10：大列表流式输出（中价值，成本中）
 
-- 位置：`internal/cli/render.go`、`schema/output.go`、`internal/mcp`。
-- 证据：`reify strings node --limit -1 --json` 峰值 1,037.6 MiB、输出 108 MB；zword 分页 41.9 MiB。`xref node` 1,084.7 MiB。
-- 改法：JSON 数组增量编码（`json.Encoder` 逐条写），或 `--page-size` + `next_offset`；MCP 默认分页。
-- 预期：node 字符串/ xref 的 RSS 从 1 GB 降到 100 MB 量级；避免 OOM。
-- 风险：输出不再是单个 JSON 对象；需要 `--stream` 或 `--pages` 开关。
+- 证据：第一轮 node strings 峰值 1,037.6 MiB、108 MB JSON；zword 41.9 MiB。
+- 改法：JSON 增量编码或 `--page-size`；MCP 默认分页。
 - 成本：2 人日。
 
-### P8：durable store + sweep/resume + claims（收益高，成本高）
-
-- 位置：`reify/internal/service` + `internal/cli` + `yaklang/common/yak/reify/project`。
-- 现状：引擎已有 `OpenStore/Import/OpenID/Reimport/List/SaveSSA`；CLI 没有 `--store`；没有 per-function 状态、候选表、claim。
-- 改法：
-  1. `reify --store DIR import <file>` → `binary_id`；
-  2. `sweep-prepare` 写候选与未探索区间；
-  3. `sweep-run --all/--max N --workers N` 写 per-function 状态与伪代码；
-  4. SQLite 事务 claim（`UPDATE ... WHERE status='pending'`）支持多进程；
-  5. `read-decompilation <binary_id> <addr>` 按 artifact ID 回读。
-- 预期：node 级任务可断点续跑；多 agent 共享；重启后不重算。zword 的 store 实测 0.7–186 MB，可作为容量基线。
-- 风险：SQLite WAL 并发与体积（参见 `ssa-db-schema-migration`、`yaklang-wal-thrash` 的历史问题）；不要一次做全量 schema，先做 per-function 状态与伪代码两张表。
-- 成本：1–2 周（分两期）。
-
-### P9：MCP HTTP + pinned 分页（收益中，成本中高）
+### A11：MCP HTTP + pinned 分页 + import-root（中价值，成本中高）
 
 - 位置：`internal/mcp`。
-- 改法：加 loopback Streamable HTTP + bearer token；共享 `--store`；`--import-root` 限定可读目录；分页返回 `next_offset` + `snapshot_id`/`artifact_id`，后续页校验 snapshot；预算耗尽返回 `preparing` 并在后台继续。
-- 预期：多客户端共享一个进程与缓存；分页期间结果稳定。
-- 风险：并发、生命周期、鉴权（loopback only）。
-- 成本：1 周。依赖 P8 的 store。
+- 改法：loopback HTTP + bearer token；共享 `--store`；`--import-root`；分页返回 snapshot/artifact ID；`preparing` 后台继续。
+- 成本：1 周；依赖 A4。
 
-### P10：紧凑区间/覆盖位图（收益低，成本低中）
+### A12：紧凑区间/覆盖位图（低价值，成本低中）
 
-- 位置：`yaklang/common/yak/reify/core/boundary.go`、`schema.Coverage`。
-- 改法：用 `[]uint64` 位图或 `[start,end)` 区间表示已扫描/未探索字节；输出汇总 + 可选明细。
-- 预期：覆盖率回答从“计数”升级为“可查询区间”；为 sweep 做准备。
-- 风险：小；主要是格式设计。
+- 位置：`core/boundary.go`、`schema.Coverage`。
+- 改法：区间/位图表示已扫描/未探索；输出汇总 + 可选明细。
 - 成本：2 人日。
-
-### P11：按需加载 section/索引（收益中，成本高）
-
-- 位置：`yaklang/common/yak/reify/loader`、`core/artifact.go`。
-- 证据：`reify sections node` 4.12 s、89.5 MiB；zword inspect 21 ms、9.6 MiB。
-- 改法：把 artifact 拆成 header/sections 与 symbols/functions/xref 索引；`sections`/`extract`/`constants` 不建函数索引。
-- 预期：布局类首答从秒级降到百毫秒级；RSS 降一个量级。
-- 风险：加载器契约改动面大；`core/reader.go` 已有 page cache 与 Slice，可复用。
-- 成本：1–2 周。
 
 ## 7. 不建议照搬
 
-1. **不要把 CLI 列表也限成 128/256 条/页**。zword 因此在 5/6 个样本的函数枚举上比 reify 慢（0.4–0.9x）。分页只用于 MCP/交互式场景；CLI 批量导出保留一次输出。
-2. **不要为对齐而加 CIL/DEX/WASM/固件格式**。当前瓶颈是全量反编译与单函数长尾，不是格式覆盖。Java 已有独立后端，先保住。
-3. **不要照搬“每函数独立推结构体”**。zword 在 20 个 git 函数里生成 29 个 `struct s_<addr>_<n>`，互不合并；reify 的 `structs` 是全局聚合（ls 26 个/148 字段），但 git 为 0。两种模型都有缺陷；先做跨函数合并与冲突报告，再谈字段数。
-4. **不要以 zword README 的“57 MB 峰值”为目标**。本次 node 实测 zword 峰值 178.5 MiB、TSV 356.8 MB；目标应按自己的样本定。
-5. **不要把 `preparing` 状态当作超时遮羞布**。zword 的 2 s 预算会在索引未就绪时返回 `preparing`；reify 若引入后台准备，必须让调用方能区分“还没好”和“没有”。
+1. **不要为了层数而加层。** zword 的 HIR 有明确职责（剪枝 SSA + 结构化 + origin）；如果只复制结构、不复制 provenance 与落库，收益为负。
+2. **不要把 CLI 列表限成 128/256。** zword 因此在 5/6 个枚举样本上更慢。
+3. **不要先扩 CIL/DEX/WASM/固件。** 当前瓶颈是批量吞吐与证据链，不是格式覆盖。
+4. **不要照搬每函数独立推结构体。** zword 在 20 个 git 函数里生成 29 个互不合并的 struct；reify 的 structs 是全局聚合但 git 为 0。两种都要先解决跨函数合并。
+5. **不要以 zword README 的 57 MB 峰值为目标。** 第一轮 node 实测 178.5 MiB、TSV 356.8 MB；按自己的样本定目标。
 
 ## 8. 验收方法
 
-改完每一项，用同一套 harness 复测，避免“感觉快了”：
-
-在 `/mnt/data/scan-outputs/zword-vs-reify-20261210-0030/` 下运行：
+在 `/mnt/data/scan-outputs/zword-vs-reify-20261210-0830/` 下：
 
 ```sh
-# 效率：3 次中位，runmeas 取 RSS
-python3 harness/bench.py fast
-python3 harness/bench.py single2 <bin>
-python3 harness/bench.py full <bin> 3 1 1800
-
-# 正确性：20 函数 gcc + 边界 + xref
-python3 harness/correctness.py
+python3 harness/bench2.py cold
+python3 harness/bench2.py single
+python3 harness/bench2.py full <bin> 1   # reify 侧 1 次；zword 内部仍 3 次
 ```
 
-验收门槛建议：
+门槛：
 
 | 改动 | 指标 | 门槛 |
 |---|---|---|
-| P0 单函数路径 | ls/curl/ffmpeg main 的 wall | 全部 <1 s；p95 <2 s |
-| P1 external 默认 | 20 函数 C 中位字节 | <50 KB；编译通过数不降 |
-| P2 镜像缓存 | MCP 第二次 `sections`/`functions` | <50 ms（node） |
-| P3 批量命令 | node 全量 | 30 分钟内完成并有完成计数；当前引擎 1700 s 未完 |
-| P4 状态字段 | 20 函数 | 每个函数有 status；与 gcc 结果不矛盾 |
-| P5 xref 立即数 | 10 地址命中 | main 类地址不再为 0；误报增量可解释 |
-| P6 main 推断 | 6 个样本 | `source --func main` 全部命中，confidence=inferred |
-| P7 流式输出 | node strings RSS | <200 MiB |
-| P8 store | node 断点续跑 | 杀进程后重跑，不重算已完成函数 |
-| P9 MCP HTTP | 2 客户端并发 | 共享 store，无重复计算，分页稳定 |
+| A1 批量 | git 全量 | <100 s（当前 1,373.7 s） |
+| A2 长尾 | tmux/ffmpeg main | <1 s（当前 5.04/4.28 s） |
+| A3 证据 | LowIR/SSA | 每条指令有 address+size；source 行可反查 |
+| A4 落库 | 重启回读 | 杀进程后按 ID 回读，不重算 |
+| A5 结构化 | 持久化 | source 前中间结果可读 |
+| A6 内存 SSA | 20 函数 | 结构恢复字段数提升且无误报回归 |
+| A7 缓存 | MCP 第二次 sections | <50 ms |
+| A8 xref | 10 地址 | main 类地址不再为 0 |
+| A9 main | 5 样本 | `source --func main` 命中 |
+| A10 流式 | node strings RSS | <200 MiB |
 
 ## 9. 证据索引
 
 | 结论 | 文件/命令 |
 |---|---|
-| 单函数栈溢出 | `yaklang/common/yak/reify/core/ssa2source/csource/emit_ssa.go:2528/2533/2566`；`reify source /usr/bin/tmux --address 0x5190 --size 8622` |
-| 单函数与批量成本不同 | `docs/ZWORD-VS-REIFY.md` §2.3/§2.4；`raw/results.tsv` |
-| `sourceBudget` 二次反汇编 | `yaklang/common/yak/reify/source_limits.go:52` |
-| 单 batch 快路径跳过 Pass 1 | `yaklang/common/yak/reify/stream.go:598` |
-| 引擎已有 project store | `yaklang/common/yak/reify/project/store.go:75/289` |
-| reify MCP 仅 stdio、无缓存 | `reify/internal/mcp/server.go`；`docs/ARCHITECTURE.md:170` |
-| Function 字段 | `reify/schema/schema.go:201` |
-| zword 状态与证据模型 | `zword/docs/agent-workflow.md` §Brief and full answers、§Pinned pagination and concurrent work |
-| zword 分层与性能规则 | `zword/docs/architecture.md` §Layers、§Performance rules |
-| zword benchmark 方法 | `zword/benchmarks/harness.md`；`docs/benchmark-results.md` |
-| 本次实测原始数据 | `/mnt/data/scan-outputs/zword-vs-reify-20261210-0030/raw/` |
+| LowIR 具体结构与 Address-only | `common/yak/reify/core/lowir.go:72-82`；`docs/lowir.md` |
+| 13 parser / 统一形状 | `common/yak/reify/docs/architecture.md`、`docs/lowir.md` |
+| 寄存器 Phi、内存不 Phi | `core/lowir2ssa/mergephi.go:13-20`；`docs/ssa.md` |
+| C 唯一渲染目标 | `core/ssa2source/render.go:1-14` |
+| 机器副表 | `core/ssamachine/machine.go:1-9` |
+| zword IR 带 bytes | `project/zword/src/ir.rs:2911-2920` |
+| zword SSA/HIR 分层 | `src/ssa.rs:150-159`；`src/decompile/hir.rs:1-8,978` |
+| zword 每层落库 | `src/decomp_store.rs:390-399`；`zword read-semantic-document` |
+| zword 来源模型 | `src/decompile/origin.rs:316-325` |
+| 本轮速度原始数据 | `/mnt/data/scan-outputs/zword-vs-reify-20261210-0830/raw/` |
