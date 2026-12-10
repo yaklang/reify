@@ -365,6 +365,7 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 		return report, err
 	}
 	defer result.Close()
+	report.Partial = result.Partial
 	applyDebugFile(result.Artifact, o)
 	liftDone := time.Now()
 
@@ -427,6 +428,7 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 		return report, mapBackendError(err)
 	}
 	defer result.Close()
+	report.Partial = result.Partial
 	applyDebugFile(result.Artifact, o)
 
 	fillArtifact(report, result.Artifact, o)
@@ -592,6 +594,7 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 		return report, mapBackendError(err)
 	}
 	defer result.Close()
+	report.Partial = result.Partial
 	applyDebugFile(result.Artifact, o)
 
 	fillArtifactMeta(report, result.Artifact)

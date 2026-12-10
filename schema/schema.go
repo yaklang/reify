@@ -56,6 +56,9 @@ type Report struct {
 	Command       string `json:"command"`
 	Backend       string `json:"backend,omitempty"`
 	Detail        string `json:"detail,omitempty"`
+	// Partial reports that a budget, a truncated decode or an unresolved
+	// decision limited the answer. Diagnostics say why.
+	Partial bool `json:"partial,omitempty"`
 
 	Input Input  `json:"input"`
 	Kind  string `json:"kind"`
