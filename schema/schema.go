@@ -152,7 +152,12 @@ type Report struct {
 	// locate a matching external debuginfo file without readelf.
 	BuildID   string         `json:"build_id,omitempty"`
 	Debuglink *DebuglinkInfo `json:"debuglink,omitempty"`
-	Comment   string         `json:"comment,omitempty"`
+	// PDBPath is the CodeView PDB path from a PE debug directory.
+	PDBPath string `json:"pdb_path,omitempty"`
+	// IAT is the import address table range, from directory 12 or from the
+	// import descriptors when the directory is empty.
+	IAT     *IATInfo `json:"iat,omitempty"`
+	Comment string   `json:"comment,omitempty"`
 	// EntryReport is the entry-to-main chain. It is filled by the entry
 	// command; Entry keeps the plain header fact used by detect.
 	EntryReport *EntryReport `json:"entry_report,omitempty"`
@@ -913,6 +918,13 @@ type MainCandidate struct {
 	Source     string `json:"source,omitempty"`
 	Confidence string `json:"confidence,omitempty"`
 	Symbol     bool   `json:"symbol,omitempty"`
+}
+
+// IATInfo is one import address table range.
+type IATInfo struct {
+	Address uint64 `json:"address"`
+	Size    uint64 `json:"size"`
+	Source  string `json:"source,omitempty"`
 }
 
 type DebuglinkInfo struct {

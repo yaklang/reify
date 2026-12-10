@@ -148,11 +148,8 @@ type Options struct {
 	StringsMinLen   uint64
 	StringsEncoding string
 	StringsSections []string
-	StringsMatch    string
-	StringsExpr     string
 	StringsStart    uint64
 	StringsEnd      uint64
-	StringsExact    string
 	StringsCount    bool
 	StringsUsedBy   string
 	StringsWithRefs bool
@@ -969,9 +966,8 @@ func StringsUncached(ctx context.Context, path string, o Options) *schema.Report
 	output, backendErr := native.Strings(runCtx, path, native.Options{
 		Format: o.Format, StringsMinLen: o.StringsMinLen, StringsEncoding: o.StringsEncoding,
 		StringsSections: o.StringsSections, StringsLimit: o.ListLimit, StringsOffset: o.ListOffset,
-		StringsMatch: o.StringsMatch, StringsExpr: o.StringsExpr,
 		StringsStart: o.StringsStart, StringsEnd: o.StringsEnd,
-		StringsExact: o.StringsExact, StringsCount: o.StringsCount,
+		StringsCount:  o.StringsCount,
 		StringsUsedBy: o.StringsUsedBy, DebugFile: o.DebugFile,
 		StringsWithRefs: o.StringsWithRefs,
 	})

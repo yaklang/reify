@@ -1,7 +1,6 @@
 package command_test
 
 import (
-	"encoding/json"
 	"runtime"
 	"strings"
 	"testing"
@@ -33,15 +32,17 @@ func TestCommandHelpStartsWithWhenAndExamples(t *testing.T) {
 	}
 }
 
-func TestCommandSurfaceAliases(t *testing.T) {
+func TestCommandSurfaceEntries(t *testing.T) {
 	cases := []struct {
 		command string
 		want    string
 	}{
-		{"disasm", "Compatibility alias of lift --mode asm"},
-		{"source", "Compatibility alias of lift --mode source"},
-		{"constants", "Compatibility alias of search"},
-		{"search", "Find a value by content"},
+		{"disasm", "Render one function or address range as assembly"},
+		{"source", "Render pseudo-C for one function"},
+		{"constants", "Legacy name of search"},
+		{"search", "Find a constant by value"},
+		{"strings", "Enumerate printable strings"},
+		{"lift", "Pick a representation with --mode"},
 	}
 	for _, tc := range cases {
 		code, out, _ := runCommandRaw(t, tc.command, "--help")
@@ -58,11 +59,11 @@ func TestTopLevelProblemToCommandMap(t *testing.T) {
 	}
 	help := string(out)
 	for _, want := range []string{
-		"find entry / main", "who references a string", "find a constant",
-		"disassemble one function", "read pseudo-C", "check a function boundary",
-		"see struct layouts", "see the call graph", "which function owns an address",
-		"disasm    = lift --mode asm", "source    = lift --mode source",
-		"constants = search",
+		"find entry / main", "who references a string", "enumerate strings",
+		"find strings by content", "find any constant by value",
+		"disassemble one function", "read pseudo-C", "switch representation",
+		"check a function boundary", "see struct layouts", "see the call graph",
+		"which function owns an address",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("top-level help is missing %q", want)
@@ -70,10 +71,10 @@ func TestTopLevelProblemToCommandMap(t *testing.T) {
 	}
 }
 
-// TestSearchAliasRegexAndStringsDeprecation pins the de-duplication contract:
-// search and constants are the same capability, regex works, and the old
-// strings filters still run with a deprecation warning.
-func TestSearchAliasRegexAndStringsDeprecation(t *testing.T) {
+// TestSearchAndStringsContentFilters pins the split: search is the only
+// by-value entry (exact, substring, regex), strings is the only enumeration
+// entry and points old match flags at search.
+func TestSearchAndStringsContentFilters(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses /bin/ls")
 	}
@@ -100,23 +101,28 @@ func TestSearchAliasRegexAndStringsDeprecation(t *testing.T) {
 		t.Errorf("regex preview = %q, want a GNU ... option run", preview)
 	}
 
-	code, out, stderr := runCommandRaw(t, "strings", path, "--match", "GNU", "--json", "--limit", "1")
-	if code != 0 {
-		t.Fatalf("strings --match rc=%d", code)
+	for _, filter := range [][]string{
+		{"--match", "GNU"},
+		{"--match-regex", "GNU .*option"},
+		{"--exact", "total"},
+	} {
+		args := append([]string{"strings", path}, filter...)
+		args = append(args, "--json", "--limit", "1")
+		code, out, stderr := runCommandRaw(t, args...)
+		if code != 2 {
+			t.Fatalf("strings %v rc=%d, want usage error; stdout=%s", filter, code, out)
+		}
+		if !strings.Contains(stderr, "reify search") || !strings.Contains(stderr, "--value") {
+			t.Errorf("strings %v does not point at search: %q", filter, stderr)
+		}
 	}
-	if !strings.Contains(stderr, "deprecated") || !strings.Contains(stderr, "reify search") {
-		t.Errorf("strings --match has no deprecation warning: %q", stderr)
-	}
-	var report map[string]any
-	if err := json.Unmarshal(out, &report); err != nil {
-		t.Fatalf("strings --match JSON: %v", err)
-	}
-	if len(report["strings"].([]any)) == 0 {
-		t.Fatal("strings --match returned no rows")
+	enum := runCLI(t, "strings", path, "--min-len", "8", "--limit", "2", "--json", "--deterministic")
+	if len(enum["strings"].([]any)) == 0 {
+		t.Fatal("strings returned no rows")
 	}
 }
 
-func TestMCPExposesSearchAndMarksAliases(t *testing.T) {
+func TestMCPExposesSearchAndStringsEntries(t *testing.T) {
 	tools := listMCPTools(t)
 	have := make(map[string]bool, len(tools))
 	for _, name := range tools {
@@ -125,8 +131,8 @@ func TestMCPExposesSearchAndMarksAliases(t *testing.T) {
 	if !have["reify_search"] {
 		t.Fatal("MCP has no reify_search tool")
 	}
-	if !have["reify_constants"] || !have["reify_disasm"] || !have["reify_source"] {
-		t.Fatal("compatibility alias tools were removed")
+	if !have["reify_strings"] || !have["reify_constants"] || !have["reify_disasm"] || !have["reify_source"] {
+		t.Fatal("one of the first-class entries is missing from MCP")
 	}
 	if runtime.GOOS != "linux" {
 		return

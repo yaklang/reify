@@ -151,7 +151,7 @@ func TestR7ExtractValueAlias(t *testing.T) {
 		t.Fatalf("jq value: rc=%d raw=%q stderr=%s", code, raw, stderr)
 	}
 	// A string kind fills the same alias with text.
-	message := runCLI(t, "strings", path, "--match", "alpha_reify", "--json", "--limit", "-1")["strings"].([]any)[0].(map[string]any)
+	message := runCLI(t, "search", path, "--value", "alpha_reify_marker_tail", "--json", "--limit", "-1")["constants"].([]any)[0].(map[string]any)
 	text := runCLI(t, "extract", path, "--addr", fmt.Sprintf("0x%x", uint64(message["address"].(float64))), "--kind", "string_c", "--json")
 	if got := text["extracts"].([]any)[0].(map[string]any)["value"]; got != "alpha_reify_marker_tail" {
 		t.Fatalf("string value alias: %v", got)

@@ -37,7 +37,7 @@ func TestR12UnknownFlagAfterValueFlagIsNotSwallowed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("uses /bin/ls")
 	}
-	code, report, stderr := runCLI(t, "strings", "/bin/ls", "--json", "--match-regex", "--jitless", "--limit", "3")
+	code, report, stderr := runCLI(t, "strings", "/bin/ls", "--json", "--jitless", "--limit", "3")
 	if code != ExitUsage || report.OK || report.Error == nil || report.Error.Code != schema.CodeUsage {
 		t.Fatalf("code=%d report=%+v stderr=%s", code, report, stderr)
 	}
@@ -105,7 +105,7 @@ func TestR12StringsCoverageNoteDoesNotImplySymbolTable(t *testing.T) {
 	if testing.Short() {
 		t.Skip("uses /bin/ls")
 	}
-	code, report, stderr := runCLI(t, "strings", "/bin/ls", "--json", "--section", ".text", "--match-regex", "a", "--limit", "1")
+	code, report, stderr := runCLI(t, "strings", "/bin/ls", "--json", "--section", ".text", "--min-len", "1", "--limit", "1")
 	if code != ExitOK || !report.OK || report.Coverage == nil {
 		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
 	}

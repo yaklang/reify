@@ -186,13 +186,15 @@ var commandHelp = map[string]string{
 	"entry": `usage: reify entry <file> [--json] [--debug-file PATH|auto]
 
 Recover the process entry stub, the resolved __libc_start_main call, the main
-candidate and the argument registers at the call site.
+candidate and the argument registers at the call site. For one function's
+boundary confidence use functions --check-boundary.
 `,
 	"calls": `usage: reify calls <file> [--func NAME|@0xADDR|--addr 0xADDR | --all] [--reverse]
                      [--direction callers|callees|both] [--depth N] [--json]
 
 List decoded call edges. --depth counts hops and 0 walks every hop; --reverse
-walks callers; --all returns the whole graph.
+walks callers; --all returns the whole graph. For references to an address or a
+string use xref; calls answers callers and callees.
 
 calls[] fields (every edge uses these names; absent keys omitted):
   caller        address of the function that contains the call site
@@ -282,7 +284,8 @@ List recovered function boundaries, including .eh_frame entries a stripped
 symbol table does not carry. Default --limit is 200; 0 also means 200; -1 prints
 all. The output sets stats.truncated_functions when the list is cut.
 --check-boundary adds boundary_issues for overlap, zero size and duplicates;
---addr keeps only the issue starting at that boundary.
+--addr keeps only the issue starting at that boundary. For the entry ->
+__libc_start_main -> main chain use entry.
 `,
 	"sections": `usage: reify sections <file> [--name NAME] [--exec] [--json]
 
@@ -305,7 +308,8 @@ are on by default: instructions, relocations, GOT/PLT slots and data pointers.
 Every answer contains coverage: requested/mapped/matched targets, sources,
 scanned sections/bytes, complete, truncated and a note. complete=true with 0
 hits means the selected sources were scanned and found no direct reference.
-Hits carry the containing function and an exact/heuristic confidence.
+Hits carry the containing function and an exact/heuristic confidence. For the
+caller/callee graph use calls; xref answers references to an address or value.
 Each record uses from/to (aliases from_address/to_address); there is no address
 field. Read it as .xrefs[0].from and use --hex to print 0x strings.
 `,
@@ -314,11 +318,12 @@ field. Read it as .xrefs[0].from and use --hex to print 0x strings.
                         [--case-sensitive=false] [--substring] [--around N]
                         [--limit N] [--offset N] [--max-raw-bytes N] [--max-preview N] [--json]
 
-Search one exact value (or a substring) in file-backed sections. Kinds reuse
-extract: string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32,
-f64, ptr. Matches carry address, file offset, section, preview, raw_hex and a
-same-value group id. --around N adds a hex/ASCII context window before and after
-each match. Default --limit is 200; -1 prints all matches.
+Find one value in file-backed sections. This is the legacy name of search and
+shares its implementation and report field. Kinds reuse extract: string_c,
+string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64, f32, f64, ptr. Matches
+carry address, file offset, section, preview, raw_hex and a same-value group id.
+--around N adds a hex/ASCII context window before and after each match. Default
+--limit is 200; -1 prints all matches.
 `,
 
 	"extract": `usage: reify extract <file> (--addr 0xADDR | --addresses LIST | --addrs-file PATH | --section NAME)
@@ -349,15 +354,13 @@ page both lists.
 `,
 	"strings": `usage: reify strings <file> [--min-len N] [--section NAME ...] [--encoding ascii|utf8|utf16le|utf16be]
                        [--count] [--used-by TEXT] [--with-refs] [--address-range A-B]
-                       [--match TEXT] [--match-regex EXPR] [--exact S] (deprecated: use search)
                        [--format json|table|tsv|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
-Enumerate every printable run with address, file offset, section, length and
-encoding. This command is the enumeration entry: it never searches by value.
-To find a value by content use search:
-  reify search <file> --value TEXT [--substring|--regex]
-The old --match/--match-regex/--exact flags still run and print a deprecation
-warning.
+Enumerate printable runs with address, file offset, section, length and encoding.
+--min-len, --section, --encoding and --address-range bound the enumeration;
+--used-by keeps runs referenced by one function and --with-refs attaches the
+referencing instructions. To find a value by content use reify search <file>
+--value VALUE; search also covers integers, bytes and pointers.
 `,
 	"search": `usage: reify search <file> --value VALUE [--kind KIND] [--substring|--regex]
                       [--min-len N] [--max-len N] [--section NAME]
@@ -365,11 +368,12 @@ warning.
                       [--around N] [--with-refs] [--limit N] [--offset N]
                       [--max-raw-bytes N] [--max-preview N] [--json]
 
-Find a value by content. Kinds reuse extract: string_c, string_fixed, bytes,
-u8/u16/u32/u64, i8/i16/i32/i64, f32, f64, ptr. --substring matches anywhere;
---regex treats --value as a Go regular expression (string kinds only).
-The report field is constants[] and the old constants command is an alias.
-To enumerate every printable string instead, use strings.
+Find a constant by value: strings, bytes, integers, floats or pointers. Kinds
+reuse extract: string_c, string_fixed, bytes, u8/u16/u32/u64, i8/i16/i32/i64,
+f32, f64, ptr. --substring matches anywhere; --regex treats --value as a Go
+regular expression (string kinds only). The report field is constants[].
+To enumerate every printable string instead, use reify strings; search is the
+only by-value entry and covers strings, bytes, integers, floats and pointers.
 `,
 	"imports": `usage: reify imports <file> [--with-plt] [--limit N] [--offset N] [--format json|table|tsv|text]
                     [--fields F] [--filter K=V] [--jq EXPR] [--json]
@@ -384,11 +388,13 @@ boundaries and sorts PLT hits first. Default --limit is 200.
 Report the .gnu_debuglink name and CRC. --verify locates the referenced file
 and compares its CRC32.
 `,
-	"dump": `usage: reify dump <file|--file PATH> [--section NAME | --addr|--address A --size N] [--max-bytes N]
+	"dump": `usage: reify dump <file|--file PATH> [--section NAME | --addr|--address A --size N] [--file-offset] [--max-bytes N]
                     [--format json|table|tsv|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
 Render a section or address range as 16-byte hex rows with ASCII. One of
 --section, --addr or --address is required. --size needs an address.
+--file-offset reads --addr as a raw file offset, so a container header or a
+section-name table is readable even when it has no virtual address.
 `,
 	"addr2line": `usage: reify addr2line <file> --addr 0xADDR [--format json|table|tsv|text] [--jq EXPR] [--json]
 
@@ -402,7 +408,8 @@ List symbols, including dynamic symbols and demangled C++ names.
 	"source": `usage: reify source <file> --func NAME|--address A --size N [--data inline|external --save PATH]
                      [--code-only] [--line-addresses] [--sourcemap] [--detail body|summary] [--format text|json] [--json]
 
-Lift one function to pseudo-C reconstructed from SSA. Alias for lift --mode source.
+Render one function as pseudo-C reconstructed from SSA. The same lift engine
+serves lift --mode source; this entry sets the mode and defaults to text output.
 Use --data external --save to keep data blobs out of the C file. --code-only
 replaces every inline data initializer with a one-line note. --line-addresses
 appends the machine address of each rendered line. The ABI comment above each
@@ -461,8 +468,8 @@ var commandWhen = map[string]string{
 	"verify":    "Cross-check one address through virtual-address and file-offset paths before trusting another answer.",
 	"table":     "Decode a fixed-stride array of records (option tables, vtables, config arrays) into named fields.",
 	"structs":   "Recover aggregate layouts and field offsets from SSA memory facts.",
-	"lift":      "Convert code to the representation you need: asm, lowir, ssair, pseudo-C or all four.",
-	"disasm":    "Compatibility alias of lift --mode asm. Use lift when you want another representation.",
+	"lift":      "Pick a representation with --mode: asm, lowir, ssair, pseudo-C or all four in one answer.",
+	"disasm":    "Render one function or address range as assembly, with structured instructions and annotations.",
 	"functions": "List recovered function boundaries, check whether a boundary is trustworthy, or find the function that owns an address.",
 	"symbols":   "Inspect the symbol table, including dynamic symbols and demangled C++ names.",
 	"sections":  "Inspect section addresses, sizes, offsets and permissions.",
@@ -470,15 +477,15 @@ var commandWhen = map[string]string{
 	"explain":   "Get function, section, symbols, xrefs and assembly for one address in a single call.",
 	"extract":   "Decode a typed value (string, integer, float, pointer) at an address, offset, section or range.",
 	"search":    "Find a value anywhere in the image: string, bytes, integer or pointer by exact, substring or regex.",
-	"constants": "Compatibility alias of search. Use search in new work.",
-	"strings":   "Enumerate every printable string. To find a value by content, use search.",
+	"constants": "Legacy name of search; it takes the same value and kind flags and returns the same constants[] records.",
+	"strings":   "Enumerate printable strings with --min-len/--section/--encoding; --used-by and --with-refs join references. To find a value by content use search.",
 	"relocs":    "List loader relocations and their targets.",
 	"dynamic":   "List dynamic dependencies and dynamic symbols, optionally with the import call sites.",
 	"dump":      "Dump raw hex and ASCII for a section or address range.",
 	"debuglink": "Read the .gnu_debuglink name and verify the referenced debug file CRC.",
 	"imports":   "List dynamic imports with their PLT stub and GOT slot.",
 	"addr2line": "Map an address to a DWARF file and line.",
-	"source":    "Compatibility alias of lift --mode source. Use lift for another representation.",
+	"source":    "Render pseudo-C for one function, with optional line addresses and a source map.",
 	"trace":     "Trace one source line or one address back to the exact machine bytes.",
 	"java":      "List classes and methods in .class/.jar, or decompile one class.",
 	"project":   "Keep a durable per-binary store so analysis does not re-parse on every call.",
@@ -504,10 +511,10 @@ var commandExamples = map[string][]string{
 	"extract":   {"reify extract /bin/ls --addr 0x2000 --kind string_c", "reify extract app.exe --section .data --kind u64 --size 8 --json"},
 	"search":    {"reify search /bin/ls --value GNU --substring", `reify search /bin/ls --value "^Usage:" --regex`, "reify search app.exe --value 0x1000 --kind u32 --json"},
 	"constants": {"reify constants /bin/ls --value GNU --substring", "reify constants app.exe --value 0x1000 --kind u32 --json"},
-	"strings":   {"reify strings /bin/ls --min-len 8 --limit 20", "reify strings app.exe --with-refs --filter value~Usage", "reify strings /bin/ls --used-by main"},
+	"strings":   {"reify strings /bin/ls --min-len 8 --limit 20", "reify strings /bin/ls --used-by main --with-refs", "reify strings app.exe --section .rodata --encoding utf16le"},
 	"relocs":    {"reify relocs /bin/ls --limit 20", "reify relocs app.exe --json --limit -1"},
 	"dynamic":   {"reify dynamic /bin/ls", "reify dynamic app.exe --reachability --limit 50 --json"},
-	"dump":      {"reify dump /bin/ls --section .rodata --max-bytes 128", "reify dump app.exe --addr 0x140001000 --size 64 --json"},
+	"dump":      {"reify dump /bin/ls --section .rodata --max-bytes 128", "reify dump app.exe --addr 0x2f0 --size 64 --file-offset --json"},
 	"debuglink": {"reify debuglink /bin/ls", "reify debuglink app.exe --verify --json"},
 	"imports":   {"reify imports /bin/ls --limit 20", "reify imports app.exe --with-plt --json"},
 	"addr2line": {"reify addr2line /bin/ls --addr 0x401000", "reify addr2line app.exe --addr 0x140001000 --json"},
@@ -557,18 +564,15 @@ Commands:
 Common tasks (problem -> command):
   find entry / main                 reify entry <file>
   who references a string           reify strings <file> --with-refs
-  find a constant                   reify search <file> --value VALUE [--substring|--regex]
-  disassemble one function          reify lift <file> --mode asm --func NAME   (alias: disasm)
-  read pseudo-C                     reify lift <file> --mode source --func NAME (alias: source)
+  enumerate strings                 reify strings <file> [--min-len N] [--section NAME]
+  find any value by content         reify search <file> --value VALUE [--substring|--regex]
+  disassemble one function          reify disasm <file> --func NAME
+  read pseudo-C                     reify source <file> --func NAME
+  switch representation             reify lift <file> --mode asm|lowir|ssair|source --func NAME
   check a function boundary         reify functions <file> --check-boundary [--addr A]
   see struct layouts                reify structs <file>
   see the call graph                reify calls <file> --func NAME --depth N
   which function owns an address    reify functions <file> --addr A  (or explain --addr A)
-
-Aliases (same flags and output):
-  disasm    = lift --mode asm
-  source    = lift --mode source
-  constants = search
 
 Common flags:
   --json              print the unified JSON envelope
@@ -866,7 +870,7 @@ func (f *flags) Encoding() *string {
 }
 
 func (f *flags) CaseSensitive() *bool {
-	return f.set.Bool("case-sensitive", true, "match string case exactly")
+	return f.set.Bool("case-sensitive", false, "match string case exactly; the default folds ascii case")
 }
 
 func (f *flags) Regex() *bool {
@@ -956,17 +960,8 @@ func (f *flags) TableFields() *stringList {
 func (f *flags) ResolveRelocations() *bool {
 	return f.set.Bool("resolve-relocations", false, "apply loader relocations to pointer fields")
 }
-func (f *flags) StringsMatch() *string {
-	return f.set.String("match-regex", "", "keep strings matching this regular expression")
-}
-func (f *flags) StringsMatchAlias() *string {
-	return f.set.String("match", "", "keep strings containing this text, case-insensitive")
-}
 func (f *flags) AddressRange() *string {
 	return f.set.String("address-range", "", "keep records in START-END or START:END, end exclusive")
-}
-func (f *flags) StringsExact() *string {
-	return f.set.String("exact", "", "keep strings whose value is exactly this text")
 }
 func (f *flags) StringsUsedBy() *string {
 	return f.set.String("used-by", "", "keep strings referenced by a function whose name contains this text")

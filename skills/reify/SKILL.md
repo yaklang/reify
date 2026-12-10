@@ -18,17 +18,21 @@ pipeline to a reify flag.
 
 ## Start here: problem -> command
 
-One capability, one entry. `lift` is the only representation entry; `disasm`
-and `source` are compatibility aliases. `search` is the only by-value entry;
-`strings` only enumerates printable runs.
+Several entries can reach the same capability. `lift`, `disasm` and `source`
+share the representation backend: `lift` selects a mode, `disasm` fixes asm,
+`source` fixes pseudo-C. `search` is the only by-value entry and covers
+strings, bytes, integers, floats and pointers. `strings` is the only
+enumeration entry: it lists printable runs and joins references. Pick the entry
+that matches the question.
 
 | 想做什么 | 用哪条命令 |
 | --- | --- |
 | 找入口 / main | `reify entry <file>` |
 | 找某字符串被谁引用 | `reify strings <file> --with-refs` |
-| 按内容找字符串 / 常量 | `reify search <file> --value VALUE [--substring\|--regex]` |
-| 反汇编一个函数 | `reify lift <file> --mode asm --func NAME`（别名 `disasm`） |
-| 看伪 C | `reify lift <file> --mode source --func NAME`（别名 `source`） |
+| 按值找字符串 / 常量 | `reify search <file> --value VALUE [--substring\|--regex]` |
+| 反汇编一个函数 | `reify disasm <file> --func NAME` |
+| 看伪 C | `reify source <file> --func NAME` |
+| 切换表示 | `reify lift <file> --mode asm\|lowir\|ssair\|source --func NAME` |
 | 确认函数边界 | `reify functions <file> --check-boundary [--addr A]` |
 | 看结构体布局 | `reify structs <file>` |
 | 看调用图 | `reify calls <file> --func NAME --depth N` |
@@ -36,8 +40,11 @@ and `source` are compatibility aliases. `search` is the only by-value entry;
 | 枚举全部字符串 | `reify strings <file> --min-len N` |
 | 一个地址看全部 | `reify explain <file> --addr A` |
 
-Aliases: `disasm` = `lift --mode asm`; `source` = `lift --mode source`;
-`constants` = `search`. They keep the same flags and output.
+`disasm`, `source` and `lift` return the same report shape for their common
+fields; each entry sets its own mode default. `constants` is the legacy name of
+`search` and returns the same `constants[]` records. Use `strings` to enumerate
+printable runs and join their references; use `search` whenever a known value
+must be located, including a string value.
 
 ## Output shaping (输出整形)
 
@@ -168,11 +175,11 @@ reify search "$FILE" --value credential --substring --with-refs --limit -1 --jso
 run `reify search "$FILE" --value 'pattern' --regex --with-refs --limit -1 --json`
 and read `constants[].address`, `constants[].preview` and
 `constants[].refs[].function_name`. To enumerate every printable string instead,
-use `reify strings "$FILE" --with-refs` and read `strings[].used_by[]`; the old
-`strings --match-regex` still runs but prints a deprecation warning.
-`--match TEXT` is a case-insensitive literal substring; `--match-regex EXPR`
-is a regular expression. An explicitly empty `--match` or `--match-regex` is a
-usage error. `coverage.note` scopes the scan to the selected sections and says
+use `reify strings "$FILE" --with-refs` and read `strings[].used_by[]`.
+`strings` does not search by value: use `reify search --value VALUE` with
+`--substring` or `--regex` for that. Enumeration filters are `--min-len`,
+`--section`, `--encoding`, `--used-by` and `--with-refs`. An explicitly empty
+`--value` is a usage error. `coverage.note` scopes the scan to the selected sections and says
 that printable runs are not a symbol table, so names stored elsewhere can be
 absent by design. Numeric `0x` literals are accepted in `--jq`.
 
@@ -213,9 +220,10 @@ which imports are called and from which function.
 
 ### 4. Disassemble one function and resolve every target
 
-`disasm` is the compatibility alias of `lift --mode asm`; both take the same
-flags. Prefer `lift --mode asm` in new work, and `lift --mode source` for
-pseudo-C.
+`disasm` is the assembly entry: it fixes the mode to asm and keeps the
+disassembly-specific flags. `lift --mode asm` reaches the same decoder when the
+caller wants to switch representations with one command; `source` is the
+pseudo-C entry.
 
 **Problem:** "I need readable assembly where calls, imports, strings and
 RIP-relative data targets carry names and addresses."
@@ -396,7 +404,7 @@ whether the address was scanned."
 ```bash
 FILE=/usr/bin/git
 reify xref "$FILE" --addr 0x9fb0 --json
-reify strings "$FILE" --match-regex 'credential' --count --json
+reify search "$FILE" --value credential --substring --limit 1 --json
 ```
 
 **Read:** `coverage.complete`, `coverage.instruction_scan`,
@@ -583,7 +591,7 @@ FILE=/usr/bin/sunshine
 reify disasm "$FILE" --func main --range 0xSTART-0xEND   --annotate calls,strings --format tsv --fields address,text,string,call
 
 # Raw jq results, one per line. strings sees the array directly.
-reify strings "$FILE" --match 'credential' --jq '.[] | .value' --jq-lines
+reify search "$FILE" --value credential --substring --jq '.constants[] | .preview' --jq-lines
 
 # Counts plus first/last samples instead of a multi-MB envelope.
 reify detect "$FILE" --summary --json
@@ -654,7 +662,7 @@ shell loop starts ten processes and glues JSON by hand."
 cat > /tmp/requests.json <<'JSON'
 [
   {"id": "sec", "args": ["sections", "/bin/ls", "--name", ".text", "--hex"]},
-  ["strings", "/bin/ls", "--match", "GNU", "--hex"],
+  ["search", "/bin/ls", "--value", "GNU", "--substring", "--hex"],
   {"args": ["disasm", "/bin/ls", "--funcs", "main,_start"]}
 ]
 JSON

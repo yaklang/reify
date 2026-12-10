@@ -108,7 +108,7 @@ func TestR4DetectSummaryLimitAndRelocations(t *testing.T) {
 	}
 }
 
-func TestR4StringsMatchRangeAndJQScope(t *testing.T) {
+func TestR4StringsEnumerationRangeAndJQScope(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses /bin/ls")
 	}
@@ -117,16 +117,23 @@ func TestR4StringsMatchRangeAndJQScope(t *testing.T) {
 	start := uint64(rodata["vaddr"].(float64))
 	size := uint64(rodata["file_size"].(float64))
 	addressRange := "0x" + strings.TrimPrefix(strings.ToLower(hexUint(start)), "0x") + "-0x" + strings.TrimPrefix(strings.ToLower(hexUint(start+size)), "0x")
-	report, _, _ := runRawMap(t, "strings", "/bin/ls", "--json", "--match", "sort_files", "--address-range", addressRange)
+	report, _, _ := runRawMap(t, "strings", "/bin/ls", "--json", "--address-range", addressRange)
 	stringsList := report["strings"].([]any)
-	if len(stringsList) == 0 || stringsList[0].(map[string]any)["value"] != "sort_files" {
-		t.Fatalf("match/range strings=%v", stringsList)
+	found := false
+	for _, raw := range stringsList {
+		if raw.(map[string]any)["value"] == "sort_files" {
+			found = true
+			break
+		}
 	}
-	code, raw, stderr := runCLIRaw(t, "strings", "/bin/ls", "--match", "sort_files", "--json", "--jq", `.[] | .value`, "--jq-lines")
+	if !found {
+		t.Fatalf("range strings do not contain sort_files: %v", stringsList)
+	}
+	code, raw, stderr := runCLIRaw(t, "strings", "/bin/ls", "--filter", "value=sort_files", "--json", "--jq", `.[] | .value`, "--jq-lines")
 	if code != 0 || strings.TrimSpace(string(raw)) != "sort_files" {
 		t.Fatalf("strings jq scope rc=%d raw=%q stderr=%s", code, raw, stderr)
 	}
-	code, raw, stderr = runCLIRaw(t, "strings", "/bin/ls", "--match", "sort_files", "--json", "--jq", ".strings | length")
+	code, raw, stderr = runCLIRaw(t, "strings", "/bin/ls", "--filter", "value=sort_files", "--json", "--jq", ".strings | length")
 	if code != 0 || strings.TrimSpace(string(raw)) != "1" {
 		t.Fatalf("strings envelope jq rc=%d raw=%q stderr=%s", code, raw, stderr)
 	}

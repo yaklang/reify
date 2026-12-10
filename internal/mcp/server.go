@@ -188,13 +188,15 @@ func (s *Server) initializeResult(params json.RawMessage) map[string]any {
 			"version": reify.BuildInfo().Version,
 		},
 		"instructions": "Problem -> tool: find entry/main -> reify_entry; who references a string ->" +
-			" reify_strings with with_refs, or reify_xref from_strings; find a constant -> reify_search;" +
-			" disassemble a function -> reify_lift mode=asm (alias reify_disasm); read pseudo-C ->" +
-			" reify_lift mode=source (alias reify_source); check a function boundary -> reify_functions" +
-			" check_boundary=true; struct layouts -> reify_structs; call graph -> reify_calls; which" +
-			" function owns an address -> reify_functions address=A or reify_explain address=A." +
-			" reify_lift is the only representation entry: --mode asm|lowir|ssair|source. Every result" +
-			" carries the same JSON envelope and a stable error code.",
+			" reify_strings with with_refs, or reify_xref from_strings; enumerate strings ->" +
+			" reify_strings; find strings by content -> reify_strings with match, match_regex or exact;" +
+			" find any constant by value -> reify_search; disassemble a function -> reify_disasm or" +
+			" reify_lift mode=asm; read pseudo-C -> reify_source or reify_lift mode=source;" +
+			" switch representation -> reify_lift mode=asm|lowir|ssair|source; check a function" +
+			" boundary -> reify_functions check_boundary=true; struct layouts -> reify_structs;" +
+			" call graph -> reify_calls; which function owns an address -> reify_functions address=A" +
+			" or reify_explain address=A. Every result carries the same JSON envelope and a stable" +
+			" error code.",
 	}
 }
 
@@ -622,10 +624,14 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if limit == 0 {
 			limit = 200
 		}
+		caseInsensitive := true
+		if args.CaseInsensitive != nil {
+			caseInsensitive = *args.CaseInsensitive
+		}
 		report = service.Constants(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), ConstantKind: args.Kind, ConstantValue: args.Value,
 			ConstantMinLen: args.MinLen, ConstantMaxLen: args.MaxLen, ConstantSections: args.Sections,
-			ConstantEncoding: args.Encoding, ConstantCaseInsensitive: args.CaseInsensitive,
+			ConstantEncoding: args.Encoding, ConstantCaseInsensitive: caseInsensitive,
 			ConstantSubstring: args.Substring, ConstantRegex: args.Regex, ConstantLimit: limit, ConstantOffset: args.Offset,
 			ConstantMaxRawBytes: args.MaxRawBytes, ConstantMaxPreview: args.MaxPreview,
 			ConstantEndian: args.Endian, ConstantAround: args.Around,
@@ -701,7 +707,7 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		report = service.Strings(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), StringsMinLen: args.MinLen, StringsSections: args.Sections,
 			StringsEncoding: args.Encoding, ListLimit: args.Limit, ListOffset: args.Offset,
-			StringsExpr: args.MatchRegex, StringsMatch: args.Match, StringsExact: args.Exact, StringsCount: args.Count,
+			StringsCount:  args.Count,
 			StringsUsedBy: args.UsedBy, StringsWithRefs: args.WithRefs || args.WithXrefs,
 			DebugFile:     args.DebugFile,
 			Deterministic: args.Deterministic,
@@ -1211,7 +1217,7 @@ type constantsArgs struct {
 	MaxLen          uint64   `json:"max_len"`
 	Sections        []string `json:"sections"`
 	Encoding        string   `json:"encoding"`
-	CaseInsensitive bool     `json:"case_insensitive"`
+	CaseInsensitive *bool    `json:"case_insensitive"`
 	Substring       bool     `json:"substring"`
 	Regex           bool     `json:"regex"`
 	Limit           int      `json:"limit"`
@@ -1280,9 +1286,6 @@ type stringsArgs struct {
 	MinLen         uint64   `json:"min_len"`
 	Sections       []string `json:"sections"`
 	Encoding       string   `json:"encoding"`
-	MatchRegex     string   `json:"match_regex"`
-	Match          string   `json:"match"`
-	Exact          string   `json:"exact"`
 	Count          bool     `json:"count"`
 	UsedBy         string   `json:"used_by"`
 	WithRefs       bool     `json:"with_refs"`
@@ -1434,7 +1437,7 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_lift",
 			"title":       "Lift code",
-			"description": "The only representation entry: convert code to asm, LowIR, SSAIR or pseudo source with mode. Use mode=asm to disassemble a function, mode=source to read pseudo-C. Optionally select one function or an address range. Read-only.",
+			"description": "Convert code to asm, LowIR, SSAIR or pseudo source; mode selects the representation. reify_disasm and reify_source are dedicated entries for the two common modes and share the same backend. Optionally select one function or an address range. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"mode":            map[string]any{"type": "string", "enum": []string{"asm", "lowir", "ssair", "source", "all"}, "description": "deepest layer to render; default ssair"},
@@ -1455,7 +1458,7 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_source",
 			"title":       "Decompile one function to C",
-			"description": "Alias of reify_lift mode=source: render one recovered function as pseudo-C. The function name, address or size selects the body; data sections may be external. Read-only.",
+			"description": "Render one recovered function as pseudo-C. The function name, address or size selects the body; data sections may be external. This is the source-mode entry; reify_lift mode=source returns the same source with the generic lift envelope. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"function":        map[string]any{"type": "string", "description": "function name or recovered boundary"},
@@ -1708,15 +1711,12 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_strings",
 			"title":       "Extract strings",
-			"description": "Enumerate printable runs with address, file offset, section, length and encoding. This is the enumeration entry; match/match_regex/exact are deprecated compatibility flags. To find a value by content use reify_search. Read-only.",
+			"description": "Enumerate printable runs with address, file offset, section, length and encoding. This is the only enumeration entry: it lists strings and joins references (used_by, with_refs). To find a value by content use reify_search. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"min_len":         map[string]any{"type": "integer", "minimum": 0, "description": "minimum run length; default 4"},
 				"sections":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "restrict to these sections"},
 				"encoding":        map[string]any{"type": "string", "enum": []string{"ascii", "utf8", "utf16le", "utf16be"}, "description": "default ascii"},
-				"match_regex":     map[string]any{"type": "string", "description": "keep strings matching this regular expression"},
-				"match":           map[string]any{"type": "string", "description": "keep strings containing this literal text, case-insensitive"},
-				"exact":           map[string]any{"type": "string", "description": "keep strings whose value is exactly this text"},
 				"count":           map[string]any{"type": "boolean", "description": "print only the string count"},
 				"used_by":         map[string]any{"type": "string", "description": "keep strings referenced by a function containing this text"},
 				"with_refs":       map[string]any{"type": "boolean", "description": "attach direct references to each string"},
@@ -1757,8 +1757,8 @@ func tools() []map[string]any {
 		},
 		{
 			"name":        "reify_constants",
-			"title":       "Search constants (alias of reify_search)",
-			"description": "Compatibility alias of reify_search; prefer reify_search in new work. Search one exact value or substring across file-backed sections. Read-only.",
+			"title":       "Search constants (legacy name)",
+			"description": "Legacy name of reify_search; it takes the same value, kind and regex flags and returns the same constants records. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":             path,
 				"value":            map[string]any{"type": "string", "description": "text, decimal or 0x hex value"},
@@ -1767,7 +1767,7 @@ func tools() []map[string]any {
 				"max_len":          map[string]any{"type": "integer", "minimum": 0, "description": "maximum matched size in bytes"},
 				"sections":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "restrict the scan to these sections"},
 				"encoding":         map[string]any{"type": "string", "enum": []string{"utf8", "ascii", "utf16le", "utf16be"}, "description": "string encoding; default utf8"},
-				"case_insensitive": map[string]any{"type": "boolean", "description": "fold ascii case"},
+				"case_insensitive": map[string]any{"type": "boolean", "description": "fold ascii case; default true"},
 				"substring":        map[string]any{"type": "boolean", "description": "match a substring instead of the whole value"},
 				"regex":            map[string]any{"type": "boolean", "description": "treat value as a regular expression over section bytes (string kinds)"},
 				"limit":            map[string]any{"type": "integer", "description": "cap returned matches; default 200, -1 returns all"},
@@ -1789,7 +1789,7 @@ func tools() []map[string]any {
 		{
 			"name":        "reify_search",
 			"title":       "Search a value",
-			"description": "Find a value by content: string, bytes, integer or pointer, by exact value, substring or regex. Use this instead of reify_strings match flags. To enumerate every printable string use reify_strings. Results carry address, section, preview, raw_hex and a same-value group. Read-only.",
+			"description": "Find any constant by value: string, bytes, integer or pointer, by exact value, substring or regex. This is the only by-value entry. To enumerate every printable string use reify_strings. Results carry address, section, preview, raw_hex and a same-value group. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":             path,
 				"value":            map[string]any{"type": "string", "description": "text, decimal or 0x hex value; a regular expression when regex=true"},

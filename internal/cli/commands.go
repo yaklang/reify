@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -735,14 +736,14 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	return emit(report, *jsonOut, f, env, func() { renderXref(report, env.Stdout) })
 }
 
-// runConstants is the compatibility alias of runSearch. The report field and
-// the flags are unchanged, so an existing script keeps working.
+// runConstants is the legacy name of runSearch. The report field and the
+// flags are unchanged, so an existing script keeps working.
 func runConstants(ctx context.Context, args []string, env Env) int {
 	return runSearch(ctx, args, env, "constants")
 }
 
-// runSearch finds a value by content. search is the canonical name; constants
-// is its compatibility alias and shares this implementation.
+// runSearch finds a value by content. search and constants share this
+// implementation; search also accepts --regex and is not limited to strings.
 func runSearch(ctx context.Context, args []string, env Env, command string) int {
 	f := newFlags(command, env.Stderr)
 	jsonOut := f.JSON()
@@ -1026,10 +1027,7 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	minLen := f.MinLen()
 	sections := f.Sections()
 	encoding := f.Encoding()
-	matchRegex := f.StringsMatch()
-	matchLiteral := f.StringsMatchAlias()
 	addressRange := f.AddressRange()
-	exact := f.StringsExact()
 	count := f.Count()
 	usedBy := f.StringsUsedBy()
 	withRefs := f.StringsWithRefs()
@@ -1040,6 +1038,16 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
+	for _, arg := range args {
+		name := arg
+		if index := strings.IndexByte(name, '='); index >= 0 {
+			name = name[:index]
+		}
+		switch name {
+		case "--match", "--match-regex", "--exact":
+			return usageFail("strings", env, *jsonOut, fmt.Errorf("%s searches by value and moved to reify search\nusage: reify search <file> --value VALUE [--substring|--regex]", name))
+		}
+	}
 	positionals, err := f.parse(args)
 	if err != nil {
 		return usageFail("strings", env, *jsonOut, err)
@@ -1058,18 +1066,13 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	if filters := f.Filter(); len(*filters) > 0 && limitValue == 200 {
 		limitValue = -1
 	}
-	pattern := strings.TrimSpace(*matchRegex)
-	literal := strings.TrimSpace(*matchLiteral)
 	start, end, err := parseAddressRange(*addressRange)
 	if err != nil {
 		return usageFail("strings", env, *jsonOut, err)
 	}
-	if pattern != "" || literal != "" || strings.TrimSpace(*exact) != "" {
-		fmt.Fprintln(env.Stderr, "reify: warning: --match/--match-regex/--exact are deprecated on strings; use 'reify search <file> --value VALUE' to find by content. strings only enumerates.")
-	}
 	report := service.Strings(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, StringsMinLen: *minLen, StringsSections: *sections,
-		StringsEncoding: *encoding, StringsExpr: pattern, StringsMatch: literal, StringsStart: start, StringsEnd: end, StringsExact: *exact,
+		StringsEncoding: *encoding, StringsStart: start, StringsEnd: end,
 		StringsCount: *count, StringsUsedBy: *usedBy, StringsWithRefs: *withRefs || *withXrefs,
 		DebugFile: *debugFile,
 		ListLimit: limitValue, ListOffset: *offset, Deterministic: *deterministic,
@@ -1097,6 +1100,7 @@ func runDump(ctx context.Context, args []string, env Env) int {
 	size := f.Size()
 	maxBytes := f.MaxBytes()
 	clamp := f.Clamp()
+	fileOffset := f.FileOffset()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -1137,12 +1141,82 @@ func runDump(ctx context.Context, args []string, env Env) int {
 			return usageFail("dump", env, *jsonOut, fmt.Errorf("invalid --size %q", *size))
 		}
 	}
+	if *fileOffset {
+		if *section != "" {
+			return usageFail("dump", env, *jsonOut, fmt.Errorf("--file-offset cannot be combined with --section; a section has an image address"))
+		}
+		report, err := dumpFileOffset(path, addressValue, sizeValue, *maxBytes)
+		if err != nil {
+			return usageFail("dump", env, *jsonOut, err)
+		}
+		report = finish(report, *detail, *save)
+		return emit(report, *jsonOut, f, env, func() { renderDump(report, env.Stdout) })
+	}
 	report := service.Dump(ctx, path, service.Options{
 		Timeout: duration, Format: *format, DumpSection: *section, DumpAddress: addressValue,
 		DumpSize: sizeValue, DumpMaxBytes: *maxBytes, DumpClamp: *clamp, Deterministic: *deterministic,
 	})
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderDump(report, env.Stdout) })
+}
+
+// dumpFileOffset renders bytes at a raw file offset. It does not load the
+// image: the caller asked for bytes the container may not map, such as a PE
+// header or a section-name table.
+func dumpFileOffset(path string, offset, size, maxBytes uint64) (*schema.Report, error) {
+	started := time.Now()
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if size == 0 {
+		size = 256
+	}
+	if maxBytes > 0 && size > maxBytes {
+		size = maxBytes
+	}
+	if offset >= uint64(info.Size()) {
+		return nil, fmt.Errorf("file offset 0x%x is past the end of %s (0x%x bytes)", offset, path, info.Size())
+	}
+	if offset+size > uint64(info.Size()) {
+		size = uint64(info.Size()) - offset
+	}
+	data := make([]byte, size)
+	if _, err := file.ReadAt(data, int64(offset)); err != nil {
+		return nil, err
+	}
+	report := schema.New("dump")
+	report.Backend = schema.BackendYaklangReify
+	if input, err := schema.DescribeInput(path); err == nil {
+		report.Input = input
+	}
+	report.Format = "unknown"
+	report.Dump = &schema.DumpResult{Address: offset, FileOffset: offset, Section: "<file>", Size: size}
+	for index := 0; index < len(data); index += 16 {
+		end := index + 16
+		if end > len(data) {
+			end = len(data)
+		}
+		row := data[index:end]
+		var ascii strings.Builder
+		for _, value := range row {
+			if value >= 0x20 && value <= 0x7e {
+				ascii.WriteByte(value)
+			} else {
+				ascii.WriteByte('.')
+			}
+		}
+		report.Dump.Lines = append(report.Dump.Lines, schema.DumpLine{
+			Address: offset + uint64(index), Hex: hex.EncodeToString(row), ASCII: ascii.String(),
+		})
+	}
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+	return report, nil
 }
 
 func runImports(ctx context.Context, args []string, env Env) int {

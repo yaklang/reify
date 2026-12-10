@@ -192,11 +192,8 @@ type Options struct {
 	StringsSections []string
 	StringsLimit    int
 	StringsOffset   int
-	StringsMatch    string
-	StringsExpr     string
 	StringsStart    uint64
 	StringsEnd      uint64
-	StringsExact    string
 	StringsCount    bool
 	StringsUsedBy   string
 	StringsWithRefs bool
@@ -947,40 +944,8 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	all := reify.StringsFromArtifact(artifact, reify.StringOptions{
 		MinLen: o.StringsMinLen, Sections: o.StringsSections, Encoding: o.StringsEncoding,
 	})
-	patterns := make([]*regexp.Regexp, 0, 2)
-	if patternText := strings.TrimSpace(o.StringsExpr); patternText != "" {
-		compiled, compileErr := regexp.Compile(patternText)
-		if compileErr != nil {
-			report.Fail(schema.CodeUsage, compileErr.Error())
-			return report, nil
-		}
-		patterns = append(patterns, compiled)
-	}
-	if literal := strings.TrimSpace(o.StringsMatch); literal != "" {
-		// --match is a literal substring. QuoteMeta keeps a parenthesis or a
-		// dot in a credential or a path from becoming a pattern operator.
-		compiled, compileErr := regexp.Compile("(?i)" + regexp.QuoteMeta(literal))
-		if compileErr != nil {
-			report.Fail(schema.CodeUsage, compileErr.Error())
-			return report, nil
-		}
-		patterns = append(patterns, compiled)
-	}
 	filtered := make([]reify.StringInfo, 0, len(all))
 	for _, item := range all {
-		matched := true
-		for _, pattern := range patterns {
-			if !pattern.MatchString(item.Value) {
-				matched = false
-				break
-			}
-		}
-		if !matched {
-			continue
-		}
-		if o.StringsExact != "" && item.Value != o.StringsExact {
-			continue
-		}
 		if o.StringsEnd > 0 && (!item.Mapped || item.Address < o.StringsStart || item.Address >= o.StringsEnd) {
 			continue
 		}
@@ -2202,6 +2167,12 @@ func fillArtifactMeta(report *schema.Report, artifact *core.Artifact) {
 	}
 	fillEntryAndELFHeader(report, artifact)
 	fillBuildFacts(report, artifact)
+	if artifact.Image != nil {
+		report.PDBPath = artifact.Image.PDBPath
+		if artifact.Image.IAT != nil {
+			report.IAT = &schema.IATInfo{Address: artifact.Image.IAT.Address, Size: artifact.Image.IAT.Size, Source: artifact.Image.IAT.Source}
+		}
+	}
 	fillSections(report, artifact)
 	addCoreDiagnostics(report, artifact.Diagnostics)
 }

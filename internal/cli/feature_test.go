@@ -75,12 +75,19 @@ func TestStringsAndConstantsAttachRefs(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses /bin/ls")
 	}
-	code, stringsReport, stderr := runCLI(t, "strings", "/bin/ls", "--match-regex", "Usage", "--with-refs", "--limit", "1", "--json")
-	if code != 0 || !stringsReport.OK || len(stringsReport.Strings) != 1 {
+	code, stringsReport, stderr := runCLI(t, "strings", "/bin/ls", "--min-len", "40", "--with-refs", "--limit", "10", "--json")
+	if code != 0 || !stringsReport.OK || len(stringsReport.Strings) == 0 {
 		t.Fatalf("strings: code=%d stderr=%s n=%d", code, stderr, len(stringsReport.Strings))
 	}
-	if stringsReport.Strings[0].UsedBy == nil {
-		t.Fatalf("string has no used_by field: %+v", stringsReport.Strings[0])
+	withRefs := false
+	for _, item := range stringsReport.Strings {
+		if item.UsedBy != nil {
+			withRefs = true
+			break
+		}
+	}
+	if !withRefs {
+		t.Fatalf("no string has a used_by field: %+v", stringsReport.Strings[0])
 	}
 	code, constantsReport, stderr := runCLI(t, "constants", "/bin/ls", "--value", "Usage", "--substring", "--with-xrefs", "--limit", "1", "--json")
 	if code != 0 || !constantsReport.OK || len(constantsReport.Constants) != 1 {

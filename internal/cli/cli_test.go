@@ -412,3 +412,28 @@ func TestConstantsAround(t *testing.T) {
 		t.Fatalf("constant=%+v", report.Constants[0])
 	}
 }
+
+func TestDumpFileOffset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "raw.bin")
+	data := make([]byte, 64)
+	for index := range data {
+		data[index] = byte(index)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, report, stderr := runCLI(t, "dump", path, "--addr", "0x10", "--size", "16", "--file-offset", "--json")
+	if code != 0 || report.Dump == nil {
+		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
+	}
+	if report.Dump.FileOffset != 0x10 || report.Dump.Section != "<file>" || len(report.Dump.Lines) != 1 {
+		t.Fatalf("unexpected dump: %+v", report.Dump)
+	}
+	if report.Dump.Lines[0].Hex != "101112131415161718191a1b1c1d1e1f" {
+		t.Fatalf("hex = %q", report.Dump.Lines[0].Hex)
+	}
+	code, _, stderr = runCLI(t, "dump", path, "--section", ".text", "--file-offset", "--json")
+	if code != 2 || !strings.Contains(stderr, "--file-offset cannot be combined with --section") {
+		t.Fatalf("section+file-offset: code=%d stderr=%s", code, stderr)
+	}
+}

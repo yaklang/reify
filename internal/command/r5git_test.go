@@ -79,37 +79,37 @@ func TestDisasmInstructionPages(t *testing.T) {
 	}
 }
 
-func TestStringsMatchLiteralAndFilterSubstring(t *testing.T) {
+func TestSearchFindsByValueAndStringsEnumerates(t *testing.T) {
 	path := r5GitFixture(t)
-	matched := runCLI(t, "strings", path, "--match", "REIFY_MARKER", "--limit", "-1", "--json", "--deterministic")
-	values := stringValues(t, matched)
-	if len(values) != 2 || !slices.Contains(values, "alpha_reify_marker_tail") || !slices.Contains(values, "beta_reify_marker_tail") {
-		t.Fatalf("--match is not a case-insensitive substring: %v", values)
+	matched := runCLI(t, "search", path, "--value", "REIFY_MARKER", "--substring", "--limit", "-1", "--json", "--deterministic")
+	values := constantValues(t, matched)
+	if len(values) != 2 {
+		t.Fatalf("search --substring returned %d values: %v", len(values), values)
 	}
-	if normalized(t, matched) != normalized(t, callMCP(t, "reify_strings", map[string]any{
-		"path": path, "match": "REIFY_MARKER", "limit": -1, "deterministic": true,
-	})) {
-		t.Fatal("CLI --match and MCP match differ")
-	}
-	// A regex metacharacter is literal text, so it must not fail as a pattern.
-	if values := stringValues(t, runCLI(t, "strings", path, "--match", "alpha(", "--limit", "-1", "--json", "--deterministic")); len(values) != 0 {
-		t.Fatalf("literal metacharacter matched %v", values)
-	}
-	if values := stringValues(t, runCLI(t, "strings", path, "--match-regex", "^alpha_", "--limit", "-1", "--json", "--deterministic")); !slices.Equal(values, []string{"alpha_reify_marker_tail"}) {
-		t.Fatalf("--match-regex is not a regex: %v", values)
-	}
-	if values := stringValues(t, runCLI(t, "strings", path, "--filter", "value~MARKER", "--json", "--deterministic")); len(values) != 2 {
-		t.Fatalf("--filter ~ returned %v", values)
-	}
-	all := stringValues(t, runCLI(t, "strings", path, "--limit", "-1", "--json", "--deterministic"))
-	want := 0
-	for _, value := range all {
-		if !strings.Contains(strings.ToLower(value), "beta") {
-			want++
+	for _, value := range values {
+		if !strings.Contains(value, "reify_marker_tail") {
+			t.Fatalf("search --substring preview %q does not contain the match", value)
 		}
 	}
-	if values := stringValues(t, runCLI(t, "strings", path, "--filter", "value!~beta", "--json", "--deterministic")); len(values) != want {
-		t.Fatalf("--filter !~ returned %d rows, want %d", len(values), want)
+	mcpMatches := callMCP(t, "reify_search", map[string]any{
+		"path": path, "value": "REIFY_MARKER", "substring": true, "limit": -1, "deterministic": true,
+	})
+	if normalized(t, map[string]any{"constants": matched["constants"]}) != normalized(t, map[string]any{"constants": mcpMatches["constants"]}) {
+		t.Fatal("CLI search and MCP reify_search differ")
+	}
+	// A regex metacharacter is literal text in substring mode.
+	if values := constantValues(t, runCLI(t, "search", path, "--value", "alpha(", "--substring", "--limit", "-1", "--json", "--deterministic")); len(values) != 0 {
+		t.Fatalf("literal metacharacter matched %v", values)
+	}
+	if values := constantValues(t, runCLI(t, "search", path, "--value", "alpha_", "--regex", "--limit", "-1", "--json", "--deterministic")); len(values) != 1 || !strings.Contains(values[0], "alpha_") {
+		t.Fatalf("search --regex is not a regex: %v", values)
+	}
+	code, _, stderr := runCommandRaw(t, "strings", path, "--match", "REIFY_MARKER", "--json")
+	if code != 2 || !strings.Contains(stderr, "reify search") {
+		t.Fatalf("strings --match rc=%d stderr=%s", code, stderr)
+	}
+	if values := stringValues(t, runCLI(t, "strings", path, "--min-len", "4", "--limit", "-1", "--json", "--deterministic")); !slices.Contains(values, "alpha_reify_marker_tail") {
+		t.Fatalf("strings enumeration lost a printable run: %v", values)
 	}
 }
 
@@ -118,6 +118,15 @@ func stringValues(t *testing.T, report map[string]any) []string {
 	result := make([]string, 0)
 	for _, raw := range report["strings"].([]any) {
 		result = append(result, raw.(map[string]any)["value"].(string))
+	}
+	return result
+}
+
+func constantValues(t *testing.T, report map[string]any) []string {
+	t.Helper()
+	result := make([]string, 0)
+	for _, raw := range report["constants"].([]any) {
+		result = append(result, raw.(map[string]any)["preview"].(string))
 	}
 	return result
 }

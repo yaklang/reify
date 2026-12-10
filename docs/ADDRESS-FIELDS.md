@@ -34,7 +34,7 @@ carry the same value, so either expression works.
 | `reify explain` | `function.address`, `section.address`, `symbols[].address`, `xrefs[].from`, `instructions[].address` | — |
 | `reify extract` | `extracts[].address`, `extracts[].file_offset`, `extracts[].section_offset`, `extracts[].pointer_value`, `extracts[].resolved_address` | `extracts[].value` mirrors `string_value`, `uint_value`, `int_value`, `float_value` or `pointer_value`; `extracts[].size` is the decoded width |
 | `reify search` | `constants[].address`, `constants[].file_offset`, `constants[].section_offset`, `constants[].refs[].from` | `constants[].value` mirrors `constants[].preview`; `constants[].size` is the match width |
-| `reify constants` | `constants[].address`, `constants[].file_offset`, `constants[].section_offset`, `constants[].refs[].from` | alias of `reify search`; `constants[].value` mirrors `constants[].preview` |
+| `reify constants` | `constants[].address`, `constants[].file_offset`, `constants[].section_offset`, `constants[].refs[].from` | legacy name of `reify search`; same fields; `constants[].value` mirrors `constants[].preview` |
 | `reify strings` | `strings[].address`, `strings[].file_offset`, `strings[].section_offset`, `strings[].used_by[].from` | `strings[].value` is the run; `strings[].size` mirrors `strings[].length` |
 | `reify relocs` | `relocations[].address`, `relocations[].file_offset`, `relocations[].value` | — |
 | `reify dynamic` | `dynamic.symbols[].address`, `reachability[].address`, `reachability[].plt`, `reachability[].caller`, `reachability[].site`, `reachability[].slot` | — |

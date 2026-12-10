@@ -109,7 +109,14 @@ func renderLift(report *schema.Report, w io.Writer, mode string) {
 	case "ssair":
 		writeSection(w, "ssair", report.SSAIR)
 	case "source":
-		writeSection(w, "source", report.Source)
+		// The source form is valid C. A section header or a stats footer would
+		// make the first and last lines uncompilable, so this mode prints the
+		// unit alone.
+		fmt.Fprint(w, report.Source)
+		if report.Source != "" && !strings.HasSuffix(report.Source, "\n") {
+			fmt.Fprintln(w)
+		}
+		return
 	}
 	if report.Stats != nil {
 		if report.Stats.LowIRFunctions > 0 {
