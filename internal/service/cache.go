@@ -329,14 +329,6 @@ func cacheMissReason(storeDir, digest, key, analyzer, loader string, refresh boo
 		}
 		reports[strings.TrimSuffix(name, ".json")] = true
 	}
-	// A report file without a sidecar was written by an older build, so its
-	// versions cannot be compared.
-	legacy := 0
-	for reportKey := range reports {
-		if _, ok := metas[reportKey]; !ok {
-			legacy++
-		}
-	}
 	same, other, otherKey := 0, 0, false
 	for _, meta := range metas {
 		if meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
@@ -348,13 +340,18 @@ func cacheMissReason(storeDir, digest, key, analyzer, loader string, refresh boo
 		}
 		other++
 	}
+	// A report without a sidecar has no recorded version. Treat it like an
+	// entry from another build: it must not be reused.
+	for reportKey := range reports {
+		if _, ok := metas[reportKey]; !ok {
+			other++
+		}
+	}
 	switch {
 	case same > 0 && otherKey:
 		return "options_changed"
 	case other > 0:
 		return "versions_changed"
-	case legacy > 0:
-		return "metadata_missing"
 	default:
 		return "no_cache"
 	}
@@ -452,17 +449,23 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		}()
 	} else if !o.Refresh {
 		reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
-		if cached, ok := readCachedReport(reportPath); ok {
-			if o.CacheStatus {
-				cached.Cache = &schema.CacheInfo{
-					Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
-					AnalyzerVersion: analyzer, LoaderVersion: loader,
+		// A report is reusable only when its sidecar names the same build. A
+		// report without a sidecar has no recorded version, so it is a version
+		// mismatch and must never be served.
+		meta, metaOK := readReportMeta(reportMetaPath(reportPath))
+		if metaOK && meta.Key == key && meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
+			if cached, ok := readCachedReport(reportPath); ok {
+				if o.CacheStatus {
+					cached.Cache = &schema.CacheInfo{
+						Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
+						AnalyzerVersion: analyzer, LoaderVersion: loader,
+					}
 				}
+				if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
+					cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
+				}
+				return cached
 			}
-			if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
-				cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
-			}
-			return cached
 		}
 	}
 	report := run()

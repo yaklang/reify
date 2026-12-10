@@ -281,8 +281,12 @@ stores assembly, LowIR and source per function; `project read` never parses the
 binary again. `project list` and `project stats` also count binaries that only
 the report cache knows, so every binary appears once whether or not `create`
 ran. A miss with `--cache-status` carries `cache.reason`: `no_cache`,
-`versions_changed`, `options_changed`, `metadata_missing`, `refresh` or
-`cache_disabled`.
+`versions_changed`, `options_changed`, `refresh` or `cache_disabled`. A report
+written before the version sidecar existed has no recorded build, so it is
+reported as `versions_changed` and is never served. Such rows say
+`reason: legacy` in `project list`; `project stats` counts them in
+`legacy_binaries`, `legacy_entries` and `legacy_bytes`, and `project gc`
+evicts them before recent entries when it applies `--max-size`.
 
 The cookbook maps each question to one command and one field set; see
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md) for the

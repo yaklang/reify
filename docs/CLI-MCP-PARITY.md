@@ -265,7 +265,10 @@ CLI 提供：它不做 dry-run，MCP 仅暴露默认预览的 `gc`。
 二进制的报告、locator 与项目库。
 
 `--cache-status` 未命中时给出 `cache.reason`：`no_cache`、`versions_changed`、
-`options_changed`、`metadata_missing`、`refresh`、`cache_disabled`。
+`options_changed`、`refresh`、`cache_disabled`。没有版本侧车的旧报告没有版本
+记录，按版本不符处理，永不命中；`project list` 标注 `reason: legacy`，
+`project stats` 用 `legacy_binaries`/`legacy_entries`/`legacy_bytes` 单独计数，
+`project gc` 在 `--max-size` 淘汰时优先清理它们。
 `strings --used-by` 改为按函数符号区间扫描，并有 4 MiB 预算；stripped 镜像
 返回 `used_by_unavailable`，超限设置 `clipped` 与 `xref_scan_truncated`。
 

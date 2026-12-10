@@ -183,16 +183,20 @@ func TestCacheStatusReportsMissReason(t *testing.T) {
 	if hit["hit"] != true || hit["reason"] != nil {
 		t.Fatalf("hit: %v", hit)
 	}
-	// A report without its sidecar is an entry written by an older build.
+	// A report without its sidecar has no recorded version. It must be a
+	// version mismatch even when the file name matches the current key.
 	reportPath := hit["report_path"].(string)
 	if err := os.Remove(strings.TrimSuffix(reportPath, ".json") + ".meta.json"); err != nil {
 		t.Fatal(err)
 	}
-	legacy := cacheOf(runCLI(t, "functions", path, "--limit", "2", "--store", store, "--cache-status", "--deterministic", "--json"))
-	if legacy["hit"] != false || legacy["reason"] != "metadata_missing" {
+	legacy := cacheOf(runCLI(t, "functions", path, "--store", store, "--cache-status", "--deterministic", "--json"))
+	if legacy["hit"] != false || legacy["reason"] != "versions_changed" {
 		t.Fatalf("legacy miss: %v", legacy)
 	}
-	runCLI(t, "functions", path, "--store", store, "--deterministic", "--json")
+	recomputed := cacheOf(runCLI(t, "functions", path, "--store", store, "--cache-status", "--deterministic", "--json"))
+	if recomputed["hit"] != true {
+		t.Fatalf("recomputed entry did not hit: %v", recomputed)
+	}
 	options := cacheOf(runCLI(t, "functions", path, "--limit", "1", "--store", store, "--cache-status", "--deterministic", "--json"))
 	if options["hit"] != false || options["reason"] != "options_changed" {
 		t.Fatalf("options miss: %v", options)
@@ -263,5 +267,83 @@ func TestProjectGCRejectsInvalidPolicy(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(store, "reports")); err == nil {
 		t.Fatal("invalid gc created the store")
+	}
+}
+
+func TestLegacyCacheEntries(t *testing.T) {
+	path, _ := r6Fixture(t)
+	store := t.TempDir()
+	first := runCLI(t, "functions", path, "--store", store, "--cache-status", "--deterministic", "--json")
+	reportPath := first["cache"].(map[string]any)["report_path"].(string)
+	metaPath := strings.TrimSuffix(reportPath, ".json") + ".meta.json"
+	if err := os.Remove(metaPath); err != nil {
+		t.Fatal(err)
+	}
+
+	list := runCLI(t, "project", "list", "--store", store, "--deterministic", "--json")
+	rows := inventoryRows(t, list)
+	if len(rows) != 1 {
+		t.Fatalf("legacy rows: %v", list["projects"])
+	}
+	row := rows[0].(map[string]any)
+	if row["reason"] != "legacy" || row["legacy_entries"] != float64(1) {
+		t.Fatalf("legacy row: %v", row)
+	}
+	if legacyBytes, _ := row["legacy_bytes"].(float64); legacyBytes <= 0 {
+		t.Fatalf("legacy bytes: %v", row["legacy_bytes"])
+	}
+	if versions := row["analyzer_versions"].([]any); len(versions) != 1 || versions[0] != "unknown" {
+		t.Fatalf("legacy versions: %v", row["analyzer_versions"])
+	}
+
+	stats := projectObject(t, runCLI(t, "project", "stats", "--store", store, "--deterministic", "--json"))
+	if stats["legacy_binaries"] != float64(1) || stats["legacy_entries"] != float64(1) {
+		t.Fatalf("legacy stats: %v", stats)
+	}
+	if legacyBytes, _ := stats["legacy_bytes"].(float64); legacyBytes <= 0 {
+		t.Fatalf("legacy stats bytes: %v", stats["legacy_bytes"])
+	}
+	unknownGroup := false
+	for _, item := range stats["versions"].([]any) {
+		group := item.(map[string]any)
+		if group["analyzer_version"] == "unknown" {
+			unknownGroup = true
+			if group["entries"] != float64(1) {
+				t.Fatalf("unknown group: %v", group)
+			}
+		}
+	}
+	if !unknownGroup {
+		t.Fatalf("no unknown version group: %v", stats["versions"])
+	}
+
+	miss := runCLI(t, "functions", path, "--store", store, "--cache-status", "--deterministic", "--json")
+	cache := miss["cache"].(map[string]any)
+	if cache["hit"] != false || cache["reason"] != "versions_changed" {
+		t.Fatalf("legacy entry was served: %v", cache)
+	}
+	if _, err := os.Stat(metaPath); err != nil {
+		t.Fatalf("recompute did not record a sidecar: %v", err)
+	}
+
+	// Drop the sidecar again and let gc remove the dead entry first.
+	if err := os.Remove(metaPath); err != nil {
+		t.Fatal(err)
+	}
+	plan := projectObject(t, runCLI(t, "project", "gc", "--max-size", "1B", "--store", store, "--deterministic", "--json"))
+	removed := plan["removed"].([]any)
+	if len(removed) != 1 || removed[0].(map[string]any)["reason"] != "legacy" {
+		t.Fatalf("gc priority: %v", removed)
+	}
+	if rows := inventoryRows(t, runCLI(t, "project", "list", "--store", store, "--deterministic", "--json")); len(rows) != 1 {
+		t.Fatalf("gc dry run deleted the legacy entry: %v", rows)
+	}
+	applied := projectObject(t, runCLI(t, "project", "gc", "--max-size", "1B", "--dry-run=false", "--store", store, "--deterministic", "--json"))
+	removed = applied["removed"].([]any)
+	if len(removed) != 1 || removed[0].(map[string]any)["reason"] != "legacy" {
+		t.Fatalf("gc apply: %v", removed)
+	}
+	if rows := inventoryRows(t, runCLI(t, "project", "list", "--store", store, "--deterministic", "--json")); len(rows) != 0 {
+		t.Fatalf("gc left the legacy entry: %v", rows)
 	}
 }

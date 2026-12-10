@@ -270,8 +270,10 @@ loader 的构建身份（模块版本、VCS commit、Go 版本）和所有影响
 `project read` 不再解析二进制。`project list` 与 `project stats` 同时统计只有
 报告缓存知道的二进制，无论是否执行过 `create`，每个二进制只出现一行。
 `--cache-status` 未命中时 `cache.reason` 给出原因：`no_cache`、
-`versions_changed`、`options_changed`、`metadata_missing`、`refresh` 或
-`cache_disabled`。
+`versions_changed`、`options_changed`、`refresh`、`cache_disabled`。早期写入、
+没有版本侧车的报告视为版本不符，一律不命中；`project list` 给这类行标注
+`reason: legacy`，`project stats` 用 `legacy_binaries`、`legacy_entries` 与
+`legacy_bytes` 单独计数，`project gc` 在 `--max-size` 淘汰时先清理它们。
 
 问题到命令的完整对照与 sunshine/git 实测记录见
 [docs/SKILL-COOKBOOK-TESTS.md](docs/SKILL-COOKBOOK-TESTS.md)。

@@ -595,10 +595,11 @@ func renderProjectCreate(report *schema.Report, w io.Writer) {
 
 func renderProjectList(report *schema.Report, w io.Writer) {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "PROJECT\tSOURCE\tEXPLICIT\tBYTES\tENTRIES\tLAST USED")
+	fmt.Fprintln(table, "PROJECT\tSOURCE\tEXPLICIT\tBYTES\tENTRIES\tLEGACY\tREASON\tLAST USED")
 	for _, summary := range report.Projects {
-		fmt.Fprintf(table, "%v\t%v\t%v\t%s\t%v\t%v\n", summary["project_id"], summary["source_path"],
-			summary["explicit"], humanBytes(numberInt(summary["total_bytes"])), summary["report_entries"], summary["last_used_at"])
+		fmt.Fprintf(table, "%v\t%v\t%v\t%s\t%v\t%v\t%v\t%v\n", summary["project_id"], summary["source_path"],
+			summary["explicit"], humanBytes(numberInt(summary["total_bytes"])), summary["report_entries"],
+			summary["legacy_entries"], summary["reason"], summary["last_used_at"])
 	}
 	_ = table.Flush()
 	fmt.Fprintf(w, "binaries=%d reports=%d bytes=%s\n", report.Stats.ProjectsTotal,
@@ -612,6 +613,9 @@ func renderProjectStats(report *schema.Report, w io.Writer) {
 			projectField(report, "binary_count"), projectField(report, "report_count"),
 			humanBytes(projectInt(report, "project_bytes")), humanBytes(projectInt(report, "report_bytes")),
 			humanBytes(projectInt(report, "total_bytes")))
+		fmt.Fprintf(w, "legacy:   %v binaries, %v entries, %s\n",
+			projectField(report, "legacy_binaries"), projectField(report, "legacy_entries"),
+			humanBytes(projectInt(report, "legacy_bytes")))
 		versions, _ := projectField(report, "versions").([]any)
 		for _, item := range versions {
 			entry, _ := item.(map[string]any)
@@ -644,10 +648,11 @@ func renderProjectGC(report *schema.Report, w io.Writer) {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\n", humanBytes(numberInt(entry["bytes"])), entry["reason"], target)
 	}
-	fmt.Fprintf(w, "store=%s dry_run=%v removed=%d freed=%s binaries=%v reports=%v bytes=%s\n",
+	fmt.Fprintf(w, "store=%s dry_run=%v removed=%d freed=%s binaries=%v reports=%v legacy=%v bytes=%s\n",
 		projectString(report, "store"), projectField(report, "dry_run"), len(removed),
 		humanBytes(projectInt(report, "freed_bytes")), projectField(report, "projects"),
-		projectField(report, "report_entries"), humanBytes(projectInt(report, "total_bytes")))
+		projectField(report, "report_entries"), projectField(report, "legacy_entries"),
+		humanBytes(projectInt(report, "total_bytes")))
 }
 
 func renderProjectClear(report *schema.Report, w io.Writer) {

@@ -39,12 +39,14 @@ type cacheEntry struct {
 
 // cacheBinary aggregates every cached report of one binary sha256.
 type cacheBinary struct {
-	Digest   string
-	Entries  []cacheEntry
-	Bytes    int64
-	Path     string
-	Created  int64
-	LastUsed int64
+	Digest        string
+	Entries       []cacheEntry
+	Bytes         int64
+	LegacyEntries int
+	LegacyBytes   int64
+	Path          string
+	Created       int64
+	LastUsed      int64
 }
 
 // cacheVersionGroup is one analyzer/loader pair and the entries it produced.
@@ -133,7 +135,7 @@ func scanCacheInventory(storeDir string) (*cacheInventory, error) {
 			}
 			entry := cacheEntry{Key: key, Bytes: info.Size(), CreatedAt: info.ModTime().UnixMilli(), Legacy: true}
 			if meta, ok := metas[key]; ok {
-				entry.Legacy = false
+				entry.Legacy = meta.AnalyzerVersion == "" || meta.LoaderVersion == ""
 				entry.Command = meta.Command
 				entry.Path = meta.Path
 				entry.AnalyzerVersion = meta.AnalyzerVersion
@@ -152,7 +154,12 @@ func scanCacheInventory(storeDir string) (*cacheInventory, error) {
 		sort.Slice(binary.Entries, func(i, j int) bool { return binary.Entries[i].Key < binary.Entries[j].Key })
 		bestPath := int64(-1)
 		for _, entry := range binary.Entries {
-			binary.Bytes += entry.Bytes + metaBytes[entry.Key]
+			size := entry.Bytes + metaBytes[entry.Key]
+			binary.Bytes += size
+			if entry.Legacy {
+				binary.LegacyEntries++
+				binary.LegacyBytes += size
+			}
 			last := entry.CreatedAt
 			if entry.LastHitAt > last {
 				last = entry.LastHitAt
@@ -220,6 +227,9 @@ type projectInventoryRow struct {
 	ReportEntries    int      `json:"report_entries"`
 	ReportBytes      int64    `json:"report_bytes"`
 	TotalBytes       int64    `json:"total_bytes"`
+	LegacyEntries    int      `json:"legacy_entries"`
+	LegacyBytes      int64    `json:"legacy_bytes"`
+	Reason           string   `json:"reason,omitempty"`
 	Commands         []string `json:"commands"`
 	AnalyzerVersions []string `json:"analyzer_versions"`
 	LoaderVersions   []string `json:"loader_versions"`
@@ -260,6 +270,8 @@ func projectInventoryRows(inventory *cacheInventory, summaries []project.Project
 		row := rowFor(id)
 		row.ReportEntries += len(binary.Entries)
 		row.ReportBytes += binary.Bytes
+		row.LegacyEntries += binary.LegacyEntries
+		row.LegacyBytes += binary.LegacyBytes
 		if row.SourcePath == "" {
 			row.SourcePath = binary.Path
 		}
@@ -288,6 +300,11 @@ func projectInventoryRows(inventory *cacheInventory, summaries []project.Project
 		row.TotalBytes = row.DatabaseBytes + row.ReportBytes
 		row.CreatedAt = formatMillis(row.createdMillis)
 		row.LastUsedAt = formatMillis(row.usedMillis)
+		if row.LegacyEntries > 0 {
+			// Legacy entries have no recorded analyzer/loader version, so a
+			// normal command can never use them. Say why they are dead weight.
+			row.Reason = "legacy"
+		}
 		result = append(result, *row)
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -331,6 +348,18 @@ func projectInventoryTotal(rows []projectInventoryRow) int64 {
 		total += row.TotalBytes
 	}
 	return total
+}
+
+func legacyTotals(rows []projectInventoryRow) (binaries, entries int, bytes int64) {
+	for _, row := range rows {
+		if row.LegacyEntries == 0 {
+			continue
+		}
+		binaries++
+		entries += row.LegacyEntries
+		bytes += row.LegacyBytes
+	}
+	return binaries, entries, bytes
 }
 
 func pageWindow[T any](items []T, offset, limit int) []T {
@@ -434,15 +463,19 @@ func ProjectStats(ctx context.Context, o Options) *schema.Report {
 	for _, group := range inventory.Groups {
 		versions = append(versions, projectMap(group))
 	}
+	legacyBinaries, legacyEntries, legacyBytes := legacyTotals(rows)
 	report.Project = map[string]any{
-		"store":         store.Dir(),
-		"binary_count":  len(rows),
-		"report_count":  inventory.Entries,
-		"report_bytes":  inventory.Bytes,
-		"project_bytes": databaseBytes,
-		"total_bytes":   inventory.Bytes + databaseBytes,
-		"versions":      versions,
-		"binaries":      binaries,
+		"store":           store.Dir(),
+		"binary_count":    len(rows),
+		"report_count":    inventory.Entries,
+		"report_bytes":    inventory.Bytes,
+		"project_bytes":   databaseBytes,
+		"total_bytes":     inventory.Bytes + databaseBytes,
+		"legacy_binaries": legacyBinaries,
+		"legacy_entries":  legacyEntries,
+		"legacy_bytes":    legacyBytes,
+		"versions":        versions,
+		"binaries":        binaries,
 	}
 	report.Stats.ProjectsTotal = len(rows)
 	report.Stats.ProjectBytes = inventory.Bytes + databaseBytes
@@ -552,25 +585,38 @@ func planProjectGC(rows []projectInventoryRow, o Options, maxBytes int64, olderT
 		for _, plan := range plans {
 			remaining -= plan.row.TotalBytes
 		}
-		candidates := make([]projectInventoryRow, 0, len(rows))
+		var legacyRows, currentRows []projectInventoryRow
 		for _, row := range rows {
-			if !selected[row.ProjectID] {
-				candidates = append(candidates, row)
+			if selected[row.ProjectID] {
+				continue
+			}
+			if row.LegacyEntries > 0 {
+				legacyRows = append(legacyRows, row)
+				continue
+			}
+			currentRows = append(currentRows, row)
+		}
+		byAge := func(items []projectInventoryRow) {
+			sort.Slice(items, func(i, j int) bool {
+				if items[i].usedMillis != items[j].usedMillis {
+					return items[i].usedMillis < items[j].usedMillis
+				}
+				return items[i].ProjectID < items[j].ProjectID
+			})
+		}
+		byAge(legacyRows)
+		byAge(currentRows)
+		evict := func(items []projectInventoryRow, reason string) {
+			for _, row := range items {
+				if remaining <= maxBytes {
+					return
+				}
+				plans = append(plans, projectGCPlan{row: row, reason: reason})
+				remaining -= row.TotalBytes
 			}
 		}
-		sort.Slice(candidates, func(i, j int) bool {
-			if candidates[i].usedMillis != candidates[j].usedMillis {
-				return candidates[i].usedMillis < candidates[j].usedMillis
-			}
-			return candidates[i].ProjectID < candidates[j].ProjectID
-		})
-		for _, row := range candidates {
-			if remaining <= maxBytes {
-				break
-			}
-			plans = append(plans, projectGCPlan{row: row, reason: "max_size"})
-			remaining -= row.TotalBytes
-		}
+		evict(legacyRows, "legacy")
+		evict(currentRows, "max_size")
 	}
 	return plans, nil
 }
@@ -740,10 +786,16 @@ func ProjectGC(ctx context.Context, o Options) *schema.Report {
 	remainingBytes := projectInventoryTotal(rows)
 	remainingEntries := inventory.Entries
 	remainingReportBytes := inventory.Bytes
+	remainingLegacyBinaries, remainingLegacyEntries, remainingLegacyBytes := legacyTotals(rows)
 	for _, plan := range plans {
 		remainingBytes -= plan.row.TotalBytes
 		remainingEntries -= plan.row.ReportEntries
 		remainingReportBytes -= plan.row.ReportBytes
+		if plan.row.LegacyEntries > 0 {
+			remainingLegacyBinaries--
+		}
+		remainingLegacyEntries -= plan.row.LegacyEntries
+		remainingLegacyBytes -= plan.row.LegacyBytes
 	}
 	if apply {
 		store, inventory, summaries, err = loadProjectInventory(ctx, o)
@@ -755,6 +807,7 @@ func ProjectGC(ctx context.Context, o Options) *schema.Report {
 		remainingBytes = projectInventoryTotal(rows)
 		remainingEntries = inventory.Entries
 		remainingReportBytes = inventory.Bytes
+		remainingLegacyBinaries, remainingLegacyEntries, remainingLegacyBytes = legacyTotals(rows)
 	}
 	if remainingEntries < 0 {
 		remainingEntries = 0
@@ -762,20 +815,32 @@ func ProjectGC(ctx context.Context, o Options) *schema.Report {
 	if remainingReportBytes < 0 {
 		remainingReportBytes = 0
 	}
+	if remainingLegacyBinaries < 0 {
+		remainingLegacyBinaries = 0
+	}
+	if remainingLegacyEntries < 0 {
+		remainingLegacyEntries = 0
+	}
+	if remainingLegacyBytes < 0 {
+		remainingLegacyBytes = 0
+	}
 	report.Project = map[string]any{
-		"store":          store.Dir(),
-		"dry_run":        o.ProjectDryRun,
-		"max_size":       o.ProjectMaxSize,
-		"max_bytes":      maxBytes,
-		"older_than":     o.ProjectOlderThan,
-		"older_than_ms":  olderThan.Milliseconds(),
-		"removed":        removed,
-		"projects":       remaining,
-		"report_entries": remainingEntries,
-		"report_bytes":   remainingReportBytes,
-		"project_bytes":  remainingBytes - remainingReportBytes,
-		"total_bytes":    remainingBytes,
-		"freed_bytes":    freed,
+		"store":           store.Dir(),
+		"dry_run":         o.ProjectDryRun,
+		"max_size":        o.ProjectMaxSize,
+		"max_bytes":       maxBytes,
+		"older_than":      o.ProjectOlderThan,
+		"older_than_ms":   olderThan.Milliseconds(),
+		"removed":         removed,
+		"projects":        remaining,
+		"report_entries":  remainingEntries,
+		"report_bytes":    remainingReportBytes,
+		"project_bytes":   remainingBytes - remainingReportBytes,
+		"total_bytes":     remainingBytes,
+		"legacy_binaries": remainingLegacyBinaries,
+		"legacy_entries":  remainingLegacyEntries,
+		"legacy_bytes":    remainingLegacyBytes,
+		"freed_bytes":     freed,
 	}
 	report.Stats.ProjectsTotal = remaining
 	report.Stats.ProjectBytes = remainingBytes

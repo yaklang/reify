@@ -397,8 +397,8 @@ type DumpResult struct {
 
 // CacheInfo describes one cache decision. Hit=true means the answer was read
 // from the store; the command did not parse the binary. Reason explains a miss:
-// no_cache, versions_changed, options_changed, metadata_missing, refresh or
-// cache_disabled.
+// no_cache, versions_changed, options_changed, refresh or cache_disabled. A
+// report without a version sidecar counts as versions_changed, never as a hit.
 type CacheInfo struct {
 	Hit             bool   `json:"hit"`
 	Reason          string `json:"reason,omitempty"`

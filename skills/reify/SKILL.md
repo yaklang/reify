@@ -642,16 +642,21 @@ overwrites. The key includes the analyzer and loader build identity (module
 version, VCS commit and Go version) and every option that changes the answer,
 so a rebuild never reuses an older analysis. A miss with `--cache-status` says
 why in `cache.reason`: `no_cache`, `versions_changed`, `options_changed`,
-`metadata_missing`, `refresh` or `cache_disabled`.
+`refresh` or `cache_disabled`. A report with no version sidecar has no recorded
+build, so it reports `versions_changed` and is never reused.
 
 `project list` and `project stats` merge the explicit project databases with the
 report cache, so a binary appears once whether or not `project create` ran:
 `report_entries`, `report_bytes`, `commands`, `last_used_at` and
 `analyzer_versions`/`loader_versions` describe its cache; `database_bytes`
-describes the project database. `project stats` without an id reports the store
-totals plus one row per analyzer/loader version group. `project gc` selects by
-`--older-than` first, then evicts the least recently used binaries until
-`--max-size` holds; it is a dry run unless `--dry-run=false`. `project clear
+describes the project database. Legacy entries have no recorded version: their
+row carries `reason: legacy`, and `project stats` counts them in
+`legacy_binaries`, `legacy_entries` and `legacy_bytes`. `project stats` without
+an id reports the store totals plus one row per analyzer/loader version group
+(legacy entries group under `unknown`). `project gc` selects by `--older-than`
+first, then evicts legacy binaries before recent ones until `--max-size` holds
+(`removed[].reason` is `legacy` or `max_size`); it is a dry run unless
+`--dry-run=false`. `project clear
 --binary <sha256|path>` deletes one binary's reports, locators and database.
 `project analyze` is resumable (`cached` counts layer hits, `--force`
 re-renders); `project read` never parses the binary.
