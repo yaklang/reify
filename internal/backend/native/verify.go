@@ -23,6 +23,7 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 	defer artifact.Close()
 	applyDebugFile(artifact, o)
 	fillArtifactMeta(report, artifact)
+	fillPacking(ctx, report, artifact)
 
 	result := &schema.Verification{Address: o.LineAddress}
 	failedRequired := false
