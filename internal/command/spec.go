@@ -21,6 +21,10 @@ type Spec struct {
 	// Primary names the report field that paging, filtering and table output
 	// treat as the main list. Empty means the report has no single list.
 	Primary string
+	// AliasOf names the canonical command this one is kept for compatibility
+	// with. It is empty for a canonical command. An alias runs the same
+	// implementation and appears after the canonical command in help.
+	AliasOf string
 }
 
 // MCPName is the stable MCP tool name for a data command.
@@ -47,23 +51,24 @@ var Specs = []Spec{
 	{Name: "verify", Summary: "sample one address through independent paths and compare answers", MCP: true},
 	{Name: "table", Summary: "decode a fixed-stride array into named fields", MCP: true},
 	{Name: "structs", Summary: "recover aggregate layouts from SSA memory facts (native images)", MCP: true},
-	{Name: "lift", Summary: "lift code to asm, lowir, ssair or source", MCP: true},
-	{Name: "disasm", Summary: "render assembly and structured instructions (shorthand for lift --mode asm)", MCP: true, Primary: "instructions"},
+	{Name: "lift", Summary: "convert code to asm, lowir, ssair or source (the only representation entry)", MCP: true},
+	{Name: "disasm", Summary: "alias of lift --mode asm; renders assembly and structured instructions", MCP: true, Primary: "instructions", AliasOf: "lift"},
 	{Name: "functions", Summary: "list recovered function boundaries (symbols, .eh_frame, scan)", MCP: true, Primary: "functions"},
 	{Name: "symbols", Summary: "list symbols with address, size, kind and demangled name", MCP: true, Primary: "symbols"},
 	{Name: "sections", Summary: "list image sections with vaddr, offset, flags and permissions", MCP: true, Primary: "sections"},
 	{Name: "xref", Summary: "list references plus coverage from instructions, relocations, GOT/PLT and data pointers", MCP: true, Primary: "xrefs"},
 	{Name: "explain", Summary: "merge function, section, symbols, xrefs and assembly for one address", MCP: true, Primary: "functions"},
 	{Name: "extract", Summary: "decode one value or a batch at an address, file offset, section or range", MCP: true},
-	{Name: "constants", Summary: "search a string or numeric constant across sections", MCP: true, Primary: "constants"},
-	{Name: "strings", Summary: "extract printable string runs with addresses", MCP: true, Primary: "strings"},
+	{Name: "search", Summary: "find a value by content: string, bytes, integer or pointer (exact, substring or regex)", MCP: true, Primary: "constants"},
+	{Name: "constants", Summary: "alias of search; kept for compatibility", MCP: true, Primary: "constants", AliasOf: "search"},
+	{Name: "strings", Summary: "enumerate printable string runs; to find a value use search", MCP: true, Primary: "strings"},
 	{Name: "relocs", Summary: "list loader relocations", MCP: true, Primary: "relocations"},
 	{Name: "dynamic", Summary: "list dynamic dependencies and symbols", MCP: true, Primary: "dynamic.symbols"},
 	{Name: "dump", Summary: "dump a section or range as hex and ASCII", MCP: true, Primary: "dump.lines"},
 	{Name: "debuglink", Summary: "report and verify the .gnu_debuglink name and CRC", MCP: true},
 	{Name: "imports", Summary: "list dynamic imports with an optional PLT join", MCP: true, Primary: "imports"},
 	{Name: "addr2line", Summary: "map an address through DWARF line info", MCP: true},
-	{Name: "source", Summary: "lift one function to pseudo-C (alias: lift --mode source)", MCP: true},
+	{Name: "source", Summary: "alias of lift --mode source; pseudo-C for one function", MCP: true, AliasOf: "lift"},
 	{Name: "trace", Summary: "trace one source line or address back to machine bytes", MCP: true},
 	{Name: "java", Summary: "list classes and methods in .class/.jar, or decompile one class", MCP: true},
 	// Project is a command group: one CLI verb family, six MCP tools. clear is

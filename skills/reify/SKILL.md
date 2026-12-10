@@ -16,6 +16,29 @@ report assembly and joins across unrelated data. Never pipe reify output into
 `jq`, `grep`, `sed` or `awk`; the Output shaping section maps every such
 pipeline to a reify flag.
 
+## Start here: problem -> command
+
+One capability, one entry. `lift` is the only representation entry; `disasm`
+and `source` are compatibility aliases. `search` is the only by-value entry;
+`strings` only enumerates printable runs.
+
+| 想做什么 | 用哪条命令 |
+| --- | --- |
+| 找入口 / main | `reify entry <file>` |
+| 找某字符串被谁引用 | `reify strings <file> --with-refs` |
+| 按内容找字符串 / 常量 | `reify search <file> --value VALUE [--substring\|--regex]` |
+| 反汇编一个函数 | `reify lift <file> --mode asm --func NAME`（别名 `disasm`） |
+| 看伪 C | `reify lift <file> --mode source --func NAME`（别名 `source`） |
+| 确认函数边界 | `reify functions <file> --check-boundary [--addr A]` |
+| 看结构体布局 | `reify structs <file>` |
+| 看调用图 | `reify calls <file> --func NAME --depth N` |
+| 某地址属于哪个函数 | `reify functions <file> --addr A`，或 `reify explain <file> --addr A` |
+| 枚举全部字符串 | `reify strings <file> --min-len N` |
+| 一个地址看全部 | `reify explain <file> --addr A` |
+
+Aliases: `disasm` = `lift --mode asm`; `source` = `lift --mode source`;
+`constants` = `search`. They keep the same flags and output.
+
 ## Output shaping (输出整形)
 
 One rule: shape output with reify flags, not with a second process. Do not start
@@ -132,7 +155,7 @@ its section and the functions that reference it."
 
 ```bash
 FILE=/usr/bin/git
-reify constants "$FILE" --value credential --substring --with-refs --limit -1 --json
+reify search "$FILE" --value credential --substring --with-refs --limit -1 --json
 ```
 
 **Read:** `constants[].address`, `constants[].section`, `constants[].section_offset`,
@@ -142,8 +165,11 @@ reify constants "$FILE" --value credential --substring --with-refs --limit -1 --
 **Next:** When `refs` is empty for one address, run
 `reify xref "$FILE" --addr 0xADDR --sources insn,reloc,got,data --json` and read
 `coverage.complete`. When the text is a printable run rather than a constant,
-run `reify strings "$FILE" --match-regex 'pattern' --with-refs --limit -1 --json`
-and read `strings[].address`, `strings[].value` and `strings[].used_by[]`.
+run `reify search "$FILE" --value 'pattern' --regex --with-refs --limit -1 --json`
+and read `constants[].address`, `constants[].preview` and
+`constants[].refs[].function_name`. To enumerate every printable string instead,
+use `reify strings "$FILE" --with-refs` and read `strings[].used_by[]`; the old
+`strings --match-regex` still runs but prints a deprecation warning.
 `--match TEXT` is a case-insensitive literal substring; `--match-regex EXPR`
 is a regular expression. An explicitly empty `--match` or `--match-regex` is a
 usage error. `coverage.note` scopes the scan to the selected sections and says
@@ -186,6 +212,10 @@ library and symbol name, or `reify dynamic "$FILE" --reachability --json` to see
 which imports are called and from which function.
 
 ### 4. Disassemble one function and resolve every target
+
+`disasm` is the compatibility alias of `lift --mode asm`; both take the same
+flags. Prefer `lift --mode asm` in new work, and `lift --mode source` for
+pseudo-C.
 
 **Problem:** "I need readable assembly where calls, imports, strings and
 RIP-relative data targets carry names and addresses."

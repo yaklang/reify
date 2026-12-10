@@ -57,8 +57,9 @@ type Options struct {
 	StrictBoundary bool
 	// ExternalData moves source data blobs out of the JSON answer. CodeOnly
 	// drops the inline data initializers and keeps the C bodies.
-	ExternalData bool
-	CodeOnly     bool
+	ExternalData  bool
+	CodeOnly      bool
+	LineAddresses bool
 	// SourceMap asks a source render to include the line-to-instruction map.
 	SourceMap bool
 	// Addr, ExtractKind, ExtractSize, MaxBytes, Endian and FileOffset select
@@ -135,6 +136,7 @@ type Options struct {
 	ConstantEncoding        string
 	ConstantCaseInsensitive bool
 	ConstantSubstring       bool
+	ConstantRegex           bool
 	ConstantLimit           int
 	ConstantOffset          int
 	ConstantMaxRawBytes     uint64
@@ -401,6 +403,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		Workers:            o.Workers,
 		ExternalData:       o.ExternalData,
 		CodeOnly:           o.CodeOnly,
+		LineAddresses:      o.LineAddresses,
 		SourceMap:          o.SourceMap,
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
@@ -427,6 +430,8 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--func and --address are mutually exclusive"))
 	}
+	boundarySynthesized := false
+	var synthesizedAddress, synthesizedSize uint64
 	if o.Address != "" && o.Size == "" {
 		// --addr alone renders the whole function that contains the address.
 		input, inputErr := describe(path)
@@ -434,7 +439,7 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		if inputErr != nil {
 			return fail(report, schema.CodeInputNotFound, inputErr)
 		}
-		address, size, _, err := native.ResolveFunctionAt(ctx, path, native.Options{
+		address, size, ownerName, err := native.ResolveFunctionAt(ctx, path, native.Options{
 			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
 		})
 		if err != nil {
@@ -443,6 +448,10 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 				return fail(report, schema.CodeAddrUnmapped, err)
 			}
 			return fail(report, classify(err), err)
+		}
+		if ownerName == "" {
+			boundarySynthesized = true
+			synthesizedAddress, synthesizedSize = address, size
 		}
 		o.Address = fmt.Sprintf("0x%x", address)
 		o.Size = fmt.Sprintf("0x%x", size)
@@ -498,6 +507,10 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
 		report = output
+	}
+	if boundarySynthesized {
+		report.AddDiagnostic("warning", "boundary-synthesized",
+			fmt.Sprintf("0x%x is not a recovered function start; decoded from the address with a heuristic %d-byte extent", synthesizedAddress, synthesizedSize))
 	}
 	if backendErr != nil {
 		return fail(report, classify(backendErr), backendErr)
@@ -851,7 +864,8 @@ func ConstantsUncached(ctx context.Context, path string, o Options) *schema.Repo
 		Format: o.Format, ConstantKind: o.ConstantKind, ConstantValue: o.ConstantValue,
 		ConstantMinLen: o.ConstantMinLen, ConstantMaxLen: o.ConstantMaxLen, ConstantSections: o.ConstantSections,
 		ConstantEncoding: o.ConstantEncoding, ConstantCaseInsensitive: o.ConstantCaseInsensitive,
-		ConstantSubstring: o.ConstantSubstring, ConstantLimit: o.ConstantLimit, ConstantOffset: o.ConstantOffset,
+		ConstantSubstring: o.ConstantSubstring, ConstantRegex: o.ConstantRegex,
+		ConstantLimit: o.ConstantLimit, ConstantOffset: o.ConstantOffset,
 		ConstantMaxRawBytes: o.ConstantMaxRawBytes, ConstantMaxPreview: o.ConstantMaxPreview,
 		ConstantEndian: o.ConstantEndian,
 		ConstantAround: o.ConstantAround, ConstantWithRefs: o.ConstantWithRefs,

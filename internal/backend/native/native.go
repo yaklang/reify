@@ -138,8 +138,9 @@ type Options struct {
 	Workers int
 	// ExternalData moves data sections out of a source render. CodeOnly drops
 	// the inline data initializers and keeps the C bodies.
-	ExternalData bool
-	CodeOnly     bool
+	ExternalData  bool
+	CodeOnly      bool
+	LineAddresses bool
 	// ExtractAddress, ExtractKind and the size fields select one typed data read.
 	ExtractAddress    uint64
 	ExtractAddresses  []uint64
@@ -168,6 +169,7 @@ type Options struct {
 	ConstantEncoding        string
 	ConstantCaseInsensitive bool
 	ConstantSubstring       bool
+	ConstantRegex           bool
 	ConstantLimit           int
 	ConstantOffset          int
 	ConstantMaxRawBytes     uint64
@@ -257,6 +259,9 @@ func liftOptions(o Options) []reify.Option {
 	}
 	if o.CodeOnly {
 		options = append(options, reify.WithCodeOnly())
+	}
+	if o.LineAddresses {
+		options = append(options, reify.WithLineAddresses())
 	}
 	if o.StrictBoundary {
 		options = append(options, reify.WithStrictBoundary())
@@ -497,7 +502,49 @@ func ResolveFunctionAt(ctx context.Context, path string, o Options) (uint64, uin
 		}
 	}
 	if owner == nil || owner.Size == 0 {
-		return 0, 0, "", fmt.Errorf("%w: 0x%x", ErrAddressNotInFunction, address)
+		// The address is not a recovered start. Decode from it with a bounded
+		// extent instead of returning an empty answer: a function that the
+		// scanner missed is exactly what a caller may be asking about. A
+		// non-executable address still has no code to decode.
+		executable := false
+		if artifact.Hints != nil {
+			for _, region := range artifact.Hints.ExecSections {
+				if address >= region.Address && address-region.Address < region.Size {
+					executable = true
+					break
+				}
+			}
+		}
+		if !executable {
+			return 0, 0, "", fmt.Errorf("%w: 0x%x", ErrAddressNotInFunction, address)
+		}
+		end := uint64(0)
+		for _, boundary := range boundaries {
+			if boundary.Address <= address {
+				continue
+			}
+			if end == 0 || boundary.Address < end {
+				end = boundary.Address
+			}
+		}
+		if artifact.Image != nil {
+			if section, ok := artifact.Image.SectionAt(address); ok {
+				limit := section.VirtualAddress + section.FileSize
+				if limit <= address {
+					limit = section.VirtualAddress + section.MemorySize
+				}
+				if end == 0 || limit < end {
+					end = limit
+				}
+			}
+		}
+		if end <= address || end > address+0x1000 {
+			end = address + 0x1000
+		}
+		if end <= address {
+			end = address + 0x100
+		}
+		return address, end - address, "", nil
 	}
 	name := owner.Name
 	if name == "" {
@@ -1826,7 +1873,7 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		report.Fail(schema.CodeUsage, err.Error())
 		return report, nil
 	}
-	result := reify.SearchConstantsFromArtifact(artifact, reify.ConstantSearchRequest{
+	result := reify.SearchConstantsFromArtifactContext(ctx, artifact, reify.ConstantSearchRequest{
 		Kind:            kind,
 		Value:           o.ConstantValue,
 		MinLen:          o.ConstantMinLen,
@@ -1835,6 +1882,7 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		Encoding:        reify.ConstantEncoding(o.ConstantEncoding),
 		CaseInsensitive: o.ConstantCaseInsensitive,
 		Substring:       o.ConstantSubstring,
+		Regex:           o.ConstantRegex,
 		Limit:           o.ConstantLimit,
 		Offset:          o.ConstantOffset,
 		MaxRawBytes:     o.ConstantMaxRawBytes,

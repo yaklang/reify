@@ -89,7 +89,7 @@ commandReady:
 	ctx = service.WithCacheOptions(ctx, parseCacheOptions(rest))
 	if containsHelp(rest) {
 		if text, ok := commandHelp[command]; ok {
-			fmt.Fprint(env.Stdout, text)
+			fmt.Fprint(env.Stdout, formatCommandHelp(command, text))
 			return ExitOK
 		}
 	}
@@ -134,8 +134,10 @@ commandReady:
 		return runExplain(ctx, rest, env)
 	case "extract":
 		return runExtract(ctx, rest, env)
+	case "search":
+		return runSearch(ctx, rest, env, "search")
 	case "constants":
-		return runConstants(ctx, rest, env)
+		return runSearch(ctx, rest, env, "constants")
 	case "java":
 		return runJava(ctx, rest, env)
 	case "batch":
@@ -232,13 +234,15 @@ Recover aggregate layouts from SSA memory facts.
 `,
 	"lift": `usage: reify lift <file> [--mode asm|lowir|ssair|source|all] [--func NAME|--address A --size N]
                    [--section NAME] [--callees] [--callers] [--class-scope [--class-scope-limit N]]
-                   [--code-only] [--strict-boundary] [--detail full|body|summary] [--json]
+                   [--code-only] [--line-addresses] [--strict-boundary] [--detail full|body|summary] [--json]
 
 Render one representation layer. With --func only that function body is parsed;
 --callees, --callers and --class-scope add metadata to related_functions and do
 not parse another body. --code-only drops inline data initializers from source.
 A heuristic boundary is extended to the next trusted start unless
---strict-boundary is set.
+--strict-boundary is set. Every source function carries an ABI comment with the
+calling convention, argument registers/stack slots and widths, and the return
+register; --line-addresses appends the first machine address of each line.
 `,
 	"trace": `usage: reify trace <file> --addr 0xADDR [--json]
        reify trace <file> --func NAME|0xADDR --line N [--store DIR] [--json]
@@ -344,11 +348,28 @@ every import with decoded call sites in reachability[]; --limit and --offset
 page both lists.
 `,
 	"strings": `usage: reify strings <file> [--min-len N] [--section NAME ...] [--encoding ascii|utf8|utf16le|utf16be]
-                       [--match TEXT] [--match-regex EXPR] [--exact S] [--count] [--used-by TEXT]
-                       [--with-refs] [--address-range A-B]
+                       [--count] [--used-by TEXT] [--with-refs] [--address-range A-B]
+                       [--match TEXT] [--match-regex EXPR] [--exact S] (deprecated: use search)
                        [--format json|table|tsv|text] [--fields F] [--filter K=V] [--jq EXPR] [--json]
 
-Extract printable runs with address, file offset, section, length and encoding.
+Enumerate every printable run with address, file offset, section, length and
+encoding. This command is the enumeration entry: it never searches by value.
+To find a value by content use search:
+  reify search <file> --value TEXT [--substring|--regex]
+The old --match/--match-regex/--exact flags still run and print a deprecation
+warning.
+`,
+	"search": `usage: reify search <file> --value VALUE [--kind KIND] [--substring|--regex]
+                      [--min-len N] [--max-len N] [--section NAME]
+                      [--encoding utf8|ascii|utf16le|utf16be] [--case-sensitive=false]
+                      [--around N] [--with-refs] [--limit N] [--offset N]
+                      [--max-raw-bytes N] [--max-preview N] [--json]
+
+Find a value by content. Kinds reuse extract: string_c, string_fixed, bytes,
+u8/u16/u32/u64, i8/i16/i32/i64, f32, f64, ptr. --substring matches anywhere;
+--regex treats --value as a Go regular expression (string kinds only).
+The report field is constants[] and the old constants command is an alias.
+To enumerate every printable string instead, use strings.
 `,
 	"imports": `usage: reify imports <file> [--with-plt] [--limit N] [--offset N] [--format json|table|tsv|text]
                     [--fields F] [--filter K=V] [--jq EXPR] [--json]
@@ -379,11 +400,14 @@ E_NO_DEBUG_INFO instead of a fabricated file and line.
 List symbols, including dynamic symbols and demangled C++ names.
 `,
 	"source": `usage: reify source <file> --func NAME|--address A --size N [--data inline|external --save PATH]
-                     [--code-only] [--sourcemap] [--detail body|summary] [--format text|json] [--json]
+                     [--code-only] [--line-addresses] [--sourcemap] [--detail body|summary] [--format text|json] [--json]
 
 Lift one function to pseudo-C reconstructed from SSA. Alias for lift --mode source.
 Use --data external --save to keep data blobs out of the C file. --code-only
-replaces every inline data initializer with a one-line note. --detail body drops
+replaces every inline data initializer with a one-line note. --line-addresses
+appends the machine address of each rendered line. The ABI comment above each
+function gives the calling convention, argument registers or stack slots and
+widths, and the return register. --detail body drops
 inline data as well. --sourcemap maps every emitted line to LowIR instructions
 (id, address, size, file_offset, bytes, section); a cached report from before
 the sourcemap layer returns sourcemap.available=false with a reason.
@@ -427,6 +451,97 @@ func printVersion(w io.Writer) {
 		build.Version, build.Commit, build.BuildTime, build.GoVersion, build.Platform)
 }
 
+// commandWhen is the first paragraph of one command help. It answers "when do
+// I use this" before any flag detail, so an assistant or a new user can pick a
+// command without reading the whole manual.
+var commandWhen = map[string]string{
+	"detect":    "Get the format, architecture, language, entry and symbol overview before any deep analysis.",
+	"entry":     "Find the entry point, the __libc_start_main call, the main candidate and the argument registers.",
+	"calls":     "See the direct callers or callees of one function, or the whole decoded call graph.",
+	"verify":    "Cross-check one address through virtual-address and file-offset paths before trusting another answer.",
+	"table":     "Decode a fixed-stride array of records (option tables, vtables, config arrays) into named fields.",
+	"structs":   "Recover aggregate layouts and field offsets from SSA memory facts.",
+	"lift":      "Convert code to the representation you need: asm, lowir, ssair, pseudo-C or all four.",
+	"disasm":    "Compatibility alias of lift --mode asm. Use lift when you want another representation.",
+	"functions": "List recovered function boundaries, check whether a boundary is trustworthy, or find the function that owns an address.",
+	"symbols":   "Inspect the symbol table, including dynamic symbols and demangled C++ names.",
+	"sections":  "Inspect section addresses, sizes, offsets and permissions.",
+	"xref":      "Find every reference to an address or string: instructions, relocations, GOT/PLT and data pointers.",
+	"explain":   "Get function, section, symbols, xrefs and assembly for one address in a single call.",
+	"extract":   "Decode a typed value (string, integer, float, pointer) at an address, offset, section or range.",
+	"search":    "Find a value anywhere in the image: string, bytes, integer or pointer by exact, substring or regex.",
+	"constants": "Compatibility alias of search. Use search in new work.",
+	"strings":   "Enumerate every printable string. To find a value by content, use search.",
+	"relocs":    "List loader relocations and their targets.",
+	"dynamic":   "List dynamic dependencies and dynamic symbols, optionally with the import call sites.",
+	"dump":      "Dump raw hex and ASCII for a section or address range.",
+	"debuglink": "Read the .gnu_debuglink name and verify the referenced debug file CRC.",
+	"imports":   "List dynamic imports with their PLT stub and GOT slot.",
+	"addr2line": "Map an address to a DWARF file and line.",
+	"source":    "Compatibility alias of lift --mode source. Use lift for another representation.",
+	"trace":     "Trace one source line or one address back to the exact machine bytes.",
+	"java":      "List classes and methods in .class/.jar, or decompile one class.",
+	"project":   "Keep a durable per-binary store so analysis does not re-parse on every call.",
+	"batch":     "Run several reify commands in one process with one shared load.",
+	"mcp":       "Serve the same commands as MCP tools over stdio.",
+}
+
+// commandExamples holds two or three commands a caller can copy as-is.
+var commandExamples = map[string][]string{
+	"detect":    {"reify detect /bin/ls", "reify detect app.exe --json --detail full"},
+	"entry":     {"reify entry /bin/ls", "reify entry app.exe --json"},
+	"calls":     {"reify calls /bin/ls --func main", "reify calls /bin/ls --all --limit 50", "reify calls /bin/ls --func main --reverse"},
+	"verify":    {"reify verify /bin/ls --addr 0x401000", "reify verify app.exe --addr 0x140001000 --json"},
+	"table":     {"reify table /bin/ls --addr 0x2000 --stride 32 --count 8 --field name:ptr@0 --field value:u64@8", "reify table app.exe --addr 0x140010000 --stride 16 --count 4 --field id:u32@0 --field ptr:ptr@8 --json"},
+	"structs":   {"reify structs /bin/ls", "reify structs app.exe --min-fields 2 --max-structs 50", "reify structs app.exe --struct recovered_1 --json"},
+	"lift":      {"reify lift /bin/ls --mode asm --func main", "reify lift /bin/ls --mode source --func main --code-only", "reify lift app.exe --mode ssair --func 0x140001000 --json"},
+	"disasm":    {"reify disasm /bin/ls --func main", "reify disasm app.exe --addr 0x140001000 --size 64 --annotate calls,strings"},
+	"functions": {"reify functions /bin/ls --limit 20", "reify functions app.exe --check-boundary", "reify functions app.exe --addr 0x140001000 --json"},
+	"symbols":   {"reify symbols /bin/ls --limit 20", "reify symbols app.exe --filter imported=true --json"},
+	"sections":  {"reify sections /bin/ls", "reify sections app.exe --exec --json"},
+	"xref":      {"reify xref /bin/ls --address 0x2000", `reify xref app.exe --from-strings "Usage" --with-values`, "reify xref /bin/ls --addresses 0x2000,0x2010 --json"},
+	"explain":   {"reify explain /bin/ls --addr 0x401000", "reify explain app.exe --addr 0x140001000 --json"},
+	"extract":   {"reify extract /bin/ls --addr 0x2000 --kind string_c", "reify extract app.exe --section .data --kind u64 --size 8 --json"},
+	"search":    {"reify search /bin/ls --value GNU --substring", `reify search /bin/ls --value "^Usage:" --regex`, "reify search app.exe --value 0x1000 --kind u32 --json"},
+	"constants": {"reify constants /bin/ls --value GNU --substring", "reify constants app.exe --value 0x1000 --kind u32 --json"},
+	"strings":   {"reify strings /bin/ls --min-len 8 --limit 20", "reify strings app.exe --with-refs --filter value~Usage", "reify strings /bin/ls --used-by main"},
+	"relocs":    {"reify relocs /bin/ls --limit 20", "reify relocs app.exe --json --limit -1"},
+	"dynamic":   {"reify dynamic /bin/ls", "reify dynamic app.exe --reachability --limit 50 --json"},
+	"dump":      {"reify dump /bin/ls --section .rodata --max-bytes 128", "reify dump app.exe --addr 0x140001000 --size 64 --json"},
+	"debuglink": {"reify debuglink /bin/ls", "reify debuglink app.exe --verify --json"},
+	"imports":   {"reify imports /bin/ls --limit 20", "reify imports app.exe --with-plt --json"},
+	"addr2line": {"reify addr2line /bin/ls --addr 0x401000", "reify addr2line app.exe --addr 0x140001000 --json"},
+	"source":    {"reify source /bin/ls --func main", "reify source app.exe --func 0x140001000 --code-only --json"},
+	"trace":     {"reify trace /bin/ls --addr 0x401000", "reify trace /bin/ls --func main --line 3 --store /tmp/reify-store --json"},
+	"java":      {"reify java app.jar --class com.example.Main --source", "reify java app.jar --json"},
+	"project":   {"reify project create /bin/ls", "reify project analyze <id> --all", "reify project read <id> --func main --mode source"},
+	"batch":     {"reify batch --file requests.json --json", `echo '["sections", "/bin/ls"]' | reify batch`},
+	"mcp":       {"reify mcp"},
+}
+
+// formatCommandHelp prepends the "when" paragraph and copyable examples to the
+// existing flag detail. Every command goes through it, so the first screen of
+// --help always answers "when do I use this".
+func formatCommandHelp(name, body string) string {
+	var b strings.Builder
+	if when := commandWhen[name]; when != "" {
+		b.WriteString("WHEN TO USE\n  ")
+		b.WriteString(when)
+		b.WriteString("\n\n")
+	}
+	if examples := commandExamples[name]; len(examples) > 0 {
+		b.WriteString("EXAMPLES\n")
+		for _, example := range examples {
+			b.WriteString("  ")
+			b.WriteString(example)
+			b.WriteString("\n")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString(body)
+	return b.String()
+}
+
 func printUsage(w io.Writer) {
 	fmt.Fprint(w, `reify - binary reverse-engineering orchestrator
 
@@ -439,6 +554,22 @@ Commands:
 		fmt.Fprintf(w, "  %-9s %s\n", spec.Name, spec.Summary)
 	}
 	fmt.Fprint(w, `
+Common tasks (problem -> command):
+  find entry / main                 reify entry <file>
+  who references a string           reify strings <file> --with-refs
+  find a constant                   reify search <file> --value VALUE [--substring|--regex]
+  disassemble one function          reify lift <file> --mode asm --func NAME   (alias: disasm)
+  read pseudo-C                     reify lift <file> --mode source --func NAME (alias: source)
+  check a function boundary         reify functions <file> --check-boundary [--addr A]
+  see struct layouts                reify structs <file>
+  see the call graph                reify calls <file> --func NAME --depth N
+  which function owns an address    reify functions <file> --addr A  (or explain --addr A)
+
+Aliases (same flags and output):
+  disasm    = lift --mode asm
+  source    = lift --mode source
+  constants = search
+
 Common flags:
   --json              print the unified JSON envelope
   --timeout DURATION  per-call deadline (default 10m; detect 60s, java 5m)
@@ -736,6 +867,10 @@ func (f *flags) Encoding() *string {
 
 func (f *flags) CaseSensitive() *bool {
 	return f.set.Bool("case-sensitive", true, "match string case exactly")
+}
+
+func (f *flags) Regex() *bool {
+	return f.set.Bool("regex", false, "treat --value as a regular expression over section bytes (string_c, string_fixed, bytes)")
 }
 
 func (f *flags) Substring() *bool {

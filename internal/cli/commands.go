@@ -135,6 +135,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	classScopeLimit := f.ClassScopeLimit()
 	strictBoundary := f.StrictBoundary()
 	codeOnly := f.CodeOnly()
+	lineAddresses := f.set.Bool("line-addresses", false, "source: append the machine address of each rendered line as a C comment")
 	dataMode := f.Data()
 	fast := f.Fast()
 	workers := f.Workers()
@@ -186,6 +187,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		DebugFile:          *debugFile,
 		ExternalData:       *dataMode == "external",
 		CodeOnly:           renderCodeOnly,
+		LineAddresses:      *lineAddresses,
 		SourceMap:          sourceMap != nil && *sourceMap,
 		ProjectStore:       *f.Store(),
 		Deterministic:      *deterministic,
@@ -733,8 +735,16 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	return emit(report, *jsonOut, f, env, func() { renderXref(report, env.Stdout) })
 }
 
+// runConstants is the compatibility alias of runSearch. The report field and
+// the flags are unchanged, so an existing script keeps working.
 func runConstants(ctx context.Context, args []string, env Env) int {
-	f := newFlags("constants", env.Stderr)
+	return runSearch(ctx, args, env, "constants")
+}
+
+// runSearch finds a value by content. search is the canonical name; constants
+// is its compatibility alias and shares this implementation.
+func runSearch(ctx context.Context, args []string, env Env, command string) int {
+	f := newFlags(command, env.Stderr)
 	jsonOut := f.JSON()
 	timeout := f.Timeout()
 	f.timeoutDefault("60s")
@@ -747,6 +757,7 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 	encoding := f.Encoding()
 	caseSensitive := f.CaseSensitive()
 	substring := f.Substring()
+	regex := f.Regex()
 	limit := f.Limit()
 	offset := f.Offset()
 	maxRawBytes := f.MaxRawBytes()
@@ -761,17 +772,17 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 	deterministic := f.Deterministic()
 	positionals, err := f.parse(args)
 	if err != nil {
-		return usageFail("constants", env, *jsonOut, err)
+		return usageFail(command, env, *jsonOut, err)
 	}
 	if len(positionals) != 1 {
-		return usageFail("constants", env, *jsonOut, fmt.Errorf("constants requires exactly one input\nusage: reify constants <file> --value VALUE"))
+		return usageFail(command, env, *jsonOut, fmt.Errorf("%s requires exactly one input\nusage: reify %s <file> --value VALUE", command, command))
 	}
 	if strings.TrimSpace(*value) == "" {
-		return usageFail("constants", env, *jsonOut, fmt.Errorf("constants --value is empty; if the shell expanded a variable (for example \"$bunfs\"), quote or escape it"))
+		return usageFail(command, env, *jsonOut, fmt.Errorf("%s --value is empty; if the shell expanded a variable (for example \"$bunfs\"), quote or escape it", command))
 	}
 	duration, err := parseTimeout(*timeout)
 	if err != nil {
-		return usageFail("constants", env, *jsonOut, err)
+		return usageFail(command, env, *jsonOut, err)
 	}
 	limitValue := *limit
 	if limitValue == 0 {
@@ -791,6 +802,7 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 		ConstantEncoding:        *encoding,
 		ConstantCaseInsensitive: !*caseSensitive,
 		ConstantSubstring:       *substring,
+		ConstantRegex:           *regex,
 		ConstantLimit:           limitValue,
 		ConstantOffset:          *offset,
 		ConstantMaxRawBytes:     *maxRawBytes,
@@ -801,6 +813,7 @@ func runConstants(ctx context.Context, args []string, env Env) int {
 		DebugFile:               *debugFile,
 		Deterministic:           *deterministic,
 	})
+	report.Command = command
 	report = finish(report, *detail, *save)
 	return emit(report, *jsonOut, f, env, func() { renderConstants(report, env.Stdout) })
 }
@@ -1050,6 +1063,9 @@ func runStrings(ctx context.Context, args []string, env Env) int {
 	start, end, err := parseAddressRange(*addressRange)
 	if err != nil {
 		return usageFail("strings", env, *jsonOut, err)
+	}
+	if pattern != "" || literal != "" || strings.TrimSpace(*exact) != "" {
+		fmt.Fprintln(env.Stderr, "reify: warning: --match/--match-regex/--exact are deprecated on strings; use 'reify search <file> --value VALUE' to find by content. strings only enumerates.")
 	}
 	report := service.Strings(ctx, positionals[0], service.Options{
 		Timeout: duration, Format: *format, StringsMinLen: *minLen, StringsSections: *sections,
