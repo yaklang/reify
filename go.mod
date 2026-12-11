@@ -7,11 +7,11 @@ go 1.25.0
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 
 // yaklang's latest release tag does not include core/structrecover yet.
-// Pin the latest feature/reify/struct-recover commit until it does.
+// Pin the last commit of PR #5704 (feat/reify/binary-decompiler) until it lands.
 require (
 	github.com/itchyny/gojq v0.12.8
 	github.com/yaklang/javajive v1.3.1
-	github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261211054856-f31ed8903668
 )
 
 require (
@@ -91,6 +91,3 @@ require (
 	gopkg.in/tomb.v1 v1.0.0-20141024135613-dd632973f1e7 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-// Local verification only: the reify engine changes live in this yaklang worktree.
-replace github.com/yaklang/yaklang => /home/wlz/Developer/yaklang-workspace/feat-reify-lazy-binary-store
