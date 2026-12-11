@@ -3,6 +3,8 @@ package native
 import (
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -122,12 +124,15 @@ func TestStringsCancellationStopsLargePE(t *testing.T) {
 }
 
 // TestStringsWithRefsNameOwnerWithoutDiscovery checks that a stripped ELF still
-// names the owning function from .eh_frame while no boundary pass runs.
+// names the owning function from .eh_frame while no boundary pass runs. The
+// fixture is built here so the byte budget does not depend on the host's
+// /bin/ls build.
 func TestStringsWithRefsNameOwnerWithoutDiscovery(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
+		t.Skip("ELF fixture")
 	}
-	report, err := Strings(context.Background(), "/bin/ls", Options{
+	path := buildStrippedFixture(t)
+	report, err := Strings(context.Background(), path, Options{
 		StringsMinLen: 40, StringsLimit: 200, StringsWithRefs: true,
 	})
 	if err != nil {
@@ -152,4 +157,33 @@ func TestStringsWithRefsNameOwnerWithoutDiscovery(t *testing.T) {
 			t.Fatalf("a small image must not reach the byte budget: %+v", report.Diagnostics)
 		}
 	}
+}
+
+// buildStrippedFixture compiles and strips a small ELF with one long string
+// referenced from a function.
+func buildStrippedFixture(t *testing.T) string {
+	t.Helper()
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		cc, err = exec.LookPath("gcc")
+	}
+	if err != nil {
+		t.Skip("no C compiler")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "fixture.c")
+	binary := filepath.Join(dir, "fixture")
+	const code = `
+static const char marker[] = "reify-strings-xref-fixture-marker-0123456789";
+const char *marker_ref(void) { return marker; }
+int main(void) { return marker_ref()[0] == 'r' ? 0 : 1; }
+`
+	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command(cc, "-O0", "-s", "-o", binary, src)
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Skipf("cannot build fixture: %v\n%s", err, output)
+	}
+	return binary
 }

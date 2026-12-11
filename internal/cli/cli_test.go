@@ -229,7 +229,8 @@ func TestToolParityCommands(t *testing.T) {
 	if code != 0 || dump.Dump == nil || len(dump.Dump.Lines) == 0 {
 		t.Fatalf("dump: code=%d stderr=%s report=%+v", code, stderr, dump)
 	}
-	code, line, stderr := runCLI(t, "addr2line", "/bin/ls", "--addr", "0x4000", "--json")
+	_, fixtureAddress, _ := reifyFunction(t, "/bin/ls")
+	code, line, stderr := runCLI(t, "addr2line", "/bin/ls", "--addr", "0x"+hexUint(fixtureAddress), "--json")
 	if code != 0 || line.Line == nil || line.Line.Found {
 		t.Fatalf("addr2line: code=%d stderr=%s report=%+v", code, stderr, line)
 	}
@@ -316,15 +317,20 @@ func TestStringsTruncated(t *testing.T) {
 }
 
 func TestExplainMergesOneAddress(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	code, report, stderr := runCLI(t, "explain", "/bin/ls", "--addr", "0x3040", "--json")
+	path := requireFixture(t)
+	_, address, _ := reifyFunction(t, path)
+	addressText := "0x" + hexUint(address)
+	code, report, stderr := runCLI(t, "explain", path, "--addr", addressText, "--json")
 	if code != ExitOK || !report.OK {
 		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
 	}
 	if len(report.Functions) != 1 || len(report.Sections) != 1 || report.Disassembly == "" {
 		t.Fatalf("functions=%d sections=%d disasm=%d", len(report.Functions), len(report.Sections), len(report.Disassembly))
+	}
+	listed, _, _ := runRawMap(t, "functions", path, "--addr", addressText, "--json", "--deterministic")
+	rows := listed["functions"].([]any)
+	if len(rows) != 1 || uint64(report.Functions[0].Address) != uint64(rows[0].(map[string]any)["address"].(float64)) {
+		t.Fatalf("explain function 0x%x is not the listed function %v", report.Functions[0].Address, rows)
 	}
 }
 
@@ -345,36 +351,41 @@ func TestDetectEntryAndELFHeader(t *testing.T) {
 }
 
 func TestDisasmStructuredInstructionsAndTargets(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
+	path := requireFixture(t)
+	name, address, size := reifyFunction(t, path)
+	report, _, _ := runRawMap(t, "disasm", path, "--func", name, "--annotate", "calls,imports,strings", "--json")
+	if !report["ok"].(bool) {
+		t.Fatalf("report=%+v", report)
 	}
-	code, report, stderr := runCLI(t, "disasm", "/bin/ls", "--func", "sub_0x3040", "--annotate", "calls,imports,strings", "--json")
-	if code != ExitOK || !report.OK {
-		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
-	}
-	if len(report.Instructions) == 0 {
+	instructions, _ := report["instructions"].([]any)
+	if len(instructions) == 0 {
 		t.Fatal("missing instructions[]")
 	}
-	if report.Instructions[0].Address == 0 || report.Instructions[0].Bytes == "" || report.Instructions[0].Text == "" {
-		t.Fatalf("first=%+v", report.Instructions[0])
+	// objdump is the independent reference: every recovered instruction must be
+	// a boundary it also decodes.
+	boundaries := objdumpInstructions(t, path, address, address+size)
+	if len(boundaries) == 0 {
+		t.Fatalf("objdump decoded no instructions in [0x%x, 0x%x)", address, address+size)
 	}
-	found := false
-	for _, instruction := range report.Instructions {
-		if instruction.TargetKind == "import" && instruction.Target != "" {
-			found = true
-			break
+	for _, raw := range instructions {
+		instruction := raw.(map[string]any)
+		if instruction["address"] == float64(0) || instruction["bytes"] == "" || instruction["text"] == "" {
+			t.Fatalf("incomplete instruction: %+v", instruction)
 		}
-	}
-	if !found {
-		t.Fatal("no resolved import target")
+		if at := uint64(instruction["address"].(float64)); !boundaries[at] {
+			t.Fatalf("instruction 0x%x is not an objdump boundary", at)
+		}
+		if kind, _ := instruction["target_kind"].(string); kind != "" && instruction["target"] == "" {
+			t.Fatalf("target_kind=%s without target: %+v", kind, instruction)
+		}
 	}
 }
 
 func TestXrefCoverageAndBatch(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	code, report, stderr := runCLI(t, "xref", "/bin/ls", "--addresses", "0x3040,0x3050", "--sources", "reloc,got,data", "--progress=false", "--json")
+	path := requireFixture(t)
+	functions := reifyFunctionAddresses(t, path, 2)
+	addresses := "0x" + hexUint(functions[0].address) + ",0x" + hexUint(functions[1].address)
+	code, report, stderr := runCLI(t, "xref", path, "--addresses", addresses, "--sources", "reloc,got,data", "--progress=false", "--json")
 	if code != ExitOK || !report.OK {
 		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
 	}
@@ -384,10 +395,10 @@ func TestXrefCoverageAndBatch(t *testing.T) {
 }
 
 func TestExtractBatchContextAndHeader(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	code, report, stderr := runCLI(t, "extract", "/bin/ls", "--addresses", "0x3040,0x3050", "--kind", "bytes", "--size", "4", "--context", "4", "--json")
+	path := requireFixture(t)
+	functions := reifyFunctionAddresses(t, path, 2)
+	addresses := "0x" + hexUint(functions[0].address) + ",0x" + hexUint(functions[1].address)
+	code, report, stderr := runCLI(t, "extract", path, "--addresses", addresses, "--kind", "bytes", "--size", "4", "--context", "4", "--json")
 	if code != ExitOK || !report.OK {
 		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
 	}

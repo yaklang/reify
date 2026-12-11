@@ -154,24 +154,33 @@ func TestBugfixADetectUnlimited(t *testing.T) {
 }
 
 func TestBugfixADisasmAndExplainStats(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	disasm, _, _ := runRawMap(t, "disasm", "/bin/ls", "--address", "0x3580", "--size", "0x20", "--json")
+	path := requireFixture(t)
+	_, address, _ := reifyFunction(t, path)
+	addressText := "0x" + hexUint(address)
+	disasm, _, _ := runRawMap(t, "disasm", path, "--address", addressText, "--size", "0x20", "--json")
 	if len(disasm["instructions"].([]any)) == 0 {
 		t.Fatal("no instructions")
 	}
-	for _, path := range []string{"stats.symbols_total", "stats.functions_total"} {
-		if got := numberField(t, disasm, path); got != 0 {
-			t.Fatalf("disasm %s=%d", path, got)
+	for _, field := range []string{"stats.symbols_total", "stats.functions_total"} {
+		if got := numberField(t, disasm, field); got != 0 {
+			t.Fatalf("disasm %s=%d", field, got)
 		}
 	}
-	explain, _, _ := runRawMap(t, "explain", "/bin/ls", "--addr", "0x3580", "--json")
+	explain, _, _ := runRawMap(t, "explain", path, "--addr", addressText, "--json")
 	if got := numberField(t, explain, "stats.functions_total"); got <= 1 {
 		t.Fatalf("explain functions_total=%d", got)
 	}
 	if got := numberField(t, explain, "stats.returned"); got != 1 {
 		t.Fatalf("explain returned=%d", got)
+	}
+	owned, _, _ := runRawMap(t, "functions", path, "--addr", addressText, "--json", "--deterministic")
+	rows := owned["functions"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("functions --addr returned %d rows", len(rows))
+	}
+	explained := explain["functions"].([]any)
+	if len(explained) != 1 || explained[0].(map[string]any)["address"] != rows[0].(map[string]any)["address"] {
+		t.Fatalf("explain function %v is not the listed function %v", explained, rows)
 	}
 }
 
@@ -240,10 +249,16 @@ func TestBugfixADynamicConstantsAndSections(t *testing.T) {
 }
 
 func TestBugfixAXrefZeroAndTruncatedArrayShape(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
+	path := requireFixture(t)
+	// Unwind tables are mapped but no instruction references them, so the
+	// zero-result shape does not depend on one distribution's layout.
+	sections, _, _ := runRawMap(t, "sections", path, "--json")
+	ehFrame := sectionByName(t, sections, ".eh_frame")
+	if ehFrame == nil {
+		t.Skip("fixture has no .eh_frame")
 	}
-	xref, _, _ := runRawMap(t, "xref", "/bin/ls", "--addr", "0x3580", "--progress=false", "--json")
+	address := "0x" + hexUint(uint64(ehFrame["vaddr"].(float64)))
+	xref, _, _ := runRawMap(t, "xref", path, "--addr", address, "--progress=false", "--json")
 	if len(xref["xrefs"].([]any)) != 0 {
 		t.Fatalf("xrefs=%d", len(xref["xrefs"].([]any)))
 	}

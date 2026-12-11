@@ -53,15 +53,22 @@ func TestFunctionsFDEViewAndCount(t *testing.T) {
 }
 
 func TestDisasmRangeTargetsAndOut(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	code, report, stderr := runCLI(t, "disasm", "/bin/ls", "--range", "0x3580:0x35b0", "--resolve-targets", "--json")
+	path := requireFixture(t)
+	_, address, size := reifyFunction(t, path)
+	stop := address + size
+	targetRange := "0x" + hexUint(address) + ":0x" + hexUint(stop)
+	code, report, stderr := runCLI(t, "disasm", path, "--range", targetRange, "--resolve-targets", "--json")
 	if code != 0 || !report.OK || len(report.Instructions) == 0 {
 		t.Fatalf("code=%d stderr=%s instructions=%d", code, stderr, len(report.Instructions))
 	}
+	boundaries := objdumpInstructions(t, path, address, stop)
+	for _, instruction := range report.Instructions {
+		if !boundaries[instruction.Address] {
+			t.Fatalf("instruction 0x%x is not an objdump boundary", instruction.Address)
+		}
+	}
 	out := filepath.Join(t.TempDir(), "range.dis")
-	code, raw, stderr := runCLIRaw(t, "disasm", "/bin/ls", "--range", "0x3580:0x35b0", "--out", out)
+	code, raw, stderr := runCLIRaw(t, "disasm", path, "--range", targetRange, "--out", out)
 	if code != 0 {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
@@ -96,14 +103,19 @@ func TestStringsAndConstantsAttachRefs(t *testing.T) {
 }
 
 func TestCallsAndVerifyForLS(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	code, calls, stderr := runCLI(t, "calls", "/bin/ls", "--addr", "0x3580", "--limit", "-1", "--sites", "--json")
+	path := requireFixture(t)
+	_, address, size := reifyFunction(t, path)
+	addressText := "0x" + hexUint(address)
+	code, calls, stderr := runCLI(t, "calls", path, "--addr", addressText, "--limit", "-1", "--sites", "--json")
 	if code != 0 || !calls.OK || calls.Calls == nil {
 		t.Fatalf("calls: code=%d stderr=%s", code, stderr)
 	}
-	code, verify, stderr := runCLI(t, "verify", "/bin/ls", "--addr", "0x3580", "--json")
+	for _, site := range calls.Calls {
+		if site.Site < address || site.Site >= address+size {
+			t.Fatalf("call site 0x%x is outside [0x%x, 0x%x)", site.Site, address, address+size)
+		}
+	}
+	code, verify, stderr := runCLI(t, "verify", path, "--addr", addressText, "--json")
 	if code != 0 || !verify.OK || verify.Verification == nil || len(verify.Verification.Checks) < 3 {
 		t.Fatalf("verify: code=%d stderr=%s", code, stderr)
 	}

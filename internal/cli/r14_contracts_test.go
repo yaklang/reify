@@ -9,16 +9,28 @@ import (
 // TestR14FilterRunsBeforePaging pins the filter contract: a filtered list is
 // built from the full population, and stats.returned matches the array length.
 func TestR14FilterRunsBeforePaging(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
+	path := requireFixture(t)
+	listed, _, _ := runRawMap(t, "symbols", path, "--limit", "1", "--json", "--deterministic")
+	first, ok := listed["symbols"].([]any)
+	if !ok || len(first) == 0 {
+		t.Fatal("fixture has no symbols")
 	}
-	report, _, _ := runRawMap(t, "symbols", "/bin/ls", "--filter", "name=error", "--limit", "5", "--json")
+	name := first[0].(map[string]any)["name"].(string)
+	if !readelfSymbols(t, path)[name] {
+		t.Fatalf("%s is not a readelf symbol", name)
+	}
+	report, _, _ := runRawMap(t, "symbols", path, "--filter", "name="+name, "--limit", "5", "--json")
 	symbols, ok := report["symbols"].([]any)
 	if !ok {
 		t.Fatalf("symbols: %v", report["symbols"])
 	}
-	if len(symbols) != 1 {
-		t.Fatalf("filter matched %d symbols, want 1", len(symbols))
+	if len(symbols) == 0 {
+		t.Fatalf("filter matched no symbol for %s", name)
+	}
+	for _, raw := range symbols {
+		if raw.(map[string]any)["name"] != name {
+			t.Fatalf("filter returned %v for %s", raw, name)
+		}
 	}
 	stats, ok := report["stats"].(map[string]any)
 	if !ok {

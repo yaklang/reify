@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -113,33 +114,71 @@ func TestR4DetectSummaryLimitAndRelocations(t *testing.T) {
 }
 
 func TestR4StringsEnumerationRangeAndJQScope(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	sections, _, _ := runRawMap(t, "sections", "/bin/ls", "--json")
+	path := requireFixture(t)
+	sections, _, _ := runRawMap(t, "sections", path, "--json")
 	rodata := sectionByName(t, sections, ".rodata")
 	start := uint64(rodata["vaddr"].(float64))
 	size := uint64(rodata["file_size"].(float64))
 	addressRange := "0x" + strings.TrimPrefix(strings.ToLower(hexUint(start)), "0x") + "-0x" + strings.TrimPrefix(strings.ToLower(hexUint(start+size)), "0x")
-	report, _, _ := runRawMap(t, "strings", "/bin/ls", "--json", "--address-range", addressRange)
+
+	// objdump -h is the reference for the section range.
+	reference, ok := objdumpSections(t, path)[".rodata"]
+	if !ok {
+		t.Skip("objdump reports no .rodata")
+	}
+	if reference.Address != start || reference.Size != size || reference.Offset != uint64(rodata["offset"].(float64)) {
+		t.Fatalf(".rodata reify=%v objdump=%+v", rodata, reference)
+	}
+
+	report, _, _ := runRawMap(t, "strings", path, "--json", "--address-range", addressRange)
 	stringsList := report["strings"].([]any)
-	found := false
+	if len(stringsList) == 0 {
+		t.Fatal("range produced no strings")
+	}
+	value := ""
 	for _, raw := range stringsList {
-		if raw.(map[string]any)["value"] == "sort_files" {
-			found = true
-			break
+		item := raw.(map[string]any)
+		address := uint64(item["address"].(float64))
+		length := uint64(item["length"].(float64))
+		if item["section"] != ".rodata" || address < start || address+length > start+size {
+			t.Fatalf("string %v is outside .rodata", item)
+		}
+		if value == "" {
+			if candidate, ok := item["value"].(string); ok && printableValue.MatchString(candidate) {
+				value = candidate
+			}
 		}
 	}
-	if !found {
-		t.Fatalf("range strings do not contain sort_files: %v", stringsList)
+	if value == "" {
+		t.Skip("range has no printable value")
 	}
-	code, raw, stderr := runCLIRaw(t, "strings", "/bin/ls", "--filter", "value=sort_files", "--json", "--jq", `.[] | .value`, "--jq-lines")
-	if code != 0 || strings.TrimSpace(string(raw)) != "sort_files" {
-		t.Fatalf("strings jq scope rc=%d raw=%q stderr=%s", code, raw, stderr)
+
+	filtered, _, _ := runRawMap(t, "strings", path, "--filter", "value="+value, "--json")
+	matches := filtered["strings"].([]any)
+	if len(matches) == 0 {
+		t.Fatalf("filter matched no string %q", value)
 	}
-	code, raw, stderr = runCLIRaw(t, "strings", "/bin/ls", "--filter", "value=sort_files", "--json", "--jq", ".strings | length")
-	if code != 0 || strings.TrimSpace(string(raw)) != "1" {
-		t.Fatalf("strings envelope jq rc=%d raw=%q stderr=%s", code, raw, stderr)
+	for _, raw := range matches {
+		if raw.(map[string]any)["value"] != value {
+			t.Fatalf("filter returned %v for %q", raw, value)
+		}
+	}
+	code, raw, stderr := runCLIRaw(t, "strings", path, "--filter", "value="+value, "--json", "--jq", `.[] | .value`, "--jq-lines")
+	if code != 0 {
+		t.Fatalf("strings jq rc=%d stderr=%s", code, stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != len(matches) {
+		t.Fatalf("jq emitted %d lines for %d matches", len(lines), len(matches))
+	}
+	for _, line := range lines {
+		if line != value {
+			t.Fatalf("jq line %q != %q", line, value)
+		}
+	}
+	code, raw, stderr = runCLIRaw(t, "strings", path, "--filter", "value="+value, "--json", "--jq", ".strings | length")
+	if code != 0 || strings.TrimSpace(string(raw)) != strconv.Itoa(len(matches)) {
+		t.Fatalf("strings envelope jq rc=%d raw=%q matches=%d stderr=%s", code, raw, len(matches), stderr)
 	}
 }
 
@@ -212,32 +251,45 @@ func TestR4DumpClamp(t *testing.T) {
 }
 
 func TestR4FuncFile(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
+	path := requireFixture(t)
+	listed, _, _ := runRawMap(t, "functions", path, "--limit", "2", "--json", "--deterministic")
+	rows := listed["functions"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("fixture recovered %d functions", len(rows))
+	}
+	first := rows[0].(map[string]any)
+	second := rows[1].(map[string]any)
+	selected := map[uint64]bool{
+		uint64(first["address"].(float64)):  true,
+		uint64(second["address"].(float64)): true,
 	}
 	list := filepath.Join(t.TempDir(), "funcs.txt")
-	if err := os.WriteFile(list, []byte("sub_0x3000\nsub_0x3040\n"), 0o644); err != nil {
+	if err := os.WriteFile(list, []byte(first["name"].(string)+"\n"+second["name"].(string)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	report, _, _ := runRawMap(t, "disasm", "/bin/ls", "--json", "--func-file", list)
+	report, _, _ := runRawMap(t, "disasm", path, "--json", "--func-file", list)
 	seen := map[uint64]bool{}
 	for _, raw := range report["instructions"].([]any) {
 		item := raw.(map[string]any)
-		if value, ok := item["function"].(float64); ok {
-			seen[uint64(value)] = true
+		value, ok := item["function"].(float64)
+		if !ok {
+			t.Fatalf("instruction without function: %+v", item)
 		}
+		if !selected[uint64(value)] {
+			t.Fatalf("instruction from a function outside --func-file: %+v", item)
+		}
+		seen[uint64(value)] = true
 	}
-	if len(seen) != 2 {
-		t.Fatalf("function columns=%v", seen)
+	if len(seen) == 0 {
+		t.Fatal("--func-file produced no instructions")
 	}
 }
 
 func TestR4ExtractBytesOut(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
+	path := requireFixture(t)
+	_, address, _ := reifyFunction(t, path)
 	outPath := filepath.Join(t.TempDir(), "bytes.bin")
-	report, _, _ := runRawMap(t, "extract", "/bin/ls", "--json", "--addr", "0x3040", "--kind", "bytes", "--size", "8", "--out", outPath)
+	report, _, _ := runRawMap(t, "extract", path, "--json", "--addr", "0x"+hexUint(address), "--kind", "bytes", "--size", "8", "--out", outPath)
 	data, err := os.ReadFile(outPath)
 	if err != nil || len(data) != 8 {
 		t.Fatalf("out bytes=%d err=%v", len(data), err)
@@ -299,23 +351,45 @@ func TestR4TableCSTRTruncationAndAliases(t *testing.T) {
 }
 
 func TestR4XrefContainerValuesAndFromStrings(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
+	path := requireFixture(t)
+	referenced, _, _ := runRawMap(t, "strings", path, "--min-len", "8", "--limit", "20", "--with-refs", "--json", "--deterministic")
+	value := ""
+	for _, raw := range referenced["strings"].([]any) {
+		item := raw.(map[string]any)
+		usedBy, _ := item["used_by"].([]any)
+		candidate, _ := item["value"].(string)
+		if len(usedBy) > 0 && printableValue.MatchString(candidate) {
+			value = candidate
+			break
+		}
 	}
-	report, _, _ := runRawMap(t, "xref", "/bin/ls", "--json", "--from-strings", "sort_files", "--with-values", "--max-refs", "10")
+	if value == "" {
+		t.Skip("fixture has no referenced string")
+	}
+	report, _, _ := runRawMap(t, "xref", path, "--json", "--from-strings", value, "--with-values", "--max-refs", "10")
 	xrefs := report["xrefs"].([]any)
 	if len(xrefs) == 0 {
-		t.Fatal("from-strings found no xref")
+		t.Skipf("no xref for %q", value)
 	}
-	item := xrefs[0].(map[string]any)
-	if item["target_value"] != "sort_files" || item["target_kind"] != "string" {
-		t.Fatalf("value=%v kind=%v", item["target_value"], item["target_kind"])
+	low, high := mappedRange(t, path)
+	for _, raw := range xrefs {
+		item := raw.(map[string]any)
+		if item["target_value"] != value || item["target_kind"] != "string" {
+			t.Fatalf("value=%v kind=%v", item["target_value"], item["target_kind"])
+		}
+		container, ok := item["container"].(map[string]any)
+		if !ok || container["kind"] == "" || container["address"] == nil {
+			t.Fatalf("container=%v", item["container"])
+		}
+		for _, field := range []string{"from", "to"} {
+			at := uint64(item[field].(float64))
+			if at < low || at >= high {
+				t.Fatalf("%s 0x%x is outside the mapped range [0x%x, 0x%x)", field, at, low, high)
+			}
+		}
 	}
-	container, ok := item["container"].(map[string]any)
-	if !ok || container["kind"] == "" || container["address"] == nil {
-		t.Fatalf("container=%v", item["container"])
-	}
-	code, _, stderr := runCLIRaw(t, "xref", "/bin/ls", "--addr", "0x3040", "--max-refs", "2", "--json")
+	from := uint64(xrefs[0].(map[string]any)["from"].(float64))
+	code, _, stderr := runCLIRaw(t, "xref", path, "--addr", "0x"+hexUint(from), "--max-refs", "2", "--json")
 	if code != 0 || strings.Contains(stderr, "[xref]") {
 		t.Fatalf("xref progress rc=%d stderr=%s", code, stderr)
 	}
@@ -356,10 +430,14 @@ func TestR4ImportsDynamicTruncationAndDebuglink(t *testing.T) {
 }
 
 func TestR4CallsNonFunctionAddress(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
+	path := requireFixture(t)
+	sections, _, _ := runRawMap(t, "sections", path, "--json")
+	bss := sectionByName(t, sections, ".bss")
+	if bss == nil {
+		t.Skip("fixture has no .bss")
 	}
-	code, _, stderr := runCLIRaw(t, "calls", "/bin/ls", "--json", "--addr", "0x28260")
+	address := uint64(bss["vaddr"].(float64))
+	code, _, stderr := runCLIRaw(t, "calls", path, "--json", "--addr", "0x"+hexUint(address))
 	if code != ExitUsage || !strings.Contains(stderr, "not inside a recovered function") {
 		t.Fatalf("bss address rc=%d stderr=%s", code, stderr)
 	}

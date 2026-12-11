@@ -91,10 +91,8 @@ func TestR5DynamicReachability(t *testing.T) {
 }
 
 func TestR5FunctionsCheckBoundary(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	report, _, _ := runRawMap(t, "functions", "/bin/ls", "--check-boundary", "--json", "--deterministic")
+	path := requireFixture(t)
+	report, _, _ := runRawMap(t, "functions", path, "--check-boundary", "--json", "--deterministic")
 	issues, ok := report["boundary_issues"].([]any)
 	if !ok {
 		t.Fatalf("boundary_issues missing: %T", report["boundary_issues"])
@@ -102,27 +100,43 @@ func TestR5FunctionsCheckBoundary(t *testing.T) {
 	if got := numberField(t, report, "stats.boundary_issues_total"); got != len(issues) {
 		t.Fatalf("boundary_issues_total=%d issues=%d", got, len(issues))
 	}
-	owned, _, _ := runRawMap(t, "functions", "/bin/ls", "--addr", "0x3040", "--json", "--deterministic")
-	rows := owned["functions"].([]any)
-	if len(rows) != 1 {
-		t.Fatalf("--addr without --check-boundary returned %d functions", len(rows))
+	rows, ok := report["functions"].([]any)
+	if !ok || len(rows) == 0 {
+		t.Fatal("fixture recovered no functions")
 	}
-	row := rows[0].(map[string]any)
-	if row["address"].(float64) > 0x3040 || 0x3040 >= row["address"].(float64)+row["size"].(float64) {
-		t.Fatalf("--addr returned a function that does not contain 0x3040: %v", row)
+	function := rows[0].(map[string]any)
+	base := uint64(function["address"].(float64))
+	size := uint64(function["size"].(float64))
+	address := base + size/2
+	owned, _, _ := runRawMap(t, "functions", path, "--addr", "0x"+hexUint(address), "--json", "--deterministic")
+	matched := owned["functions"].([]any)
+	if len(matched) != 1 {
+		t.Fatalf("--addr without --check-boundary returned %d functions", len(matched))
+	}
+	row := matched[0].(map[string]any)
+	if row["address"].(float64) > float64(address) || float64(address) >= row["address"].(float64)+row["size"].(float64) {
+		t.Fatalf("--addr returned a function that does not contain 0x%x: %v", address, row)
+	}
+	if uint64(row["address"].(float64)) != base {
+		t.Fatalf("--addr returned 0x%x, want the listed function 0x%x", uint64(row["address"].(float64)), base)
 	}
 }
 
 func TestR5SourceCodeOnly(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses /bin/ls")
-	}
-	full, _, _ := runRawMap(t, "source", "/bin/ls", "--func", "sub_0x3040", "--detail", "full", "--json", "--deterministic")
-	code, _, _ := runRawMap(t, "source", "/bin/ls", "--func", "sub_0x3040", "--code-only", "--detail", "full", "--json", "--deterministic")
+	path := requireFixture(t)
+	name, _, _ := reifyFunction(t, path)
+	full, _, _ := runRawMap(t, "source", path, "--func", name, "--detail", "full", "--json", "--deterministic")
+	code, _, _ := runRawMap(t, "source", path, "--func", name, "--code-only", "--detail", "full", "--json", "--deterministic")
 	fullSource := full["source"].(string)
 	codeSource := code["source"].(string)
 	if codeSource == "" {
 		t.Fatal("--code-only returned empty source")
+	}
+	if strings.Contains(codeSource, "__reify_data_") {
+		t.Fatal("--code-only kept a data initializer")
+	}
+	if !strings.Contains(fullSource, "__reify_data_") {
+		t.Skip("fixture function has no data initializer")
 	}
 	if len(codeSource) >= len(fullSource) {
 		t.Fatalf("code-only %d bytes not shorter than full %d", len(codeSource), len(fullSource))

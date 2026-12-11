@@ -75,7 +75,8 @@ func TestDetectCountsImports(t *testing.T) {
 
 func TestTableFilterAppliesToNestedRows(t *testing.T) {
 	requireFixture(t, "/usr/bin/git")
-	base := []string{"table", "/usr/bin/git", "--addr", "0x4ad0a0", "--stride", "32", "--count", "4",
+	address := formatAddress(sectionAddress(t, "/usr/bin/git", ".data"))
+	base := []string{"table", "/usr/bin/git", "--addr", address, "--stride", "32", "--count", "4",
 		"--field", "name:ptr@0", "--field", "val:u64@8", "--no-cache", "--json"}
 	full := runCLI(t, base...)
 	table, ok := full["table"].(map[string]any)
@@ -103,4 +104,26 @@ func TestExtractBytesHasValue(t *testing.T) {
 
 func formatAddress(value uint64) string {
 	return fmt.Sprintf("0x%x", value)
+}
+
+// sectionAddress returns the virtual address of a named section so the table
+// test does not pin one git build.
+func sectionAddress(t *testing.T, path, name string) uint64 {
+	t.Helper()
+	report := runCLI(t, "sections", path, "--json")
+	sections, ok := report["sections"].([]any)
+	if !ok {
+		t.Fatalf("sections: %T", report["sections"])
+	}
+	for _, raw := range sections {
+		section, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if section["name"] == name {
+			return uint64(section["address"].(float64))
+		}
+	}
+	t.Skipf("%s has no %s section", path, name)
+	return 0
 }
