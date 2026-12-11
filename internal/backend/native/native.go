@@ -228,6 +228,20 @@ func (o Options) functionLimit() int {
 	return o.FunctionLimit
 }
 
+// liteLiftOptions opens the container only. extract, dump and a plain value
+// search read sections and bytes; relocation sections and DWARF are dead
+// weight. Symbols stay: the language layer reads Itanium names to report cpp
+// instead of c, and a full symbol table costs under two milliseconds once the
+// relocation pass is gone (a static C++ image spends over a second there).
+// Boundary hints stay: they decide which sections the report marks executable.
+func liteLiftOptions(o Options) []reify.Option {
+	options := liftOptions(o)
+	return append(options,
+		reify.WithSkipRelocations(),
+		reify.WithSkipDebug(),
+	)
+}
+
 func liftOptions(o Options) []reify.Option {
 	options := []reify.Option{reify.WithRelatedOnly()}
 	if o.Format != "" {
@@ -1278,7 +1292,7 @@ func Dump(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	started := time.Now()
 	report := schema.New("dump")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, _, err := reify.Inspect(ctx, path, liteLiftOptions(o)...)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
@@ -2043,7 +2057,13 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 	report := schema.New("constants")
 	report.Backend = schema.BackendYaklangReify
 
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	options := liftOptions(o)
+	if !o.ConstantWithRefs {
+		// References are attributed through the symbol table and .eh_frame;
+		// without them a value search only needs sections.
+		options = liteLiftOptions(o)
+	}
+	artifact, _, err := reify.Inspect(ctx, path, options...)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
@@ -2155,7 +2175,12 @@ func Extract(ctx context.Context, path string, o Options) (*schema.Report, error
 	report := schema.New("extract")
 	report.Backend = schema.BackendYaklangReify
 
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	options := liftOptions(o)
+	if o.ExtractSymbol == "" {
+		// --symbol needs the symbol table; every other extract reads bytes.
+		options = liteLiftOptions(o)
+	}
+	artifact, _, err := reify.Inspect(ctx, path, options...)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
