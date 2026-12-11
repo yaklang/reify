@@ -90,14 +90,14 @@ utils/grpc 依赖里拆出来。这属于上游拆包评估，不在本仓库范
 | --- | --- | --- |
 | linux/amd64 | `gcc` | 已验证 |
 | linux/arm64 | `aarch64-linux-gnu-gcc` | 已验证 |
-| windows/amd64 | `x86_64-w64-mingw32-gcc` | 已验证，42,842,112 字节 |
-| windows/arm64 | 未安装 ARM64 MinGW | 未验证 |
-| darwin/amd64 | 无 osxcross | 未验证 |
-| darwin/arm64 | 无 osxcross | 未验证 |
+| windows/amd64 | `x86_64-w64-mingw32-gcc` | 已验证 |
+| windows/arm64 | LLVM-MinGW `aarch64-w64-mingw32-gcc` | 已验证 |
+| darwin/amd64 | 无 osxcross | 未验证（CI 构建） |
+| darwin/arm64 | 无 osxcross | 未验证（CI 构建） |
 
-CI 用原生 runner：`macos-13` 出 darwin/amd64，`macos-14` 出 darwin/arm64，
-`windows-latest` 出 windows/amd64，`windows-11-arm` 出 windows/arm64（workflow 中
-标为 optional）。见 `.github/workflows/release.yml`。
+CI 在 `macos-15`（Apple 芯片）上出 darwin/amd64 与 darwin/arm64；
+`windows/amd64` 与 `windows/arm64` 在 ubuntu 上用 MinGW 与 LLVM-MinGW 交叉编译。
+六个目标都必需，没有 `continue-on-error`。见 `.github/workflows/release.yml`。
 
 ## 运行时边界
 

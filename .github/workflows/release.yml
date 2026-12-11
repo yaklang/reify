@@ -1,93 +1,153 @@
 name: release
 
-# Draft release workflow. It creates a *draft* GitHub release; publishing is a
-# manual step. The module pins public yaklang and javajive versions; no local
-# checkout or repository variables are required.
+# Build release binaries.
+#
+#   * Tag push (v*) builds every target and creates a *draft* release. Publishing
+#     stays a manual step.
+#   * workflow_dispatch builds the same archives, uploads them as workflow
+#     artifacts and never creates a release, so the pipeline can be tested
+#     without tagging.
+#
+# The module pins public yaklang and javajive versions; no local checkout or
+# repository variables are required. cgo is mandatory: yaklang imports the
+# PCRE2 and SQLite C sources, so every target needs a C toolchain.
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform to build
+        type: choice
+        default: all
+        options:
+          - all
+          - linux/amd64
+          - linux/arm64
+          - darwin/amd64
+          - darwin/arm64
+          - windows/amd64
+          - windows/arm64
+      version:
+        description: Version to inject (empty derives it from the ref)
+        type: string
+        default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # reify reads DWARF 5 debug info. The Go toolchain default is DWARF 4.
+  GOEXPERIMENT: dwarf5
+  # LLVM-MinGW provides aarch64-w64-mingw32-gcc. apt has no arm64 MinGW
+  # cross compiler, and the windows-11-arm image has no MinGW sysroot.
+  LLVM_MINGW_VERSION: "20261202"
+
 jobs:
+  matrix:
+    name: build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.matrix.outputs.include }}
+    steps:
+      - name: Resolve targets
+        id: matrix
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+        run: |
+          set -euo pipefail
+          python3 - "$PLATFORM" <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import sys
+
+          # macos-15 is Apple silicon. darwin/amd64 is cross-built from it; the
+          # macOS SDK ships both architectures. macos-13 and macos-14 images
+          # are retired and no longer schedule.
+          targets = [
+              {"os": "ubuntu-latest", "goos": "linux", "goarch": "amd64", "cc": "gcc", "static": True},
+              {"os": "ubuntu-latest", "goos": "linux", "goarch": "arm64", "cc": "aarch64-linux-gnu-gcc",
+               "apt": "gcc-aarch64-linux-gnu", "static": True},
+              {"os": "macos-15", "goos": "darwin", "goarch": "amd64", "cc": "clang", "static": False},
+              {"os": "macos-15", "goos": "darwin", "goarch": "arm64", "cc": "clang", "static": False},
+              {"os": "ubuntu-latest", "goos": "windows", "goarch": "amd64",
+               "cc": "x86_64-w64-mingw32-gcc", "apt": "gcc-mingw-w64-x86-64", "static": True},
+              {"os": "ubuntu-latest", "goos": "windows", "goarch": "arm64",
+               "cc": "aarch64-w64-mingw32-gcc", "llvm_mingw": True, "static": True},
+          ]
+
+          wanted = sys.argv[1]
+          if wanted and wanted != "all":
+              targets = [t for t in targets if "{}/{}".format(t["goos"], t["goarch"]) == wanted]
+              if not targets:
+                  sys.exit("unknown platform: " + wanted)
+          print("include=" + json.dumps(targets))
+          PY
+
   build:
     name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: matrix
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.optional || false }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            goos: linux
-            goarch: amd64
-            cc: gcc
-            static: true
-          - os: ubuntu-latest
-            goos: linux
-            goarch: arm64
-            cc: aarch64-linux-gnu-gcc
-            apt: gcc-aarch64-linux-gnu
-            static: true
-          - os: macos-13
-            goos: darwin
-            goarch: amd64
-            cc: clang
-          - os: macos-14
-            goos: darwin
-            goarch: arm64
-            cc: clang
-          - os: windows-latest
-            goos: windows
-            goarch: amd64
-            cc: x86_64-w64-mingw32-gcc
-            choco: mingw
-            static: true
-          - os: windows-11-arm
-            goos: windows
-            goarch: arm64
-            cc: clang
-            static: true
-            optional: true
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Install Linux arm64 cross compiler
-        if: matrix.apt != ''
+      - name: Install Linux C cross toolchain
+        if: matrix.apt
+        shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ${{ matrix.apt }}
+          sudo apt-get install -y --no-install-recommends "${{ matrix.apt }}"
 
-      - name: Install MinGW
-        if: matrix.choco != ''
-        shell: pwsh
-        run: choco install -y ${{ matrix.choco }}
+      - name: Install LLVM-MinGW
+        if: matrix.llvm_mingw
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/llvm-mingw"
+          if [ ! -x "$dest/bin/aarch64-w64-mingw32-gcc" ]; then
+            archive="$RUNNER_TEMP/llvm-mingw.tar.xz"
+            curl -fsSL -o "$archive" \
+              "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VERSION}/llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+            mkdir -p "$dest"
+            tar -xf "$archive" -C "$dest" --strip-components=1
+            rm -f "$archive"
+          fi
+          echo "$dest/bin" >> "$GITHUB_PATH"
 
       - name: Build
         shell: bash
         env:
-          GOEXPERIMENT: dwarf5
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CC: ${{ matrix.cc }}
           CGO_ENABLED: "1"
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            version="$INPUT_VERSION"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-dev.${GITHUB_SHA:0:7}"
+          fi
           commit=$(git rev-parse HEAD)
           built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           flags="-s -w -X github.com/yaklang/reify.Version=${version} -X github.com/yaklang/reify.Commit=${commit} -X github.com/yaklang/reify.BuildTime=${built}"
@@ -95,39 +155,60 @@ jobs:
             flags="$flags -linkmode external -extldflags -static"
           fi
           suffix=""
-          if [ "${GOOS}" = "windows" ]; then suffix=".exe"; fi
-          go build -trimpath -ldflags "$flags" -o "reify-${GOOS}-${GOARCH}${suffix}" ./cmd/reify
+          if [ "${GOOS}" = "windows" ]; then
+            suffix=".exe"
+          fi
+          mkdir -p dist
+          go build -trimpath -ldflags "$flags" -o "dist/reify${suffix}" ./cmd/reify
+          echo "reify ${version} ${GOOS}/${GOARCH} ${built}" >&2
 
-      - name: Package tar.gz
-        if: matrix.goos != 'windows'
+      - name: Verify binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="dist/reify"
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            bin="dist/reify.exe"
+          fi
+          file "$bin"
+          if [ "${{ matrix.goos }}/${{ matrix.goarch }}" = "linux/amd64" ]; then
+            "$bin" --version
+            "$bin" version --json
+          fi
+
+      - name: Package
         shell: bash
         run: |
           set -euo pipefail
           name="reify-${{ matrix.goos }}-${{ matrix.goarch }}"
-          chmod +x "reify-${{ matrix.goos }}-${{ matrix.goarch }}"
-          tar -czf "${name}.tar.gz" "reify-${{ matrix.goos }}-${{ matrix.goarch }}"
-          sha256sum "${name}.tar.gz" > "${name}.sha256"
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            zip -9 "dist/${name}.zip" dist/reify.exe
+            (cd dist && sha256sum "${name}.zip" > "${name}.sha256")
+          else
+            chmod +x dist/reify
+            tar -czf "dist/${name}.tar.gz" -C dist reify
+            (cd dist && sha256sum "${name}.tar.gz" > "${name}.sha256")
+          fi
+          cat "dist/${name}.sha256"
 
-      - name: Package zip
-        if: matrix.goos == 'windows'
-        shell: pwsh
-        run: |
-          $name = "reify-${{ matrix.goos }}-${{ matrix.goarch }}"
-          Compress-Archive -Path "$name.exe" -DestinationPath "$name.zip"
-          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.sha256"
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
         with:
           name: reify-${{ matrix.goos }}-${{ matrix.goarch }}
           path: |
-            reify-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
-            reify-${{ matrix.goos }}-${{ matrix.goarch }}.zip
-            reify-${{ matrix.goos }}-${{ matrix.goarch }}.sha256
-          if-no-files-found: ignore
+            dist/reify-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
+            dist/reify-${{ matrix.goos }}-${{ matrix.goarch }}.zip
+            dist/reify-${{ matrix.goos }}-${{ matrix.goarch }}.sha256
+          if-no-files-found: error
 
   release:
-    needs: build
+    name: draft release
+    needs: [matrix, build]
+    # Only a tag push creates a release. A manual run stops after the artifacts.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -136,18 +217,113 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Stage installer
-        run: |
-          set -euo pipefail
-          cp scripts/install.sh dist/install.sh
-          chmod +x dist/install.sh
-
-      - name: Build checksum file
+      - name: Verify archives
+        shell: bash
         run: |
           set -euo pipefail
           cd dist
           ls -l
-          sha256sum *.tar.gz *.zip > sha256sums.txt
+          for id in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64; do
+            case "$id" in
+              windows-*) archive="reify-${id}.zip" ;;
+              *) archive="reify-${id}.tar.gz" ;;
+            esac
+            if [ ! -f "$archive" ]; then
+              echo "missing $archive" >&2
+              exit 1
+            fi
+            if [ ! -f "reify-${id}.sha256" ]; then
+              echo "missing reify-${id}.sha256" >&2
+              exit 1
+            fi
+          done
+          shopt -s nullglob
+          for archive in reify-*.tar.gz; do
+            entries=$(tar -tzf "$archive" | grep -c . || true)
+            if [ "$entries" -ne 1 ]; then
+              echo "$archive: expected 1 entry, got $entries" >&2
+              exit 1
+            fi
+          done
+          for archive in reify-*.zip; do
+            entries=$(unzip -Z1 "$archive" | grep -c . || true)
+            if [ "$entries" -ne 1 ]; then
+              echo "$archive: expected 1 entry, got $entries" >&2
+              exit 1
+            fi
+          done
+          sha256sum -c reify-*.sha256
+
+      - name: Smoke-test the Linux archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p verify
+          tar -xzf dist/reify-linux-amd64.tar.gz -C verify
+          ./verify/reify --version
+          ./verify/reify version --json
+
+      - name: Stage installer and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp scripts/install.sh dist/install.sh
+          chmod +x dist/install.sh
+          cd dist
+          shopt -s nullglob
+          archives=(reify-*.tar.gz reify-*.zip)
+          if [ ${#archives[@]} -eq 0 ]; then
+            echo "no archives to checksum" >&2
+            exit 1
+          fi
+          sha256sum "${archives[@]}" > sha256sums.txt
+          cat sha256sums.txt
+
+      - name: Write release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          {
+            echo "## reify ${GITHUB_REF_NAME}"
+            echo
+            echo "One binary, AI-native binary reverse engineering. Native images go to yaklang reify; Java bytecode goes to javajive. The CLI and MCP server return the same JSON envelope."
+            echo
+            echo "### Artifacts"
+            echo
+            echo "| Platform | Archive | Size | sha256 |"
+            echo "| --- | --- | --- | --- |"
+            shopt -s nullglob
+            for archive in reify-*.tar.gz reify-*.zip; do
+              id=${archive#reify-}
+              id=${id%.tar.gz}
+              id=${id%.zip}
+              platform=${id/-//}
+              bytes=$(stat -c %s "$archive")
+              mib=$(awk -v b="$bytes" 'BEGIN {printf "%.1f", b/1048576}')
+              sum=$(awk '{print $1}' "reify-${id}.sha256")
+              # The backticks are Markdown, not command substitution.
+              # shellcheck disable=SC2016
+              printf '| %s | `%s` | %s MiB | `%s` |\n' "$platform" "$archive" "$mib" "$sum"
+            done
+            echo
+            echo "Verify with \`sha256sum -c sha256sums.txt\`."
+            echo
+            echo "### Install"
+            echo
+            echo '```bash'
+            echo "curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/install.sh | sh"
+            echo "reify --version"
+            echo '```'
+            echo
+            echo "### Notes"
+            echo
+            echo "- Linux binaries are statically linked; darwin binaries are dynamically linked and unsigned."
+            echo "- Windows binaries link the UCRT API sets: Windows 10 or later."
+            echo "- Build requires cgo; released Linux binaries are static."
+            echo "- Support matrix: \`docs/SUPPORT.md\`. Data index: \`data/index.json\`."
+          } > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
 
       - name: Create draft release
         uses: softprops/action-gh-release@v2
@@ -157,7 +333,7 @@ jobs:
             dist/*.zip
             dist/install.sh
             dist/sha256sums.txt
-          generate_release_notes: true
-          body_path: docs/RELEASE_NOTES_TEMPLATE.md
+          fail_on_unmatched_files: true
+          body_path: dist/RELEASE_NOTES.md
           draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}

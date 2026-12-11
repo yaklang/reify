@@ -57,7 +57,8 @@ sha256sums.txt
 ```
 
 每个压缩包只含一个 `reify`（Windows 为 `reify.exe`）。`sha256sums.txt` 覆盖所有
-压缩包。release workflow 在 tag push 时生成 draft release，不自动 publish。
+压缩包。release workflow 在 tag push 时生成 draft release，不自动 publish；手动
+触发（`workflow_dispatch`）只构建并上传 workflow artifact，不创建 release。
 
 ## 构建矩阵
 
@@ -65,14 +66,16 @@ sha256sums.txt
 | --- | --- | --- | --- |
 | ubuntu-latest | linux/amd64 | gcc | 静态 |
 | ubuntu-latest | linux/arm64 | aarch64-linux-gnu-gcc | 静态 |
-| macos-13 | darwin/amd64 | clang | 动态 |
-| macos-14 | darwin/arm64 | clang | 动态 |
-| windows-latest | windows/amd64 | x86_64-w64-mingw32-gcc | 静态 |
-| windows-11-arm | windows/arm64 | clang | 静态，optional |
+| macos-15 | darwin/amd64 | clang（跨架构） | 动态 |
+| macos-15 | darwin/arm64 | clang | 动态 |
+| ubuntu-latest | windows/amd64 | x86_64-w64-mingw32-gcc | 静态 |
+| ubuntu-latest | windows/arm64 | aarch64-w64-mingw32-gcc（LLVM-MinGW） | 静态 |
 
-`windows/arm64` 在公开 runner 上是否可用取决于镜像里的 C 工具链；workflow 标了
-`optional`，失败不会阻塞其他平台，但 release 里会缺该产物。发布前看 job 结果，
-不要假设它成功。
+`macos-13` 与 `macos-14` 镜像已退役，workflow 用 `macos-15`（Apple 芯片）；
+`darwin/amd64` 在同一个 runner 上跨架构构建。`windows/arm64` 在 ubuntu 上用
+LLVM-MinGW 交叉编译，因为 `windows-11-arm` 镜像没有 ARM64 MinGW sysroot。六个
+目标都必须通过：workflow 没有 `continue-on-error`，缺任何一个产物 release job 会
+失败。
 
 ## 发布步骤
 
@@ -89,6 +92,16 @@ git push origin main --tags    # 由有权限的人执行
 # 4. workflow 构建并创建 draft release；人工 publish
 ```
 
+打 tag 前先用手动触发验证一次，确认六个平台都构建通过：
+
+```bash
+gh workflow run release.yml -f platform=all
+gh run list --workflow release.yml --limit 1
+gh run watch <run-id>
+```
+
+手动触发只上传 workflow artifact（`gh run download <run-id>`），不创建 release。
+
 远端已创建：`https://github.com/yaklang/reify`，默认分支 `main`。workflow 文件和
 install 脚本已推送；依赖由 `go.mod` 固定，不需要仓库变量。未打 tag。
 
@@ -96,9 +109,9 @@ install 脚本已推送；依赖由 `go.mod` 固定，不需要仓库变量。�
 
 ```bash
 sha256sum -c sha256sums.txt
-tar -tzf reify-linux-amd64.tar.gz     # 只应有一个 reify
-./reify-linux-amd64 --version
-./reify-linux-amd64 detect /bin/ls --json --deterministic | sha256sum
+tar -tzf reify-linux-amd64.tar.gz     # 只应有一个条目 reify
+tar -xzf reify-linux-amd64.tar.gz && ./reify --version
+./reify detect /bin/ls --json --deterministic | sha256sum
 ```
 
 `--deterministic` 用于比较两次运行的 JSON；不要拿包含 `elapsed_ms` 的输出做逐字节
