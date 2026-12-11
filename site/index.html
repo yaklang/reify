@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f5f8f9">
-  <title>reify — 专为 AI Agent 设计的反编译框架</title>
-  <meta name="description" content="专门为 AI Agent 设计的反编译框架。单一静态二进制，快速安装使用，原生配套 CLI、MCP 与 Skill，支持原生二进制与 Java 字节码结构化反编译。">
-  <meta property="og:title" content="reify — 专为 AI Agent 设计的反编译框架">
-  <meta property="og:description" content="单一二进制快速安装，配套 CLI / MCP / Skill，支持 ASM → LowIR → SSAIR → 伪 C、结构体恢复与 Java 反编译。">
+  <meta name="theme-color" content="#fcfbf8">
+  <title>reify — 专为 AI Agent 设计的二进制逆向与反编译框架</title>
+  <meta name="description" content="单一静态二进制，零外部依赖。原生配套 CLI、MCP Server 与 Agent Skill，支持 13 种原生 CPU 架构与纯 Go 零 JDK Java 反编译，输出带字节溯源的确定性 JSON。">
+  <meta property="og:title" content="reify — Deterministic Binary Reverse-Engineering Framework for AI Agents">
+  <meta property="og:description" content="Single static binary with CLI, 32 MCP tools, and Agent Skill. Multi-layer native & zero-JDK Java decompilation with byte-level provenance.">
   <meta property="og:type" content="website">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/style.css">
@@ -18,10 +18,7 @@
 
   <svg class="svg-sprite" aria-hidden="true" focusable="false">
     <symbol id="i-github" viewBox="0 0 24 24">
-      <path d="M12 .7a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2.02c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.04 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.73-1.56-2.57-.3-5.27-1.29-5.27-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.41-2.71 5.38-5.29 5.67.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z"/>
-    </symbol>
-    <symbol id="i-arrow" viewBox="0 0 24 24">
-      <path d="M7 17 17 7M9 7h8v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2.02c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.04 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.73-1.56-2.57-.3-5.27-1.29-5.27-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.41-2.71 5.38-5.29 5.67.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z"/>
     </symbol>
     <symbol id="i-copy" viewBox="0 0 24 24">
       <path d="M8 8h10v11H8zM6 16H4V5h10v2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
@@ -39,44 +36,35 @@
     <symbol id="i-close" viewBox="0 0 24 24">
       <path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
     </symbol>
-    <symbol id="i-terminal" viewBox="0 0 24 24">
-      <path d="m5 7 5 5-5 5M12 17h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="i-plug" viewBox="0 0 24 24">
-      <path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="i-file" viewBox="0 0 24 24">
-      <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
   </svg>
 
-  <header class="site-header" data-header>
-    <div class="wrap nav-inner">
+  <!-- MASTHEAD -->
+  <header class="masthead" data-header>
+    <div class="wrap mast-inner">
       <a class="brand" href="#top" aria-label="reify home">
-        <img src="assets/img/logo.svg" width="28" height="28" alt="">
-        <span class="brand-name">reify</span>
+        <img src="assets/img/logo.svg" width="26" height="26" alt="">
+        <span class="brand-wordmark">reify</span>
         <span class="brand-badge">schema v1</span>
       </a>
 
-      <nav class="nav-links" id="nav-links" aria-label="Primary">
-        <a href="#quickstart" data-i18n="nav.quickstart">快速安装</a>
-        <a href="#focus" data-i18n="nav.focus">框架重点</a>
+      <nav class="mast-nav" id="mast-nav" aria-label="Primary">
+        <a href="#results" data-i18n="nav.results">实测效果</a>
         <a href="#decompile" data-i18n="nav.decompile">反编译输出</a>
-        <a href="#support" data-i18n="nav.support">支持矩阵</a>
-        <a href="#workflow" data-i18n="nav.workflow">使用方法</a>
+        <a href="#capabilities" data-i18n="nav.capabilities">能力与命令</a>
+        <a href="#install" data-i18n="nav.install">安装接入</a>
+        <a href="#docs" data-i18n="nav.docs">工程文档</a>
       </nav>
 
-      <div class="nav-actions">
-        <button class="icon-btn" type="button" data-theme-toggle aria-label="切换主题">
+      <div class="mast-actions">
+        <button class="ctrl-btn" type="button" data-theme-toggle aria-label="切换主题">
           <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
           <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
         </button>
-        <button class="lang-btn" type="button" data-lang-toggle aria-label="Switch to English">EN</button>
-        <a class="icon-btn" href="https://github.com/yaklang/reify" target="_blank" rel="noreferrer" aria-label="GitHub repository">
+        <button class="ctrl-btn" type="button" data-lang-toggle aria-label="Switch to English">EN</button>
+        <a class="ctrl-btn" href="https://github.com/yaklang/reify" target="_blank" rel="noreferrer" aria-label="GitHub repository">
           <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
         </a>
-        <a class="btn btn-primary nav-cta" href="#quickstart" data-i18n="nav.cta">安装 CLI / MCP</a>
-        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" data-nav-toggle aria-label="打开菜单">
+        <button class="ctrl-btn nav-toggle" type="button" aria-expanded="false" aria-controls="mast-nav" data-nav-toggle aria-label="打开导航">
           <svg class="icon icon-menu" aria-hidden="true"><use href="#i-menu"/></svg>
           <svg class="icon icon-close" aria-hidden="true"><use href="#i-close"/></svg>
         </button>
@@ -85,672 +73,126 @@
   </header>
 
   <main id="main">
-    <!-- SECTION 1: HERO -->
-    <section class="hero" id="top">
-      <div class="wrap hero-grid">
-        <div class="hero-copy">
-          <div class="hero-status">
-            <span class="dot-live" aria-hidden="true"></span>
-            <span data-i18n="hero.status">单一静态二进制 · 快速安装 · 配套 CLI / MCP / Skill</span>
-          </div>
-          <h1 data-i18n="hero.title">AI Agent 反编译框架</h1>
-          <p class="hero-lead" data-i18n-html="hero.lead">
-            专为 AI Agent 打造。<strong>单一静态二进制</strong>，零依赖快速安装，通过 <strong>CLI / MCP / Skill</strong> 输出原生与 Java 的稳定 JSON。
-          </p>
-
-          <!-- Instant 3-way quick install widget in hero -->
-          <div class="hero-install" aria-label="快速安装入口">
-            <div class="hero-install-head">
-              <div class="mini-tabs" role="tablist" aria-label="选择接入方式" data-tab-group="hero-cmd">
-                <button class="mini-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="hero-cli">CLI</button>
-                <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-mcp">MCP</button>
-                <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-skill">Skill</button>
-              </div>
-              <span class="hero-install-hint" data-hero-hint data-i18n="hero.hint.cli">发布版一键安装 · 下方提供源码直编</span>
-            </div>
-
-            <div class="hero-cmd-row" data-tab-panel="hero-cmd" data-panel-id="hero-cli">
-              <code id="hero-cmd-cli">curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh</code>
-              <button class="copy-chip" type="button" data-copy="hero-cmd-cli" aria-label="复制 CLI 安装命令">
-                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                <span data-i18n="common.copy">复制</span>
-              </button>
-            </div>
-
-            <div class="hero-cmd-row" data-tab-panel="hero-cmd" data-panel-id="hero-mcp" hidden>
-              <code id="hero-cmd-mcp">npx add-mcp "reify mcp" --name reify -g</code>
-              <button class="copy-chip" type="button" data-copy="hero-cmd-mcp" aria-label="复制 MCP 接入命令">
-                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                <span data-i18n="common.copy">复制</span>
-              </button>
-            </div>
-
-            <div class="hero-cmd-row" data-tab-panel="hero-cmd" data-panel-id="hero-skill" hidden>
-              <code id="hero-cmd-skill">npx skills add yaklang/reify --skill reify -g -y</code>
-              <button class="copy-chip" type="button" data-copy="hero-cmd-skill" aria-label="复制 Skill 安装命令">
-                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                <span data-i18n="common.copy">复制</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="hero-cta-row">
-            <a class="btn btn-primary" href="#quickstart" data-i18n="hero.cta1">三端快速安装指南</a>
-            <a class="btn btn-secondary" href="#decompile" data-i18n="hero.cta2">查看真实反编译输出</a>
-          </div>
+    <!-- =======================================================================
+         0x0000 HERO — SINGLE BINARY + INSTANT 3-WAY INSTALL + LIVE OUTPUT
+         ======================================================================= -->
+    <section class="sec sec-hero" id="top">
+      <div class="wrap sec-grid">
+        <div class="sec-gutter">
+          <a class="sec-addr" href="#top">0x0000</a>
         </div>
+        <div class="sec-main">
+          <div class="hero-grid">
+            <div>
+              <p class="hero-kicker">
+                <span class="hero-dot" aria-hidden="true"></span>
+                <span data-i18n="hero.kicker">单一静态二进制 · 零外部依赖 · 原生配套 CLI / MCP / Skill</span>
+              </p>
+              <h1 class="hero-title">
+                reify
+                <span class="hero-deck" data-i18n="hero.deck">专为 AI Agent 设计的二进制逆向与反编译框架</span>
+              </h1>
+              <p class="hero-lead" data-i18n-html="hero.lead">
+                单文件分发，无需安装 JDK 或外部反汇编工具。直接调度 <code>yaklang/reify</code>（13 种 CPU 架构）与 <code>javajive</code>（纯 Go JVM），通过统一 JSON 信封输出带原始字节、来源与覆盖率证明的结构化逆向结果。
+              </p>
 
-        <!-- Live Interactive Product Inspector -->
-        <div class="hero-stage" aria-label="reify 实时输出视图">
-          <div class="window-chrome">
-            <div class="window-title">
-              <svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>
-              <span>reify session</span>
-              <span class="st st-verified">live</span>
-            </div>
-            <div class="stage-tabs" role="tablist" aria-label="示例命令切换" data-tab-group="hero-stage">
-              <button class="stage-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="stage-detect">detect</button>
-              <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab-target="stage-lift">lift → C</button>
-              <button class="stage-tab" type="button" role="tab" aria-selected="false" data-tab-target="stage-java">java</button>
-            </div>
-          </div>
+              <!-- Immediate 3-way copy-ready install switcher right in Hero -->
+              <div class="install-bar" aria-label="快速安装入口">
+                <div class="install-bar-head">
+                  <div class="mini-tabs" role="tablist" aria-label="选择接入方式" data-tab-group="hero-cmd">
+                    <button class="mini-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="hero-cli">CLI</button>
+                    <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-mcp">MCP</button>
+                    <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-skill">Skill</button>
+                  </div>
+                  <span class="install-hint" data-hero-hint data-i18n="hero.hint.cli">单文件一键安装 · 下方提供 DWARF 5 源码构建</span>
+                </div>
 
-          <div class="stage-split">
-            <aside class="stage-sidebar" aria-label="样本与单元列表">
-              <div class="sidebar-group-title" data-i18n="stage.targets">实测样本</div>
-              <button class="unit-item is-active" type="button" data-stage-link="stage-detect">
-                <span class="unit-tag tag-elf">ELF64</span>
-                <span class="unit-meta">
-                  <strong>/bin/ls</strong>
-                  <small>166 KB · 247 syms</small>
-                </span>
-              </button>
-              <button class="unit-item" type="button" data-stage-link="stage-lift">
-                <span class="unit-tag tag-ir">FN</span>
-                <span class="unit-meta">
-                  <strong>error_at_line</strong>
-                  <small>0x341e · 3 ms</small>
-                </span>
-              </button>
-              <button class="unit-item" type="button" data-stage-link="stage-java">
-                <span class="unit-tag tag-jvm">JAR</span>
-                <span class="unit-meta">
-                  <strong>jd-gui-1.6.6.jar</strong>
-                  <small>1,606 classes · 5 ms</small>
-                </span>
-              </button>
+                <div class="install-cmd" data-tab-panel="hero-cmd" data-panel-id="hero-cli">
+                  <code id="hero-cmd-cli">curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh</code>
+                  <button class="copy-btn" type="button" data-copy="hero-cmd-cli">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
 
-              <div class="sidebar-facts">
-                <div><span data-i18n="stage.schema">信封协议</span><code>schema_version: 1</code></div>
-                <div><span data-i18n="stage.entries">配套入口</span><code>CLI · MCP · Skill</code></div>
+                <div class="install-cmd" data-tab-panel="hero-cmd" data-panel-id="hero-mcp" hidden>
+                  <code id="hero-cmd-mcp">npx add-mcp "reify mcp" --name reify -g</code>
+                  <button class="copy-btn" type="button" data-copy="hero-cmd-mcp">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
+
+                <div class="install-cmd" data-tab-panel="hero-cmd" data-panel-id="hero-skill" hidden>
+                  <code id="hero-cmd-skill">npx skills add yaklang/reify --skill reify -g -y</code>
+                  <button class="copy-btn" type="button" data-copy="hero-cmd-skill">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
               </div>
-            </aside>
 
-            <div class="stage-view">
-              <div class="stage-pane" data-tab-panel="hero-stage" data-panel-id="stage-detect">
-                <div class="stage-cmd">$ reify detect /bin/ls --json --detail summary</div>
+              <div class="hero-actions">
+                <a class="btn btn-primary" href="#install" data-i18n="hero.cta1">三端完整安装指南</a>
+                <a class="btn" href="#results" data-i18n="hero.cta2">查看 Agent 实测数据 ↓</a>
+                <a class="btn" href="https://github.com/yaklang/reify" target="_blank" rel="noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+
+            <!-- Right Column: Clean Live Output Plate -->
+            <div class="live-plate" aria-label="reify 实时输出样例">
+              <div class="live-plate-head">
+                <span class="live-title"><span class="hero-dot" aria-hidden="true"></span>reify output</span>
+                <div class="mini-tabs" role="tablist" aria-label="输出示例切换" data-tab-group="hero-stage">
+                  <button class="mini-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="st-disasm">disasm</button>
+                  <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="st-source">source</button>
+                  <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="st-detect">detect</button>
+                  <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="st-java">java</button>
+                </div>
+              </div>
+
+              <div class="live-pane" data-tab-panel="hero-stage" data-panel-id="st-disasm">
+                <div class="live-cmd">$ reify disasm /bin/ls --func sub_0x3040 --annotate calls,imports,strings</div>
+                <pre><code>0x3040  48 8d 0d c1 a5 01 00   lea rcx, [rip+0x1a5c1]  <span class="tok-c">; string:"sort_files"</span>
+0x3047  ba ee 0f 00 00         mov edx, 0xfee
+0x304c  48 8d 35 75 bf 01 00   lea rsi, [rip+0x1bf75]  <span class="tok-c">; string:"src/ls.c"</span>
+0x3053  48 8d 3d 77 bf 01 00   lea rdi, [rip+0x1bf77]  <span class="tok-c">; string:"sort_type != sort_version"</span>
+0x305a  ff 15 70 4d 02 00      call [rip+0x24d70]      <span class="tok-c">; relocation:__assert_fail</span>
+<span class="tok-c">; boundary: eh_frame · trusted · confidence: exact</span></code></pre>
+              </div>
+
+              <div class="live-pane" data-tab-panel="hero-stage" data-panel-id="st-source" hidden>
+                <div class="live-cmd">$ reify lift /bin/ls --func sub_0x3040 --mode source --code-only --line-addresses</div>
+                <pre><code><span class="tok-c">/* ABI sysv64: args none; return none(void) */</span>
+<span class="tok-b">static</span> <span class="tok-k">void</span> reify_sub_0x3040() {
+    <span class="tok-k">uint8_t</span> __reify_frame_1[<span class="tok-n">64</span>] = {<span class="tok-n">0</span>};
+    <span class="tok-k">uint64_t</span> v5, v6, ..., v21, v22;
+    <span class="tok-k">void</span> *v11, *v14, ..., *v17, *v18;
+L_entry_0: ;
+    v21 = (<span class="tok-k">uint64_t</span>)(__assert_fail(
+        (<span class="tok-k">void</span> *)(<span class="tok-s">"sort_type != sort_version"</span>),
+        (<span class="tok-k">void</span> *)(<span class="tok-s">"src/ls.c"</span>), (<span class="tok-k">uint64_t</span>)(<span class="tok-n">0xfeeULL</span>),
+        (<span class="tok-k">void</span> *)(<span class="tok-s">"sort_files"</span>)));  <span class="tok-c">// 0x305a</span>
+    <span class="tok-b">return</span>;
+}</code></pre>
+              </div>
+
+              <div class="live-pane" data-tab-panel="hero-stage" data-panel-id="st-detect" hidden>
+                <div class="live-cmd">$ reify detect /bin/ls --detail summary --json</div>
                 <pre><code>{
-  <span class="tok-k">"schema_version"</span>: <span class="tok-n">1</span>,
-  <span class="tok-k">"ok"</span>: <span class="tok-b">true</span>,
-  <span class="tok-k">"command"</span>: <span class="tok-s">"detect"</span>,
-  <span class="tok-k">"backend"</span>: <span class="tok-s">"yaklang.reify"</span>,
-  <span class="tok-k">"kind"</span>: <span class="tok-s">"native"</span>,
-  <span class="tok-k">"format"</span>: <span class="tok-s">"elf"</span>,
-  <span class="tok-k">"arch"</span>: <span class="tok-s">"amd64"</span>,
-  <span class="tok-k">"language"</span>: <span class="tok-s">"c"</span>,
+  <span class="tok-k">"schema_version"</span>: <span class="tok-n">1</span>, <span class="tok-k">"ok"</span>: <span class="tok-b">true</span>, <span class="tok-k">"backend"</span>: <span class="tok-s">"yaklang.reify"</span>,
+  <span class="tok-k">"format"</span>: <span class="tok-s">"elf"</span>, <span class="tok-k">"arch"</span>: <span class="tok-s">"amd64"</span>, <span class="tok-k">"os"</span>: <span class="tok-s">"linux"</span>,
+  <span class="tok-k">"stripped"</span>: <span class="tok-b">true</span>, <span class="tok-k">"interpreter"</span>: <span class="tok-s">"/lib64/ld-linux-x86-64.so.2"</span>,
   <span class="tok-k">"stats"</span>: {
-    <span class="tok-k">"symbols_total"</span>: <span class="tok-n">247</span>,
-    <span class="tok-k">"functions_total"</span>: <span class="tok-n">2</span>
-  },
-  <span class="tok-k">"truncated"</span>: [<span class="tok-s">"symbols"</span>, <span class="tok-s">"functions"</span>]
-}</code></pre>
-              </div>
-
-              <div class="stage-pane" data-tab-panel="hero-stage" data-panel-id="stage-lift" hidden>
-                <div class="stage-cmd">$ reify lift /bin/ls --func error_at_line --mode source --json</div>
-                <pre><code><span class="tok-c">/* Generated by reify from LowIR SSA (3 ms) */</span>
-<span class="tok-b">static</span> <span class="tok-k">uint64_t</span> reify_error_at_line(
-    <span class="tok-k">uint64_t</span> p0, <span class="tok-k">uint64_t</span> p1, <span class="tok-k">uint64_t</span> p2, ...) {
-  <span class="tok-k">uint8_t</span> __reify_frame_1[<span class="tok-n">288</span>] = {<span class="tok-n">0</span>};
-  <span class="tok-k">uint8_t</span> *frame = __reify_frame_1 + <span class="tok-n">288</span>;
-L_b3_2: ;
-  *(<span class="tok-k">int32_t</span> *)(frame + <span class="tok-n">-216</span>) = <span class="tok-n">0x28ULL</span>;
-  *(<span class="tok-k">int64_t</span> *)(frame + <span class="tok-n">-208</span>) = ...;
-  *(<span class="tok-k">int32_t</span> *)(frame + <span class="tok-n">-212</span>) = <span class="tok-n">0x30ULL</span>;
-  v106 = (<span class="tok-k">uint64_t</span>)(sub_0x3317());
-  <span class="tok-b">return</span> v106;
-}</code></pre>
-              </div>
-
-              <div class="stage-pane" data-tab-panel="hero-stage" data-panel-id="stage-java" hidden>
-                <div class="stage-cmd">$ reify java jd-gui-1.6.6.jar --class org.abego.treelayout.Configuration --source --json</div>
-                <pre><code><span class="tok-c">// backend: javajive · pure Go · no JDK · 5 ms</span>
-<span class="tok-b">package</span> org.abego.treelayout;
-
-<span class="tok-b">public interface</span> <span class="tok-k">Configuration</span>&lt;TreeNode <span class="tok-b">extends</span> Object&gt; {
-  <span class="tok-b">public abstract</span> Configuration$Location getRootLocation();
-  <span class="tok-b">public abstract</span> Configuration$AlignmentInLevel getAlignmentInLevel();
-  <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenLevels(<span class="tok-k">int</span> var0);
-  <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenNodes(TreeNode var0, TreeNode var1);
-}</code></pre>
-              </div>
-            </div>
-          </div>
-
-          <div class="stage-footer">
-            <span>yaklang.reify + javajive</span>
-            <span data-i18n="stage.footerRight">CLI 与 MCP 共享同一 JSON 契约</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Compact factual readout bar -->
-      <div class="wrap fact-strip" aria-label="核心特性一览">
-        <div class="fact-item">
-          <span class="fact-label" data-i18n="fact.l1">部署形态</span>
-          <strong data-i18n="fact.v1">单一静态二进制 · 零外部依赖</strong>
-        </div>
-        <div class="fact-item">
-          <span class="fact-label" data-i18n="fact.l2">原生反编译</span>
-          <strong data-i18n="fact.v2">ASM → LowIR → SSAIR → 伪 C</strong>
-        </div>
-        <div class="fact-item">
-          <span class="fact-label" data-i18n="fact.l3">Java 反编译</span>
-          <strong data-i18n="fact.v3">纯 Go 引擎 · 1,606 类 38 ms</strong>
-        </div>
-        <div class="fact-item">
-          <span class="fact-label" data-i18n="fact.l4">Agent 接入</span>
-          <strong data-i18n="fact.v4">CLI · 5 个 MCP 工具 · Skill</strong>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECTION 2: FAST INSTALL & QUICKSTART (CLI / MCP / SKILL) -->
-    <section class="section section-surface" id="quickstart">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 data-i18n="qs.title">快速安装与接入：CLI · MCP · Skill</h2>
-          <p data-i18n="qs.sub">单一二进制即可运行，不依赖 JDK 或外部反汇编工具。复制命令即可接入终端与任意 AI Agent。</p>
-        </div>
-
-        <div class="qs-cards">
-          <article class="qs-card" data-qs-jump="qs-cli">
-            <div class="qs-card-top">
-              <span class="qs-icon"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg></span>
-              <span class="st st-verified" data-i18n="qs.badge.cli">单一二进制</span>
-            </div>
-            <h3>CLI</h3>
-            <p data-i18n="qs.card.cli">单个约 41 MiB 静态二进制，脚本一键安装或 5 秒热编译，直接输出结构化 JSON。</p>
-            <span class="qs-meta">detect · lift · disasm · structs · java</span>
-          </article>
-
-          <article class="qs-card" data-qs-jump="qs-mcp">
-            <div class="qs-card-top">
-              <span class="qs-icon"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg></span>
-              <span class="st st-verified" data-i18n="qs.badge.mcp">通用一键接入</span>
-            </div>
-            <h3>MCP Server</h3>
-            <p data-i18n="qs.card.mcp">通过 npx add-mcp 自动写入 Claude Code / Cursor / Codex 配置，内置 stdio JSON-RPC 与 summary 预算保护。</p>
-            <span class="qs-meta">npx add-mcp · 5 live tools · stdio</span>
-          </article>
-
-          <article class="qs-card" data-qs-jump="qs-skill">
-            <div class="qs-card-top">
-              <span class="qs-icon"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg></span>
-              <span class="st st-verified" data-i18n="qs.badge.skill">npx skills 通用</span>
-            </div>
-            <h3>Agent Skill</h3>
-            <p data-i18n="qs.card.skill">npx skills add 只安装技能；reify 二进制单独安装，preflight 会检查 PATH。</p>
-            <span class="qs-meta">npx skills add · 160-line skill · binary separate</span>
-          </article>
-        </div>
-
-        <!-- Interactive Setup Tabs -->
-        <div class="setup-box">
-          <div class="setup-tabs" role="tablist" aria-label="安装与接入方式" data-tab-group="quickstart">
-            <button class="setup-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="qs-cli" data-i18n="qs.tab.cli">1. CLI 安装与首跑</button>
-            <button class="setup-tab" type="button" role="tab" aria-selected="false" data-tab-target="qs-mcp" data-i18n="qs.tab.mcp">2. MCP 快速接入</button>
-            <button class="setup-tab" type="button" role="tab" aria-selected="false" data-tab-target="qs-skill" data-i18n="qs.tab.skill">3. Agent Skill 安装</button>
-          </div>
-
-          <!-- CLI PANEL -->
-          <div class="setup-panel" data-tab-panel="quickstart" data-panel-id="qs-cli">
-            <div class="setup-grid">
-              <div class="code-card">
-                <div class="code-head">
-                  <span data-i18n="qs.cli.releaseTitle">发布版一键安装（自动校验 sha256）</span>
-                  <button class="copy-chip" type="button" data-copy="code-cli-install">
-                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                    <span data-i18n="common.copy">复制</span>
-                  </button>
-                </div>
-                <pre id="code-cli-install"><code><span class="tok-c" data-i18n="code.c1"># 首个公开 release tag 发布后即可直装到 ~/.local/bin</span>
-curl -fsSL \
-  https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
-
-<span class="tok-c" data-i18n="code.c2"># 支持环境变量定制版本与路径：</span>
-<span class="tok-c"># REIFY_VERSION=v0.2.0 REIFY_INSTALL_DIR=/usr/local/bin</span></code></pre>
-                <p class="code-note" data-i18n="qs.cli.releaseNote">自动识别 linux/darwin 与 amd64/arm64，并对照 sha256sums.txt 校验归档完整性。</p>
-              </div>
-
-              <div class="code-card">
-                <div class="code-head">
-                  <span data-i18n="qs.cli.sourceTitle">源码即刻构建与首跑验证</span>
-                  <button class="copy-chip" type="button" data-copy="code-cli-source">
-                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                    <span data-i18n="common.copy">复制</span>
-                  </button>
-                </div>
-                <pre id="code-cli-source"><code>git clone https://github.com/yaklang/reify &amp;&amp; cd reify
-go build -o bin/reify ./cmd/reify
-
-<span class="tok-c" data-i18n="code.c3"># 立即测试原生二进制与 Java JAR</span>
-./bin/reify detect /bin/ls --json
-./bin/reify lift /bin/ls --func error_at_line --mode source --json
-./bin/reify java app.jar --class com.example.App --source --json</code></pre>
-                <p class="code-note" data-i18n="qs.cli.sourceNote">源码构建需 Go 1.25+、cgo 与 PCRE2；热构建约 5.2 秒。后端打 tag 后将支持 go install。</p>
-              </div>
-            </div>
-          </div>
-
-          <!-- MCP PANEL -->
-          <div class="setup-panel" data-tab-panel="quickstart" data-panel-id="qs-mcp" hidden>
-            <div class="setup-grid">
-              <div class="code-card">
-                <div class="code-head">
-                  <span data-i18n="qs.mcp.cliTitle">通用一行接入（自动识别多客户端）</span>
-                  <button class="copy-chip" type="button" data-copy="code-mcp-cmd">
-                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                    <span data-i18n="common.copy">复制</span>
-                  </button>
-                </div>
-                <pre id="code-mcp-cmd"><code><span class="tok-c" data-i18n="code.m1"># 通用 CLI：自动写入 Claude Code / Cursor / Codex / VS Code</span>
-npx add-mcp "reify mcp" --name reify -g
-
-<span class="tok-c" data-i18n="code.m2"># 或使用客户端原生命令</span>
-claude mcp add reify -- reify mcp
-codex mcp add reify -- reify mcp
-
-<span class="tok-c" data-i18n="code.m3"># 本地全链路冒烟测试（5 个工具：detect / structs / lift / java / disasm）</span>
-python3 scripts/mcp-smoke.py ./bin/reify</code></pre>
-                <p class="code-note" data-i18n="qs.mcp.cliNote">add-mcp 会自动适配各客户端的 JSON / TOML / YAML 配置格式；也可用 -a cursor 指定单一客户端。</p>
-              </div>
-
-              <div class="code-card">
-                <div class="code-head">
-                  <span data-i18n="qs.mcp.configTitle">标准 mcpServers JSON（手动配置通用格式）</span>
-                  <button class="copy-chip" type="button" data-copy="code-mcp-json">
-                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                    <span data-i18n="common.copy">复制</span>
-                  </button>
-                </div>
-                <pre id="code-mcp-json"><code>{
-  <span class="tok-k">"mcpServers"</span>: {
-    <span class="tok-k">"reify"</span>: {
-      <span class="tok-k">"command"</span>: <span class="tok-s">"reify"</span>,
-      <span class="tok-k">"args"</span>: [<span class="tok-s">"mcp"</span>]
-    }
+    <span class="tok-k">"symbols_total"</span>: <span class="tok-n">247</span>, <span class="tok-k">"functions_total"</span>: <span class="tok-n">340</span>,
+    <span class="tok-k">"sections"</span>: <span class="tok-n">28</span>, <span class="tok-k">"elapsed_ms"</span>: <span class="tok-n">5</span>
   }
 }</code></pre>
-                <p class="code-note" data-i18n="qs.mcp.configNote">源码构建请把 command 写为二进制绝对路径。stdout 仅输出纯净 JSON-RPC，默认 detail=summary。</p>
-              </div>
-            </div>
-          </div>
-
-          <!-- SKILL PANEL -->
-          <div class="setup-panel" data-tab-panel="quickstart" data-panel-id="qs-skill" hidden>
-            <div class="setup-grid">
-              <div class="code-card">
-                <div class="code-head">
-                  <span data-i18n="qs.skill.installTitle">两步安装：reify 二进制 + npx skill</span>
-                  <button class="copy-chip" type="button" data-copy="code-skill-install">
-                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                    <span data-i18n="common.copy">复制</span>
-                  </button>
-                </div>
-                <pre id="code-skill-install"><code><span class="tok-c" data-i18n="code.s0"># 0. 先确认 reify 在 PATH（首个 release 前从源码构建）</span>
-reify version
-
-<span class="tok-c" data-i18n="code.s1"># 1. 跨 Agent 通用安装（Claude Code / Cursor / Codex / Copilot / OpenCode）</span>
-npx skills add yaklang/reify
-
-<span class="tok-c" data-i18n="code.s2"># 全局静默安装或指定单一 Agent</span>
-npx skills add yaklang/reify --skill reify -g -y
-npx skills add yaklang/reify -a claude-code</code></pre>
-                <p class="code-note" data-i18n="qs.skill.installNote">npx skills 只复制 skills/reify/SKILL.md（160 行单文件），不会安装 reify 二进制；先按 CLI 面板安装，或在首个 release 前从源码构建。</p>
               </div>
 
-              <div class="code-card">
-                <div class="code-head">
-                  <span data-i18n="qs.skill.rulesTitle">Skill 内置的 Agent 执行纪律</span>
-                </div>
-                <ul class="discipline-list">
-                  <li>
-                    <strong data-i18n="qs.skill.r0t">先检查 reify 在 PATH</strong>
-                    <span data-i18n="qs.skill.r0b">缺失时停止，不自动下载二进制；先安装 release 或本地构建。</span>
-                  </li>
-                  <li>
-                    <strong data-i18n="qs.skill.r1t">优先路由 MCP，其次 CLI --json</strong>
-                    <span data-i18n="qs.skill.r1b">替代零散的 objdump / readelf / javap，保证每次调用都返回稳定 schema。</span>
-                  </li>
-                  <li>
-                    <strong data-i18n="qs.skill.r2t">先 detect，再按单函数 / 单类提取</strong>
-                    <span data-i18n="qs.skill.r2b">禁止直接对未知大文件执行全程序 structs 或全量 lift。</span>
-                  </li>
-                  <li>
-                    <strong data-i18n="qs.skill.r3t">按 ok / error.code / truncated[] 严格分支</strong>
-                    <span data-i18n="qs.skill.r3b">不把截断当“为空”，不编造未支持格式，大报告用 --save 落盘。</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECTION 3: PROJECT FOCUS & ARCHITECTURE -->
-    <section class="section" id="focus">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 data-i18n="focus.title">框架重点与架构边界</h2>
-          <p data-i18n="focus.sub">复用 yaklang/reify 与 javajive 后端引擎，不重复造轮子；专注做好有界单步输出、稳定 ID 与 AI 协议层。</p>
-        </div>
-
-        <!-- Architectural Pipeline Diagram: Caller (Left) -> reify Core -> Backends -> Binaries (Right) -->
-        <div class="arch-flow" role="img" aria-label="reify 调用架构：左侧用户与 AI Agent 通过 CLI、MCP、Skill 调用 reify 框架层，由框架层调度 yaklang/reify 与 javajive 后端解析右侧原生二进制与 Java 字节码">
-          <div class="arch-col arch-col-caller">
-            <div class="arch-col-label" data-i18n="arch.callerLabel">01 · 调用方（用户与 AI Agent）</div>
-            <div class="arch-col-body">
-              <div class="arch-node arch-node-caller">
-                <div class="arch-node-head">
-                  <strong>CLI · MCP · Skill</strong>
-                  <span class="arch-tag arch-tag-blue" data-i18n="arch.callerTag">统一入口</span>
-                </div>
-                <span data-i18n="arch.callerDesc">终端脚本与 Claude Code / Cursor / Codex 发起单步查询，直接消费结构化 JSON。</span>
-                <div class="arch-pills">
-                  <span>reify CLI</span>
-                  <span>reify mcp</span>
-                  <span>SKILL.md</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="arch-arrow" aria-hidden="true">
-            <span class="arch-arrow-label" data-i18n="arch.edge1">调用 / JSON</span>
-            <svg viewBox="0 0 64 20" fill="none">
-              <path d="M2 10H58M50 3L59 10L50 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
-
-          <div class="arch-col arch-col-entry">
-            <div class="arch-col-label arch-col-label-accent" data-i18n="arch.enLabel">02 · reify 框架层（本仓库核心）</div>
-            <div class="arch-col-body">
-              <div class="arch-node arch-node-highlight">
-                <div class="arch-node-head">
-                  <strong data-i18n="arch.enCore">编排 · 限额 · Schema v1</strong>
-                  <span class="arch-tag arch-tag-accent" data-i18n="arch.enTag">核心重点</span>
-                </div>
-                <span data-i18n="arch.enDesc">统一魔数识别与后端分派，控制超时与 Token 预算，输出稳定 ID 与确定性 JSON 信封。</span>
-                <div class="arch-pills arch-pills-accent">
-                  <span data-i18n="arch.p1">魔数路由</span>
-                  <span data-i18n="arch.p2">summary / --save</span>
-                  <span data-i18n="arch.p3">稳定 ID</span>
-                  <span data-i18n="arch.p4">退出码 0–6</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="arch-arrow" aria-hidden="true">
-            <span class="arch-arrow-label" data-i18n="arch.edge2">按格式调度</span>
-            <svg viewBox="0 0 64 20" fill="none">
-              <path d="M2 10H58M50 3L59 10L50 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
-
-          <div class="arch-col arch-col-backend">
-            <div class="arch-col-label" data-i18n="arch.beLabel">03 · 反编译后端（直接复用）</div>
-            <div class="arch-col-body">
-              <div class="arch-node arch-node-backend">
-                <div class="arch-node-head">
-                  <strong>yaklang / reify</strong>
-                  <span class="arch-tag arch-tag-green">Native</span>
-                </div>
-                <span data-i18n="arch.beNative">加载 · 符号 · 反汇编 · LowIR · SSA · 结构体恢复 · 伪 C</span>
-              </div>
-              <div class="arch-node arch-node-backend">
-                <div class="arch-node-head">
-                  <strong>yaklang / javajive</strong>
-                  <span class="arch-tag arch-tag-green">JVM</span>
-                </div>
-                <span data-i18n="arch.beJava">纯 Go .class 解析 · 类枚举 · 单类源码反编译</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="arch-arrow" aria-hidden="true">
-            <span class="arch-arrow-label" data-i18n="arch.edge3">解析与提升</span>
-            <svg viewBox="0 0 64 20" fill="none">
-              <path d="M2 10H58M50 3L59 10L50 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
-
-          <div class="arch-col arch-col-target">
-            <div class="arch-col-label" data-i18n="arch.inLabel">04 · 目标二进制与字节码</div>
-            <div class="arch-col-body">
-              <div class="arch-node arch-node-target">
-                <strong data-i18n="arch.inNative">原生二进制</strong>
-                <span>ELF · PE · Mach-O · COFF · ar</span>
-              </div>
-              <div class="arch-node arch-node-target">
-                <strong data-i18n="arch.inJava">Java 字节码</strong>
-                <span>.class · .jar · .war · .zip</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 4 Core Feature Pillars -->
-        <div class="pillars-grid">
-          <article class="pillar pillar-cyan">
-            <span class="pillar-kicker" data-i18n="focus.p1.k">预算可控</span>
-            <h3 data-i18n="focus.p1.title">有界单步，保护上下文</h3>
-            <p data-i18n="focus.p1.body">默认 detail=summary 裁剪大数组，配合 --max-* / --offset 分页与 --save 落盘，避免一次性输出撑爆 Agent 上下文。</p>
-          </article>
-          <article class="pillar pillar-green">
-            <span class="pillar-kicker" data-i18n="focus.p2.k">协议统一</span>
-            <h3 data-i18n="focus.p2.title">统一 JSON 与稳定 ID</h3>
-            <p data-i18n="focus.p2.body">CLI 与 MCP 返回同一份 schema_version=1 结构，符号、函数、结构体、栈变量与类均带稳定前缀 ID（sym:/fn:/struct:/class:）。</p>
-          </article>
-          <article class="pillar pillar-blue">
-            <span class="pillar-kicker" data-i18n="focus.p3.k">可复现性</span>
-            <h3 data-i18n="focus.p3.title">确定性与明确错误码</h3>
-            <p data-i18n="focus.p3.body">--deterministic 清空耗时字段便于逐字节比对；错误统一返回 error.code、diagnostics[] 与 0–6 退出码，从不静默失败。</p>
-          </article>
-          <article class="pillar pillar-amber">
-            <span class="pillar-kicker" data-i18n="focus.p4.k">正交设计</span>
-            <h3 data-i18n="focus.p4.title">极简工具面，拒绝膨胀</h3>
-            <p data-i18n="focus.p4.body">CLI 与 MCP 共用 internal/service 调用后端，无需重型 GUI 桥接，保持最小且正交的工具集合供模型精准调用。</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECTION 4: DECOMPILATION LEVEL WORKBENCH (LIGHT WHITE EDITORS IN LIGHT MODE, DARK IN DARK MODE) -->
-    <section class="section section-surface" id="decompile">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 data-i18n="dec.title">反编译水平与真实输出</h2>
-          <p data-i18n="dec.sub">直接展示 ./bin/reify 在 /bin/ls、tiny.c 与 jd-gui.jar 上的真实输出，同步标注实测耗时与已知限制。</p>
-        </div>
-
-        <div class="workbench">
-          <div class="wb-tabs" role="tablist" aria-label="反编译层级切换" data-tab-group="decompile">
-            <button class="wb-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="wb-asm">
-              <span>01</span><strong>ASM</strong><small>0 ms</small>
-            </button>
-            <button class="wb-tab" type="button" role="tab" aria-selected="false" data-tab-target="wb-lowir">
-              <span>02</span><strong>LowIR</strong><small>10 passes</small>
-            </button>
-            <button class="wb-tab" type="button" role="tab" aria-selected="false" data-tab-target="wb-ssair">
-              <span>03</span><strong>SSAIR</strong><small>3 ms</small>
-            </button>
-            <button class="wb-tab" type="button" role="tab" aria-selected="false" data-tab-target="wb-source">
-              <span>04</span><strong>Pseudo-C</strong><small>7 passes</small>
-            </button>
-            <button class="wb-tab" type="button" role="tab" aria-selected="false" data-tab-target="wb-structs">
-              <span>05</span><strong>Structs</strong><small>27 recovered</small>
-            </button>
-            <button class="wb-tab" type="button" role="tab" aria-selected="false" data-tab-target="wb-java">
-              <span>06</span><strong>Java</strong><small>5 ms · no JDK</small>
-            </button>
-          </div>
-
-          <div class="wb-stage">
-            <!-- 01 ASM -->
-            <div class="wb-pane" data-tab-panel="decompile" data-panel-id="wb-asm">
-              <div class="wb-meta">
-                <div>
-                  <h3 data-i18n="wb.asm.title">原生反汇编（disasm / lift --mode asm）</h3>
-                  <p data-i18n="wb.asm.desc">按函数名或地址区间精确解码机器指令与字节，内置 13 种 CPU 解码器。</p>
-                </div>
-                <code class="wb-cmd">reify disasm /bin/ls --func error_at_line --json</code>
-              </div>
-              <pre class="wb-code"><code>0x341e  f3 0f 1e fa               endbr64
-0x3422  55                        push rbp
-0x3423  48 89 e5                  mov rbp, rsp
-0x3426  48 81 ec d0 00 00 00      sub rsp, 0xd0
-0x342d  4c 89 8d 78 ff ff ff      mov qword ptr [rbp+0xffffff78], r9
-0x3434  84 c0                     test al, al
-0x3436  74 20                     jz 0x3458
-0x3438  0f 29 45 80               movaps xmmword ptr [rbp-0x80], xmm0
-...
-0x3458  64 48 8b 04 25 28 00 00 00  mov rax, qword ptr fs:[0x28]
-0x3461  48 89 85 48 ff ff ff      mov qword ptr [rbp+0xffffff48], rax
-0x349e  e8 74 fe ff ff            call 0x3317</code></pre>
-            </div>
-
-            <!-- 02 LowIR -->
-            <div class="wb-pane" data-tab-panel="decompile" data-panel-id="wb-lowir" hidden>
-              <div class="wb-meta">
-                <div>
-                  <h3 data-i18n="wb.lowir.title">LowIR 显式语义提升（10 个优化 Pass）</h3>
-                  <p data-i18n="wb.lowir.desc">显式建模 ABI 寄存器、帧指针、标志位与栈金丝雀（fs:0x28），经 remove-canary、fold-constants、remove-stackframe 等 10 个 Pass 净化。</p>
-                </div>
-                <code class="wb-cmd">reify lift /bin/ls --func error_at_line --mode lowir --json</code>
-              </div>
-              <pre class="wb-code"><code>target: unknown/amd64 (64-bit, little-endian)
-frame: sp=rsp fp=rbp flags=rflags saved=rbp,rbx,r12,r13,r14,r15 growth=-1
-registers: naming=x86 width=64 args=rdi,rsi,rdx,rcx,r8,r9 return=rax
-canary: kind=segment register=fs offset=0x28
-function error_at_line @ 0x341e
-block b1 @ 0x341e
-  0x3422  v1:i64 = read_register %rbp [read_register]
-  0x3422  v4:i64 = sub v2, 0x8
-  0x3422  store (ptr64)v4, v1 [write_memory]
-  0x3426  v9:i64 = sub v7, 0xd0
-  0x3426  v10:i64 = intrinsic @flags.sub, v7, 0xd0, v9 [write_register]
-  0x342d  v14:ptr64 = add (ptr64)v11, 0xffffffffffffff78
-  0x342d  store v14, %r9 [write_memory]</code></pre>
-            </div>
-
-            <!-- 03 SSAIR -->
-            <div class="wb-pane" data-tab-panel="decompile" data-panel-id="wb-ssair" hidden>
-              <div class="wb-meta">
-                <div>
-                  <h3 data-i18n="wb.ssair.title">SSAIR 静态单赋值 IR（MCP 默认模式）</h3>
-                  <p data-i18n="wb.ssair.desc">将栈操作与条件标志消除为显式类型 SSA 值与控制流图，是结构体恢复与 SyntaxFlow 检索的统一基座。</p>
-                </div>
-                <code class="wb-cmd">reify lift /bin/ls --func error_at_line --mode ssair --json</code>
-              </div>
-              <pre class="wb-code"><code>extern sub_0x3317
-; boundary: symbol;frame-cleanup
-error_at_line
-type: () -&gt; any
-entry_0: (&lt;nil condition&gt;)
-  &lt;ptr64&gt; t2  = &lt;i64&gt; frame sub &lt;i64&gt; 8
-  &lt;ptr64&gt; t6  = &lt;ptr64&gt; t2 sub &lt;i64&gt; 208
-  &lt;ptr64&gt; t9  = &lt;ptr64&gt; t7 add &lt;i64&gt; 18446744073709551480
-  &lt;i8&gt;    t11 = type_cast[i8] &lt;any&gt; t12
-  &lt;any&gt;   t16 = &lt;i8&gt; t11 and &lt;i8&gt; t13
-  &lt;i1&gt;    t18 = &lt;any&gt; t16 eq &lt;i64&gt; 0
-  If [&lt;i1&gt; t18] true -&gt; b3_2, false -&gt; b2_1
-b2_1: &lt;- entry_0 (&lt;nil condition&gt;)
-  &lt;ptr64&gt; t21 = &lt;ptr64&gt; t19 add &lt;i64&gt; 18446744073709551488</code></pre>
-            </div>
-
-            <!-- 04 Pseudo-C -->
-            <div class="wb-pane" data-tab-panel="decompile" data-panel-id="wb-source" hidden>
-              <div class="wb-meta">
-                <div>
-                  <h3 data-i18n="wb.source.title">伪 C 还原（SSA → Source，7 个 Pass）</h3>
-                  <p data-i18n="wb.source.desc">经 infer-types、refine-return-types 等 7 个 Pass 生成类 C 代码。剥离符号时保留帧偏移与转型；带类型信息时可还原完整结构体声明。</p>
-                </div>
-                <code class="wb-cmd">reify lift fixtures/tiny --mode source --json</code>
-              </div>
-              <div class="wb-dual">
-                <pre class="wb-code"><code><span class="tok-c" data-i18n="code.p1">/* 1. 夹具 fixtures/tiny 还原出的 C 结构体声明 */</span>
-<span class="tok-b">struct</span> <span class="tok-k">point</span> {
-    <span class="tok-k">int32_t</span> x;
-    <span class="tok-k">int32_t</span> y;
-    <span class="tok-k">int64_t</span> z;
-};
-
-<span class="tok-b">struct</span> <span class="tok-k">holder</span> {
-    <span class="tok-b">struct</span> point p;
-    <span class="tok-k">char</span> name[<span class="tok-n">16</span>];
-};</code></pre>
-                <pre class="wb-code"><code><span class="tok-c" data-i18n="code.p2">/* 2. 剥离版 /bin/ls error_at_line 伪 C（3 ms） */</span>
-<span class="tok-b">static</span> <span class="tok-k">uint64_t</span> reify_error_at_line(
-    <span class="tok-k">uint64_t</span> p0, ..., <span class="tok-k">uint64_t</span> p5) {
-  <span class="tok-k">uint8_t</span> __reify_frame_1[<span class="tok-n">288</span>] = {<span class="tok-n">0</span>};
-  <span class="tok-k">uint8_t</span> *frame = __reify_frame_1 + <span class="tok-n">288</span>;
-L_b3_2: ;
-  *(<span class="tok-k">int32_t</span> *)(frame + <span class="tok-n">-216</span>) = <span class="tok-n">0x28ULL</span>;
-  *(<span class="tok-k">int32_t</span> *)(frame + <span class="tok-n">-212</span>) = <span class="tok-n">0x30ULL</span>;
-  v106 = (<span class="tok-k">uint64_t</span>)(sub_0x3317());
-  <span class="tok-b">return</span> v106;
-}</code></pre>
-              </div>
-            </div>
-
-            <!-- 05 Struct Recovery -->
-            <div class="wb-pane" data-tab-panel="decompile" data-panel-id="wb-structs" hidden>
-              <div class="wb-meta">
-                <div>
-                  <h3 data-i18n="wb.structs.title">跨函数结构体与栈布局恢复（实测 /bin/ls）</h3>
-                  <p data-i18n="wb.structs.desc">从 100,392 条 LowIR 指令中恢复 27 个结构体、337 个栈变量与 340 个函数，识别嵌套 struct stat、指针深度、数组步长与置信度。</p>
-                </div>
-                <code class="wb-cmd">reify structs /bin/ls --max-structs 20 --json</code>
-              </div>
-              <pre class="wb-code"><code><span class="tok-c" data-i18n="code.st">// 摘自 data/reports/ls-structs.json（剥离 ELF64 /bin/ls 实测结果）</span>
-{
-  <span class="tok-k">"id"</span>: <span class="tok-s">"struct:fileinfo"</span>, <span class="tok-k">"hits"</span>: <span class="tok-n">98</span>, <span class="tok-k">"confidence"</span>: <span class="tok-n">1</span>, <span class="tok-k">"union"</span>: <span class="tok-b">true</span>,
-  <span class="tok-k">"fields"</span>: [
-    { <span class="tok-k">"offset"</span>: <span class="tok-n">72</span>,  <span class="tok-k">"size"</span>: <span class="tok-n">16</span>, <span class="tok-k">"kind"</span>: <span class="tok-s">"struct"</span>, <span class="tok-k">"name"</span>: <span class="tok-s">"st_atim"</span>,
-      <span class="tok-k">"nested"</span>: [<span class="tok-s">"tv_sec:i64"</span>, <span class="tok-s">"tv_nsec:i64"</span>] },
-    { <span class="tok-k">"offset"</span>: <span class="tok-n">88</span>,  <span class="tok-k">"size"</span>: <span class="tok-n">16</span>, <span class="tok-k">"kind"</span>: <span class="tok-s">"struct"</span>, <span class="tok-k">"name"</span>: <span class="tok-s">"st_mtim"</span> },
-    { <span class="tok-k">"offset"</span>: <span class="tok-n">120</span>, <span class="tok-k">"size"</span>: <span class="tok-n">8</span>,  <span class="tok-k">"kind"</span>: <span class="tok-s">"array"</span>,  <span class="tok-k">"name"</span>: <span class="tok-s">"__glibc_reserved"</span>, <span class="tok-k">"count"</span>: <span class="tok-n">3</span> },
-    { <span class="tok-k">"offset"</span>: <span class="tok-n">168</span>, <span class="tok-k">"size"</span>: <span class="tok-n">4</span>,  <span class="tok-k">"kind"</span>: <span class="tok-s">"int"</span>,    <span class="tok-k">"name"</span>: <span class="tok-s">"filetype"</span>, <span class="tok-k">"hits"</span>: <span class="tok-n">2</span> },
-    { <span class="tok-k">"offset"</span>: <span class="tok-n">176</span>, <span class="tok-k">"size"</span>: <span class="tok-n">8</span>,  <span class="tok-k">"kind"</span>: <span class="tok-s">"pointer"</span>,<span class="tok-k">"char_pointer"</span>: <span class="tok-b">true</span>, <span class="tok-k">"hits"</span>: <span class="tok-n">3</span> },
-    { <span class="tok-k">"offset"</span>: <span class="tok-n">196</span>, <span class="tok-k">"size"</span>: <span class="tok-n">4</span>,  <span class="tok-k">"kind"</span>: <span class="tok-s">"int"</span>,    <span class="tok-k">"name"</span>: <span class="tok-s">"quoted"</span> },
-    { <span class="tok-k">"offset"</span>: <span class="tok-n">200</span>, <span class="tok-k">"size"</span>: <span class="tok-n">8</span>,  <span class="tok-k">"kind"</span>: <span class="tok-s">"int"</span>,    <span class="tok-k">"name"</span>: <span class="tok-s">"width"</span>, <span class="tok-k">"unsigned"</span>: <span class="tok-b">true</span> }
-  ]
-}</code></pre>
-            </div>
-
-            <!-- 06 Java -->
-            <div class="wb-pane" data-tab-panel="decompile" data-panel-id="wb-java" hidden>
-              <div class="wb-meta">
-                <div>
-                  <h3 data-i18n="wb.java.title">Java 字节码解析与单类反编译（javajive）</h3>
-                  <p data-i18n="wb.java.desc">纯 Go 实现，零 JDK 依赖。分页枚举 .class/.jar/.war/.zip，保留泛型与方法签名，单类反编译 5–120 ms。</p>
-                </div>
-                <code class="wb-cmd">reify java jd-gui-1.6.6.jar --class org.abego.treelayout.Configuration --source --json</code>
-              </div>
-              <pre class="wb-code"><code><span class="tok-c">// data/reports/jd-gui-source.json · 1,606 total_classes · elapsed_ms: 5</span>
+              <div class="live-pane" data-tab-panel="hero-stage" data-panel-id="st-java" hidden>
+                <div class="live-cmd">$ reify java jd-gui-1.6.6.jar --class org.abego.treelayout.Configuration --source</div>
+                <pre><code><span class="tok-c">// backend: javajive · pure Go · zero JDK · 5 ms</span>
 <span class="tok-b">package</span> org.abego.treelayout;
 
 <span class="tok-b">public interface</span> <span class="tok-k">Configuration</span>&lt;TreeNode <span class="tok-b">extends</span> Object&gt; {
@@ -759,229 +201,180 @@ L_b3_2: ;
     <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenLevels(<span class="tok-k">int</span> var0);
     <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenNodes(TreeNode var0, TreeNode var1);
 }</code></pre>
+              </div>
+
+              <div class="live-plate-foot">
+                <span>yaklang/reify + javajive</span>
+                <span data-i18n="hero.plateFoot">每条回答附带原始字节、来源与覆盖率证明</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Compact 4-Metric Factual Strip -->
+          <div class="fact-strip" aria-label="核心特性一览">
+            <div class="fact">
+              <span class="fact-k" data-i18n="fact.f1.k">分发形态</span>
+              <strong class="fact-v" data-i18n="fact.f1.v">单一静态二进制</strong>
+              <span class="fact-s" data-i18n="fact.f1.s">约 43 MiB · 零 JDK · 零外部反汇编依赖</span>
+            </div>
+            <div class="fact">
+              <span class="fact-k" data-i18n="fact.f2.k">原生与 JVM 覆盖</span>
+              <strong class="fact-v">13 CPU + JVM</strong>
+              <span class="fact-s" data-i18n="fact.f2.s">ELF / PE / Mach-O / COFF / ar · .class / .jar</span>
+            </div>
+            <div class="fact">
+              <span class="fact-k" data-i18n="fact.f3.k">Agent 接入面</span>
+              <strong class="fact-v">31 CLI · 32 MCP</strong>
+              <span class="fact-s" data-i18n="fact.f3.s">单一契约全等价 · 配套 813 行 Skill 速查手册</span>
+            </div>
+            <div class="fact">
+              <span class="fact-k" data-i18n="fact.f4.k">可控性与溯源</span>
+              <strong class="fact-v" data-i18n="fact.f4.v">有界预算 · 密文熔断</strong>
+              <span class="fact-s" data-i18n="fact.f4.s">512 函数上限 · packed 熵检 · sourcemap / trace</span>
             </div>
           </div>
         </div>
-
-        <!-- Empirical Performance & Honest Limits -->
-        <div class="bench-grid">
-          <div class="bench-card">
-            <span class="bench-kicker" data-i18n="bench.b1k">快速画像 (detect)</span>
-            <strong>1 – 761 ms</strong>
-            <p data-i18n="bench.b1d">/bin/ls (100 ms / 247 符号)、protoc 9.2 MiB (118 ms / 22,665 符号)、libjvm.so 26 MiB (761 ms / 67,667 符号)。</p>
-          </div>
-          <div class="bench-card">
-            <span class="bench-kicker" data-i18n="bench.b2k">单函数反编译 (lift)</span>
-            <strong>0 – 3 ms</strong>
-            <p data-i18n="bench.b2d">按单函数提取 asm、lowir、ssair 或 pseudo-C，无需整包反编译，适合 Agent 快速迭代。</p>
-          </div>
-          <div class="bench-card">
-            <span class="bench-kicker" data-i18n="bench.b3k">Java 反编译 (java)</span>
-            <strong>38 – 213 ms</strong>
-            <p data-i18n="bench.b3d">jd-gui.jar 1,606 类热枚举 38 ms、单类源码 5–120 ms；tools.jar 4,710 类枚举 213 ms，零 JDK。</p>
-          </div>
-          <div class="bench-card bench-card-warn">
-            <span class="bench-kicker" data-i18n="bench.b4k">性能边界 (structs 与缺口)</span>
-            <strong data-i18n="bench.b4v">全程序恢复耗时</strong>
-            <p data-i18n="bench.b4d">/bin/ls 全程序 structs 约 5 分钟；5 MiB git 与 9.2 MiB protoc 触发超时。暂不支持 APK/DEX、CIL、PDB、xref。</p>
-          </div>
-        </div>
       </div>
     </section>
 
-    <!-- SECTION 5: SUPPORT MATRIX & COMMAND SURFACE -->
-    <section class="section" id="support">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 data-i18n="sup.title">平台、架构与格式支持矩阵</h2>
-          <p data-i18n="sup.sub">深绿表示已完成端到端验证，浅绿表示 yaklang / javajive 后端已支持（持续补充更多实测样本），红灰表示当前不支持。</p>
+    <!-- =======================================================================
+         0x0100 REAL-WORLD AGENT RESULTS & CROSS-SCALE PERFORMANCE
+         ======================================================================= -->
+    <section class="sec sec-alt" id="results">
+      <div class="wrap sec-grid">
+        <div class="sec-gutter">
+          <a class="sec-addr" href="#results">0x0100</a>
         </div>
-
-        <div class="matrix-bar">
-          <div class="matrix-tabs" role="tablist" aria-label="支持矩阵维度" data-tab-group="support">
-            <button class="matrix-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="sup-env" data-i18n="sup.tab.env">构建产物 · 架构 · 格式</button>
-            <button class="matrix-tab" type="button" role="tab" aria-selected="false" data-tab-target="sup-lang" data-i18n="sup.tab.lang">语言反编译深度</button>
-            <button class="matrix-tab" type="button" role="tab" aria-selected="false" data-tab-target="sup-cmd" data-i18n="sup.tab.cmd">CLI &amp; MCP 命令契约</button>
+        <div class="sec-main">
+          <div class="sec-head">
+            <p class="sec-kicker" data-i18n="res.kicker">AGENT FIELD RESULTS &amp; SCALE TELEMETRY</p>
+            <h2 data-i18n="res.title">真实样本与 Agent 逆向实测效果</h2>
+            <p class="sec-lede" data-i18n="res.lede">在剥离系统工具、大型 C++ 引擎与商业保护壳目标上，自主 AI Agent 仅使用 reify 完成了全部二进制解析（零外部 objdump / readelf），同时如实给出各证据通道的真实分工。</p>
           </div>
 
-          <div class="status-legend" aria-label="状态图例">
-            <span><span class="st st-verified" data-i18n="st.verified">已验证</span> <small data-i18n="legend.verified">支持且已实测验证</small></span>
-            <span><span class="st st-supported" data-i18n="st.supported">支持</span> <small data-i18n="legend.supported">后端支持，持续补充验证</small></span>
-            <span><span class="st st-no" data-i18n="st.unsupported">不支持</span> <small data-i18n="legend.unsupported">暂无后端实现</small></span>
+          <div class="legend-inline" aria-label="证据通道图例">
+            <span><i class="sw sw-teal"></i><span data-i18n="res.leg.c">伪 C 独立支撑</span></span>
+            <span><i class="sw sw-cerulean"></i><span data-i18n="res.leg.asm">反汇编 / 表解码 / 引用</span></span>
+            <span><i class="sw sw-ochre"></i><span data-i18n="res.leg.data">数据面 / 导入表 / 容器头</span></span>
           </div>
-        </div>
 
-        <!-- TAB 1: Host, Arch, Container -->
-        <div class="matrix-panel" data-tab-panel="support" data-panel-id="sup-env">
-          <div class="matrix-3col">
-            <article class="m-card">
-              <div class="m-card-head">
-                <h3 data-i18n="sup.host.title">宿主构建产物</h3>
-                <span>single binary</span>
+          <!-- 3 Flagship Agent Target Cards -->
+          <div class="case-grid">
+            <article class="case-card">
+              <div class="case-head">
+                <h3>/usr/bin/git</h3>
+                <span class="case-meta">4.97 MB · ELF64 · C</span>
               </div>
-              <ul class="status-list">
-                <li><code>linux/amd64</code><span class="st st-verified" data-i18n="st.verified">已验证</span></li>
-                <li><code>linux/arm64</code><span class="st st-verified" data-i18n="st.verified">已验证</span></li>
-                <li><code>windows/amd64</code><span class="st st-verified" data-i18n="st.verified">已验证</span></li>
-                <li><code>darwin/amd64</code><span class="st st-supported" data-i18n="st.supported">支持</span></li>
-                <li><code>darwin/arm64</code><span class="st st-supported" data-i18n="st.supported">支持</span></li>
-                <li><code>windows/arm64</code><span class="st st-supported" data-i18n="st.supported">支持</span></li>
-              </ul>
-              <p class="m-note" data-i18n="sup.host.note">linux/amd64 已完成静态构建（41.1 MiB）与端到端实跑；linux/arm64 与 windows/amd64 静态交叉编译已验证；macOS 与 windows/arm64 由 CI 矩阵支持，持续补齐实机验证。</p>
+              <dl class="case-metrics">
+                <div><dt>detect</dt><dd>0.28 s · 5,971 fn</dd></div>
+                <div><dt>calls --all</dt><dd>72,075 edges</dd></div>
+                <div><dt>tail / indirect</dt><dd>2,135 / 454</dd></div>
+                <div><dt>structs</dt><dd>3.0–3.9 s</dd></div>
+              </dl>
+              <p class="case-desc" data-i18n="res.c1.d">完整还原三层凭据链路（16 个协议字段、输出顺序、helper 动作映射与 askpass 回退）；单函数注解 TSV 将 1,903 B 主函数压缩至 62 行（0.6–0.7 s）。</p>
+              <div class="ev-bar-wrap">
+                <div class="ev-bar-label">
+                  <span data-i18n="res.c1.b1">伪 C 37% (7/19)</span>
+                  <span data-i18n="res.c1.b2">汇编/表 58% · 其他 5%</span>
+                </div>
+                <div class="ev-bar" aria-hidden="true">
+                  <span class="seg-c" style="width:37%"></span>
+                  <span class="seg-asm" style="width:58%"></span>
+                  <span class="seg-data" style="width:5%"></span>
+                </div>
+              </div>
             </article>
 
-            <article class="m-card">
-              <div class="m-card-head">
-                <h3 data-i18n="sup.arch.title">目标架构（yaklang + JVM）</h3>
-                <span>13 CPU + JVM</span>
+            <article class="case-card">
+              <div class="case-head">
+                <h3>SkyrimSE.exe</h3>
+                <span class="case-meta">37.9 MB · PE64 · C++</span>
               </div>
-              <div class="arch-chips">
-                <span class="a-chip a-chip-verified">amd64 <small data-i18n="st.verified">已验证</small></span>
-                <span class="a-chip a-chip-verified">JVM <small data-i18n="st.verified">已验证</small></span>
-                <span class="a-chip a-chip-supported">arm64 <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">arm <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">x86 <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">x86_16 <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">riscv32 <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">riscv64 <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">mips <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">mips64 <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">ppc <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">ppc64 <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">s390x <small data-i18n="st.supported">支持</small></span>
-                <span class="a-chip a-chip-supported">loong64 <small data-i18n="st.supported">支持</small></span>
+              <dl class="case-metrics">
+                <div><dt>detect</dt><dd>4.7 s · 147,261 fn</dd></div>
+                <div><dt>table decode</dt><dd>0x50 stride</dd></div>
+                <div><dt>object size</dt><dd>TESQuest 0x268</dd></div>
+                <div><dt>Papyrus API</dt><dd>24 bindings</dd></div>
+              </dl>
+              <p class="case-desc" data-i18n-html="res.c2.d">还原任务系统核心对象 <code>TESQuest</code>（vtable、状态位与 Alias 哈希表）、条件函数表与 24 个脚本绑定；大型 C++ 方法以 <code>disasm</code> + <code>table</code> + <code>search</code> 为主力。</p>
+              <div class="ev-bar-wrap">
+                <div class="ev-bar-label">
+                  <span data-i18n="res.c2.b1">汇编/表/搜索 86% (12/14)</span>
+                  <span data-i18n="res.c2.b2">辅助 14% · 伪 C 0%</span>
+                </div>
+                <div class="ev-bar" aria-hidden="true">
+                  <span class="seg-asm" style="width:86%"></span>
+                  <span class="seg-data" style="width:14%"></span>
+                </div>
               </div>
-              <p class="m-note" data-i18n="sup.arch.note">yaklang 后端完整支持 13 种原生 CPU 架构与 JVM 字节码；当前 amd64 与 JVM 已端到端验证，其余架构正持续补充真实样本验证。</p>
             </article>
 
-            <article class="m-card">
-              <div class="m-card-head">
-                <h3 data-i18n="sup.fmt.title">文件容器格式</h3>
-                <span>input container</span>
+            <article class="case-card">
+              <div class="case-head">
+                <h3>ForzaHorizon4.exe</h3>
+                <span class="case-meta">159.5 MB · PE64 · Packed</span>
               </div>
-              <ul class="status-list">
-                <li><code>ELF64</code><span class="st st-verified" data-i18n="st.verified">已验证</span></li>
-                <li><code>.class / .jar / .war / .zip</code><span class="st st-verified" data-i18n="st.verified">已验证</span></li>
-                <li><code>ELF32</code><span class="st st-supported" data-i18n="st.supported">支持</span></li>
-                <li><code>PE / PE32+</code><span class="st st-supported" data-i18n="st.supported">支持</span></li>
-                <li><code>Mach-O / fat</code><span class="st st-supported" data-i18n="st.supported">支持</span></li>
-                <li><code>COFF / ar / .so / .dylib</code><span class="st st-supported" data-i18n="st.supported">支持</span></li>
-                <li><code>APK / DEX</code><span class="st st-no" data-i18n="st.unsupported">不支持</span></li>
-                <li><code>CIL (.NET) / PDB</code><span class="st st-no" data-i18n="st.unsupported">不支持</span></li>
-              </ul>
-              <p class="m-note" data-i18n="sup.fmt.note">ELF32、PE、Mach-O、COFF、ar 在 yaklang 均已有 loader 与上游单测支持；APK/DEX 与 CIL/PDB 确实暂无后端，调用会显式返回 unsupported_input。</p>
+              <dl class="case-metrics">
+                <div><dt>detect summary</dt><dd>7,929 B</dd></div>
+                <div><dt>strings --with-refs</dt><dd>2.0 s</dd></div>
+                <div><dt>.pdata table</dt><dd>393,898 rows</dd></div>
+                <div><dt>packing guard</dt><dd>packed=true</dd></div>
+              </dl>
+              <p class="case-desc" data-i18n-html="res.c3.d">自动识别商业保护壳并熔断密文反编译（<code>region-not-code</code>）；在数据面完成异步线程池 IO 导入核验、<code>PGZP</code> 容器结构与 6/6 <code>ChunkMap</code> 条目数不变量。</p>
+              <div class="ev-bar-wrap">
+                <div class="ev-bar-label">
+                  <span data-i18n="res.c3.b1">数据面 81% (13/16)</span>
+                  <span data-i18n="res.c3.b2">明文桩 19% · 伪 C 0%</span>
+                </div>
+                <div class="ev-bar" aria-hidden="true">
+                  <span class="seg-asm" style="width:19%"></span>
+                  <span class="seg-data" style="width:81%"></span>
+                </div>
+              </div>
             </article>
           </div>
-        </div>
 
-        <!-- TAB 2: Languages -->
-        <div class="matrix-panel" data-tab-panel="support" data-panel-id="sup-lang" hidden>
+          <!-- Compact Cross-Scale Performance Table -->
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="bt-table">
               <thead>
                 <tr>
-                  <th data-i18n="lang.th1">语言</th>
-                  <th data-i18n="lang.th2">状态</th>
-                  <th data-i18n="lang.th3">支持范围与验证情况</th>
-                  <th data-i18n="lang.th4">已知边界</th>
+                  <th data-i18n="perf.h1">目标与体积</th>
+                  <th data-i18n="perf.h2">常用命令</th>
+                  <th class="num" data-i18n="perf.h3">实测耗时</th>
+                  <th data-i18n="perf.h4">产出规模与特征</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>C</strong></td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                  <td data-i18n="lang.c.ok">/bin/ls 与 tiny.c 跑通 detect、lift（asm/lowir/ssair/source）与 structs（27 结构、340 函数）。</td>
-                  <td data-i18n="lang.c.lim">无调试符号时字段按 field_&lt;offset&gt; 命名；5 MiB 以上全程序 structs 易超时。</td>
+                  <td><strong>/bin/ls</strong> (166 KB ELF64)</td>
+                  <td><code>detect --detail summary</code> · <code>lift</code> · <code>structs</code></td>
+                  <td class="num">5 ms · 1–5 ms · 0.68 s</td>
+                  <td data-i18n="perf.r1">247 符号、340 函数；28 个结构体完整恢复</td>
                 </tr>
                 <tr>
-                  <td><strong>Java</strong></td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                  <td data-i18n="lang.java.ok">jd-gui-1.6.6.jar（1,606 类）与 tools.jar（4,710 类）枚举 + 单类源码反编译实测通过。</td>
-                  <td data-i18n="lang.java.lim">依赖 javajive 还原质量；重度混淆或极高版本字节码可能退化。</td>
+                  <td><strong>v8.dll</strong> (PE64 C++)</td>
+                  <td><code>structs</code> · <code>source</code></td>
+                  <td class="num">0.70 s</td>
+                  <td data-i18n-html="perf.r2">有界结构体恢复；虚表调用带 <code>/* indirect [v31+0x70] */</code> 槽位注释</td>
                 </tr>
                 <tr>
-                  <td><strong>Go / Rust</strong></td>
-                  <td><span class="st st-supported" data-i18n="st.supported">支持</span></td>
-                  <td data-i18n="lang.gorust.ok">yaklang 上游支持 Go pclntab/泛型与 Rust demangle/lift；入口层已验证 Go detect（16,197 函数，60 ms）。</td>
-                  <td data-i18n="lang.gorust.lim">大样本端到端结构恢复仍在持续补充验证。</td>
+                  <td><strong>/usr/bin/sunshine</strong> (23.7 MB ELF64)</td>
+                  <td><code>functions --limit -1</code> · <code>xref --addr</code></td>
+                  <td class="num">1.19 s · 4.6 s</td>
+                  <td data-i18n-html="perf.r3">19,682 函数（<code>.eh_frame</code> 18,964）；<code>xref</code> 扫描 20.1 MB 并给出 <code>coverage.complete</code></td>
                 </tr>
                 <tr>
-                  <td><strong>C++</strong></td>
-                  <td><span class="st st-supported" data-i18n="st.supported">支持</span></td>
-                  <td data-i18n="lang.cpp.ok">yaklang 具备 C++ 恢复单测；入口层已验证 9.2 MiB protoc detect（22,665 符号）。</td>
-                  <td data-i18n="lang.cpp.lim">暂不做 Itanium demangle、vtable/RTTI 或异常表语义；大文件 structs 易超时。</td>
+                  <td><strong>/usr/bin/opencode</strong> (273.5 MB Bun SEA)</td>
+                  <td><code>functions --limit -1</code> · <code>extract --addr</code></td>
+                  <td class="num">1.33 s · 174.6 ms</td>
+                  <td data-i18n-html="perf.r4">识别 <code>runtime=bun</code> 与 9,761 函数；定点提取 <code>.bun</code> 内嵌脚本</td>
                 </tr>
                 <tr>
-                  <td><strong>Kotlin / Scala</strong></td>
-                  <td><span class="st st-supported" data-i18n="st.supported">支持</span></td>
-                  <td data-i18n="lang.jvm.ok">编译产物为 JVM .class 字节码，可由 javajive 直接解析与反编译。</td>
-                  <td data-i18n="lang.jvm.lim">Kotlin 协程/元数据与 Scala trait 还原为 Java 形态。</td>
-                </tr>
-                <tr>
-                  <td><strong>C# / PHP / Python / JS / TS</strong></td>
-                  <td><span class="st st-no" data-i18n="st.unsupported">不支持</span></td>
-                  <td data-i18n="lang.no.ok">后端无对应语言前端或 CIL 读取器。</td>
-                  <td data-i18n="lang.no.lim">显式返回 unsupported_input，不伪造结果。</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- TAB 3: CLI & MCP Surface -->
-        <div class="matrix-panel" data-tab-panel="support" data-panel-id="sup-cmd" hidden>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th data-i18n="cmd.th1">CLI 命令</th>
-                  <th data-i18n="cmd.th2">MCP 工具</th>
-                  <th data-i18n="cmd.th3">用途</th>
-                  <th data-i18n="cmd.th4">状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><code>reify detect</code></td>
-                  <td><code>reify_detect</code></td>
-                  <td data-i18n="cmd.detect">识别格式、架构、语言、符号与函数总量（零代码提升，毫秒级）。</td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                </tr>
-                <tr>
-                  <td><code>reify lift</code></td>
-                  <td><code>reify_lift</code></td>
-                  <td data-i18n="cmd.lift">按单函数或地址范围提升至 asm / lowir / ssair / source / all。</td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                </tr>
-                <tr>
-                  <td><code>reify disasm</code></td>
-                  <td><code>reify_disasm</code></td>
-                  <td data-i18n="cmd.disasm">快速输出反汇编文本（lift --mode asm 快捷方式）。</td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                </tr>
-                <tr>
-                  <td><code>reify structs</code></td>
-                  <td><code>reify_structs</code></td>
-                  <td data-i18n="cmd.structs">基于 SSA 内存事实恢复原生结构体与栈布局，返回字段偏移与置信度。</td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                </tr>
-                <tr>
-                  <td><code>reify java</code></td>
-                  <td><code>reify_java</code></td>
-                  <td data-i18n="cmd.java">分页枚举 .class/.jar/.war 类与方法，或反编译指定单类源码。</td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                </tr>
-                <tr>
-                  <td><code>reify mcp / version</code></td>
-                  <td><code>stdio server</code></td>
-                  <td data-i18n="cmd.mcp">启动标准 stdio JSON-RPC MCP 服务或输出版本信息。</td>
-                  <td><span class="st st-verified" data-i18n="st.verified">已验证</span></td>
-                </tr>
-                <tr>
-                  <td><code>index / show / search / evidence / program / job</code></td>
-                  <td><code>reify_index · reify_search · reify_job …</code></td>
-                  <td data-i18n="cmd.v02">v0.2 冻结契约：统一 unit 索引、SyntaxFlow SSA 代码检索、证据链与异步任务句柄。</td>
-                  <td><span class="st st-muted" data-i18n="st.contract">v0.2 契约</span></td>
+                  <td><strong>jd-gui.jar · tools.jar</strong> (JVM)</td>
+                  <td><code>java --max-classes</code> · <code>--class ... --source</code></td>
+                  <td class="num">38 ms · 213 ms</td>
+                  <td data-i18n="perf.r5">1,606 / 4,710 类枚举，单类源码反编译 5–120 ms，纯 Go 零 JDK</td>
                 </tr>
               </tbody>
             </table>
@@ -990,169 +383,605 @@ L_b3_2: ;
       </div>
     </section>
 
-    <!-- SECTION 6: USAGE WORKFLOW & DOCS -->
-    <section class="section section-surface" id="workflow">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 data-i18n="wf.title">标准使用方法</h2>
-          <p data-i18n="wf.sub">先 detect 画像，再按单函数或单类精准反编译，大报告落盘，避免一次性撑爆上下文。</p>
+    <!-- =======================================================================
+         0x0200 MULTI-LAYER DECOMPILATION & BYTE PROVENANCE
+         ======================================================================= -->
+    <section class="sec" id="decompile">
+      <div class="wrap sec-grid">
+        <div class="sec-gutter">
+          <a class="sec-addr" href="#decompile">0x0200</a>
         </div>
+        <div class="sec-main">
+          <div class="sec-head">
+            <p class="sec-kicker" data-i18n="dec.kicker">MULTI-LAYER REPRESENTATION &amp; PROVENANCE</p>
+            <h2 data-i18n="dec.title">多层反编译输出与字节级溯源</h2>
+            <p class="sec-lede" data-i18n-html="dec.lede">通过 <code>lift --mode asm|lowir|ssair|source</code> 统一输出原生四层表示（<code>disasm</code> / <code>source</code> 为模式快捷入口），并配套结构体恢复、纯 Go Java 反编译与 <code>--sourcemap</code> / <code>trace</code> 机器码溯源。</p>
+          </div>
 
-        <div class="wf-grid">
-          <ol class="wf-steps">
-            <li class="wf-step">
-              <span class="wf-num">01</span>
-              <div class="wf-body">
-                <h3 data-i18n="wf.s1.t">先 detect 快速画像</h3>
-                <p data-i18n="wf.s1.d">获取 kind、format、arch、language、符号与函数总量，不触发重型代码提升。</p>
-                <code>reify detect /bin/ls --json --detail summary</code>
-              </div>
-            </li>
-            <li class="wf-step">
-              <span class="wf-num">02</span>
-              <div class="wf-body">
-                <h3 data-i18n="wf.s2.t">按单函数或单类反编译</h3>
-                <p data-i18n="wf.s2.d">原生目标传 --func 或 --address/--size；Java 先列类再传 --class 与 --source 提取单类源码。</p>
-                <code>reify lift /bin/ls --func error_at_line --mode source --json</code>
-              </div>
-            </li>
-            <li class="wf-step">
-              <span class="wf-num">03</span>
-              <div class="wf-body">
-                <h3 data-i18n="wf.s3.t">大报告落盘，控制预算</h3>
-                <p data-i18n="wf.s3.d">用 --detail summary 裁剪标准输出，同时用 --save 保存完整 JSON；跑 structs 时设好 --max-structs 与 --timeout。</p>
-                <code>reify lift /bin/ls --func main --detail summary --save out.json</code>
-              </div>
-            </li>
-            <li class="wf-step">
-              <span class="wf-num">04</span>
-              <div class="wf-body">
-                <h3 data-i18n="wf.s4.t">确定性复现 + AI 自动化</h3>
-                <p data-i18n="wf.s4.d">加 --deterministic 清空耗时字段用于回归比对；直接挂接 reify mcp + SKILL.md 驱动 Agent 循环取证。</p>
-                <code>reify detect /bin/ls --json --deterministic</code>
-              </div>
-            </li>
-          </ol>
+          <div class="tab-bar" role="tablist" aria-label="反编译层级切换" data-tab-group="decompile">
+            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="wb-asm">01 ASM</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-lowir">02 LowIR</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-ssair">03 SSAIR</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-source" data-i18n="wb.tab.source">04 伪 C 与溯源</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-structs" data-i18n="wb.tab.structs">05 结构体</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-java">06 Java</button>
+          </div>
 
-          <div class="wf-ref">
+          <!-- 01 ASM -->
+          <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-asm">
             <div class="code-card">
               <div class="code-head">
-                <span data-i18n="wf.envTitle">MCP 调用示例（与 CLI 共用契约）</span>
-                <button class="copy-chip" type="button" data-copy="code-mcp-calls">
+                <span>$ reify disasm /bin/ls --func sub_0x3040 --annotate calls,imports,strings</span>
+                <button class="copy-btn" type="button" data-copy="wb-code-asm">
                   <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
                   <span data-i18n="common.copy">复制</span>
                 </button>
               </div>
-              <pre id="code-mcp-calls"><code><span class="tok-c" data-i18n="code.mc1">// 1. 廉价探测（默认 summary）</span>
-{
-  <span class="tok-k">"name"</span>: <span class="tok-s">"reify_detect"</span>,
-  <span class="tok-k">"arguments"</span>: {<span class="tok-k">"path"</span>: <span class="tok-s">"/bin/ls"</span>, <span class="tok-k">"detail"</span>: <span class="tok-s">"summary"</span>}
-}
-
-<span class="tok-c" data-i18n="code.mc2">// 2. 单函数提取 SSAIR 或伪 C</span>
-{
-  <span class="tok-k">"name"</span>: <span class="tok-s">"reify_lift"</span>,
-  <span class="tok-k">"arguments"</span>: {
-    <span class="tok-k">"path"</span>: <span class="tok-s">"/bin/ls"</span>, <span class="tok-k">"function"</span>: <span class="tok-s">"error_at_line"</span>,
-    <span class="tok-k">"mode"</span>: <span class="tok-s">"source"</span>, <span class="tok-k">"detail"</span>: <span class="tok-s">"full"</span>
-  }
-}
-
-<span class="tok-c" data-i18n="code.mc3">// 3. Java 单类反编译</span>
-{
-  <span class="tok-k">"name"</span>: <span class="tok-s">"reify_java"</span>,
-  <span class="tok-k">"arguments"</span>: {
-    <span class="tok-k">"path"</span>: <span class="tok-s">"/app.jar"</span>, <span class="tok-k">"class"</span>: <span class="tok-s">"com.example.App"</span>,
-    <span class="tok-k">"source"</span>: <span class="tok-b">true</span>, <span class="tok-k">"detail"</span>: <span class="tok-s">"full"</span>
-  }
-}</code></pre>
+              <pre id="wb-code-asm"><code>0x3040  48 8d 0d c1 a5 01 00      lea rcx, ptr [rip+0x1a5c1]  <span class="tok-c">; string:"sort_files"</span>
+0x3047  ba ee 0f 00 00            mov edx, 0xfee
+0x304c  48 8d 35 75 bf 01 00      lea rsi, ptr [rip+0x1bf75]  <span class="tok-c">; string:"src/ls.c"</span>
+0x3053  48 8d 3d 77 bf 01 00      lea rdi, ptr [rip+0x1bf77]  <span class="tok-c">; string:"sort_type != sort_version"</span>
+0x305a  ff 15 70 4d 02 00         call qword ptr [rip+0x24d70]  <span class="tok-c">; relocation:__assert_fail</span>
+Instructions: 5</code></pre>
+              <div class="code-foot" data-i18n-html="wb.asm.foot">内置 13 种 CPU 解码器；支持 <code>--annotate calls,imports,strings</code>、<code>--annotate-only</code>、<code>--funcs</code> 批量合并与 <code>--lines</code> 分页。</div>
             </div>
+          </div>
 
-            <div class="exit-box">
-              <h3 data-i18n="wf.exitTitle">机器可读退出码与错误码</h3>
-              <div class="exit-grid">
-                <div><code>0</code><span data-i18n="wf.e0">成功 (ok)</span></div>
-                <div><code>2</code><span data-i18n="wf.e2">参数错误 (usage_error)</span></div>
-                <div><code>3</code><span data-i18n="wf.e3">路径不存在 (input_not_found)</span></div>
-                <div><code>4</code><span data-i18n="wf.e4">格式不支持 (unsupported_input)</span></div>
-                <div><code>5</code><span data-i18n="wf.e5">后端失败 (backend_failed)</span></div>
-                <div><code>6</code><span data-i18n="wf.e6">执行超时 (timeout)</span></div>
+          <!-- 02 LowIR -->
+          <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-lowir" hidden>
+            <div class="code-card">
+              <div class="code-head"><span>$ reify lift /bin/ls --func error_at_line --mode lowir --json</span></div>
+              <pre><code>target: linux/amd64 (64-bit, little-endian)
+frame: sp=rsp fp=rbp flags=rflags saved=rbp,rbx,r12,r13,r14,r15 growth=-1
+registers: naming=x86 width=64 flags=rflags flags_width=64 args=rdi,rsi,rdx,rcx,r8,r9 return=rax
+canary: kind=segment register=fs offset=0x28
+function error_at_line @ 0x341e
+block b1 @ 0x341e
+  0x341e  intrinsic @x86.endbr64
+  0x3422  v1:i64 = read_register %rbp [read_register]
+  0x3422  v4:i64 = sub v2, v3
+  0x3422  store v5, v1 [write_memory]
+  0x3426  v10:i64 = intrinsic @flags.sub, v7, v8, v9 [write_register]
+  0x342d  v14:ptr64 = add v12, v13  <span class="tok-c">// 0xffffffffffffff78</span></code></pre>
+              <div class="code-foot" data-i18n="wb.lowir.foot">架构中立机器语义层（1 ms）：显式建模 ABI 寄存器、帧指针、标志位与栈金丝雀，所有 13 个架构 parser 输出统一结构。</div>
+            </div>
+          </div>
+
+          <!-- 03 SSAIR -->
+          <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-ssair" hidden>
+            <div class="code-card">
+              <div class="code-head"><span>$ reify lift /bin/ls --func error_at_line --mode ssair --json</span></div>
+              <pre><code>extern sub_0x3317
+; boundary: symbol;frame-cleanup
+error_at_line
+type: () -&gt; any
+entry_0: (&lt;nil condition&gt;)
+  &lt;ptr64&gt; t2  = &lt;i64&gt; frame sub &lt;i64&gt; 8
+  &lt;ptr64&gt; t6  = &lt;ptr64&gt; t2 sub &lt;i64&gt; 208
+  &lt;i8&gt;    t11 = type_cast[i8] &lt;any&gt; t12
+  &lt;i1&gt;    t18 = &lt;any&gt; t16 eq &lt;i64&gt; 0
+  If [&lt;i1&gt; t18] true -&gt; b3_2, false -&gt; b2_1
+b3_2: &lt;- entry_0, b2_1
+  &lt;any&gt;   t90 = call &lt;any&gt; sub_0x3317 ()
+  ret &lt;any&gt; t90</code></pre>
+              <div class="code-foot" data-i18n-html="wb.ssair.foot">YakSSA 文本表示，承载跨函数结构体恢复与源码渲染；<code>ssamachine</code> 副表保留机器级内存事实。</div>
+            </div>
+          </div>
+
+          <!-- 04 Pseudo-C + Sourcemap -->
+          <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-source" hidden>
+            <div class="dual-grid">
+              <div class="code-card">
+                <div class="code-head"><span>$ reify source /bin/ls --func sub_0x3040 --code-only --line-addresses</span></div>
+                <pre><code><span class="tok-c">/* data omitted: 0x5348 bytes at 0x1d000 in .rodata */</span>
+<span class="tok-c">/* ABI sysv64: args none; return none(void) */</span>
+<span class="tok-b">static</span> <span class="tok-k">void</span> reify_sub_0x3040() {
+    <span class="tok-k">uint8_t</span> __reify_frame_1[<span class="tok-n">64</span>] = {<span class="tok-n">0</span>};
+    <span class="tok-k">uint64_t</span> v5, v6, ..., v21, v22;
+    <span class="tok-k">void</span> *v11, *v14, ..., *v17, *v18;
+L_entry_0: ;
+    v21 = (<span class="tok-k">uint64_t</span>)(__assert_fail(
+        (<span class="tok-k">void</span> *)(<span class="tok-s">"sort_type != sort_version"</span>),
+        (<span class="tok-k">void</span> *)(<span class="tok-s">"src/ls.c"</span>), (<span class="tok-k">uint64_t</span>)(<span class="tok-n">0xfeeULL</span>),
+        (<span class="tok-k">void</span> *)(<span class="tok-s">"sort_files"</span>)));  <span class="tok-c">// 0x305a</span>
+    <span class="tok-b">return</span>;
+}</code></pre>
               </div>
+              <div class="code-card">
+                <div class="code-head"><span>$ reify source ... --sourcemap &amp;&amp; reify trace --addr 0x341e</span></div>
+                <pre><code><span class="tok-c" data-i18n="code.sm1">// source --sourcemap：逐行回溯至 LowIR 与机器码字节</span>
+{
+  <span class="tok-k">"line"</span>: <span class="tok-n">53</span>,
+  <span class="tok-k">"instructions"</span>: [{
+    <span class="tok-k">"id"</span>: <span class="tok-s">"20"</span>, <span class="tok-k">"address"</span>: <span class="tok-n">13357</span>, <span class="tok-k">"file_offset"</span>: <span class="tok-n">13357</span>,
+    <span class="tok-k">"bytes"</span>: <span class="tok-s">"4c 89 8d 78 ff ff ff"</span>, <span class="tok-k">"section"</span>: <span class="tok-s">".text"</span>
+  }]
+}
+
+<span class="tok-c" data-i18n="code.sm2">// trace --addr 0x341e：单地址精确字节与归属函数</span>
+{
+  <span class="tok-k">"address"</span>: <span class="tok-n">13342</span>, <span class="tok-k">"file_offset"</span>: <span class="tok-n">13342</span>,
+  <span class="tok-k">"bytes"</span>: <span class="tok-s">"f3 0f 1e fa"</span>, <span class="tok-k">"function"</span>: <span class="tok-s">"error_at_line"</span>
+}</code></pre>
+              </div>
+            </div>
+            <p class="note-bar" data-i18n-html="wb.source.note">
+              使用边界：已做声明按类型分组、恒等式消除、参数收敛、PE MSVC 名净化与虚表槽位注释（<code>/* indirect [v31+0x70] */</code>）；但中大型函数或无符号变参函数仍建议结合 <code>disasm</code> / <code>trace</code> 核对汇编。密文区会主动拒绝输出并返回 <code>region-not-code</code>。
+            </p>
+          </div>
+
+          <!-- 05 Structs -->
+          <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-structs" hidden>
+            <div class="code-card">
+              <div class="code-head"><span>$ reify structs /bin/ls --max-structs 5 --json</span></div>
+              <pre><code><span class="tok-c" data-i18n="code.st1">// /bin/ls（676 ms，28 个结构体，统一命名 recovered_0xNN / field_0xNN_type）</span>
+{
+  <span class="tok-k">"id"</span>: <span class="tok-s">"struct:recovered_0xd0"</span>, <span class="tok-k">"size"</span>: <span class="tok-n">208</span>, <span class="tok-k">"hits"</span>: <span class="tok-n">163</span>, <span class="tok-k">"union"</span>: <span class="tok-b">true</span>,
+  <span class="tok-k">"fields"</span>: [
+    { <span class="tok-k">"offset"</span>: <span class="tok-n">0</span>,  <span class="tok-k">"size"</span>: <span class="tok-n">8</span>, <span class="tok-k">"kind"</span>: <span class="tok-s">"pointer"</span>, <span class="tok-k">"name"</span>: <span class="tok-s">"field_0x0_ptr"</span>,  <span class="tok-k">"pointer_depth"</span>: <span class="tok-n">1</span> },
+    { <span class="tok-k">"offset"</span>: <span class="tok-n">8</span>,  <span class="tok-k">"size"</span>: <span class="tok-n">8</span>, <span class="tok-k">"kind"</span>: <span class="tok-s">"pointer"</span>, <span class="tok-k">"name"</span>: <span class="tok-s">"field_0x8_ptr"</span>,  <span class="tok-k">"pointer_depth"</span>: <span class="tok-n">1</span> },
+    { <span class="tok-k">"offset"</span>: <span class="tok-n">24</span>, <span class="tok-k">"size"</span>: <span class="tok-n">8</span>, <span class="tok-k">"kind"</span>: <span class="tok-s">"int"</span>,     <span class="tok-k">"name"</span>: <span class="tok-s">"field_0x18_i64"</span>, <span class="tok-k">"unsigned"</span>: <span class="tok-b">true</span> }
+  ]
+}
+
+<span class="tok-c" data-i18n="code.st2">// 大二进制（/usr/bin/git，3.0–3.9 s）：超预算时透明标记 partial: true</span>
+{ <span class="tok-k">"ok"</span>: <span class="tok-b">true</span>, <span class="tok-k">"partial"</span>: <span class="tok-b">true</span>, <span class="tok-k">"diagnostics"</span>: [{
+    <span class="tok-k">"code"</span>: <span class="tok-s">"function-budget"</span>,
+    <span class="tok-k">"message"</span>: <span class="tok-s">"scan budget kept 512 function starts and skipped 5458; the decoded program is partial"</span>
+}] }</code></pre>
+              <div class="code-foot" data-i18n-html="wb.structs.foot">支持 <code>--func</code> / <code>--addr</code> / <code>--callees</code> 定向恢复；全镜像默认上限 512 函数 / 512 KiB，预算截断透明可见。</div>
+            </div>
+          </div>
+
+          <!-- 06 Java -->
+          <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-java" hidden>
+            <div class="code-card">
+              <div class="code-head"><span>$ reify java jd-gui-1.6.6.jar --class org.abego.treelayout.Configuration --source --json</span></div>
+              <pre><code><span class="tok-c">// backend: yaklang/javajive · pure Go · zero JDK · 1,606 total_classes · 5 ms</span>
+<span class="tok-b">package</span> org.abego.treelayout;
+
+<span class="tok-b">public interface</span> <span class="tok-k">Configuration</span>&lt;TreeNode <span class="tok-b">extends</span> Object&gt; {
+    <span class="tok-b">public abstract</span> Configuration$Location getRootLocation();
+    <span class="tok-b">public abstract</span> Configuration$AlignmentInLevel getAlignmentInLevel();
+    <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenLevels(<span class="tok-k">int</span> var0);
+    <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenNodes(TreeNode var0, TreeNode var1);
+}</code></pre>
+              <div class="code-foot" data-i18n-html="wb.java.foot">纯 Go 解析 <code>.class/.jar/.war/.zip</code>，保留泛型与方法签名，无需安装 JDK。</div>
             </div>
           </div>
         </div>
+      </div>
+    </section>
 
-        <!-- Engineering Docs Strip -->
-        <div class="docs-row" id="docs">
-          <a class="doc-link" href="https://github.com/yaklang/reify/blob/main/docs/AI-RE-DESIGN.md" target="_blank" rel="noreferrer">
-            <span class="doc-tag">AI-RE-DESIGN.md</span>
-            <strong data-i18n="docs.d1t">AI 原生逆向设计</strong>
-            <span data-i18n="docs.d1d">v0.2 契约、懒加载、后台任务与证据图规范</span>
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
-          </a>
-          <a class="doc-link" href="https://github.com/yaklang/reify/blob/main/docs/SUPPORT.md" target="_blank" rel="noreferrer">
-            <span class="doc-tag">SUPPORT.md</span>
-            <strong data-i18n="docs.d2t">完整支持矩阵</strong>
-            <span data-i18n="docs.d2d">语言、格式、能力归属与复现命令清单</span>
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
-          </a>
-          <a class="doc-link" href="https://github.com/yaklang/reify/blob/main/docs/VERIFICATION.md" target="_blank" rel="noreferrer">
-            <span class="doc-tag">VERIFICATION.md</span>
-            <strong data-i18n="docs.d3t">实测验证记录</strong>
-            <span data-i18n="docs.d3d">构建耗时、/bin/ls 与大样本实测数据</span>
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
-          </a>
-          <a class="doc-link" href="https://github.com/yaklang/reify/blob/main/skills/reify/SKILL.md" target="_blank" rel="noreferrer">
-            <span class="doc-tag">skills/reify/SKILL.md</span>
-            <strong data-i18n="docs.d4t">Agent Skill 源文件</strong>
-            <span data-i18n="docs.d4d">160 行即插即用路由与证据纪律定义</span>
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
-          </a>
+    <!-- =======================================================================
+         0x0300 CAPABILITIES & COMMAND SURFACE (31 CLI · 32 MCP)
+         ======================================================================= -->
+    <section class="sec sec-alt" id="capabilities">
+      <div class="wrap sec-grid">
+        <div class="sec-gutter">
+          <a class="sec-addr" href="#capabilities">0x0300</a>
+        </div>
+        <div class="sec-main">
+          <div class="sec-head">
+            <p class="sec-kicker" data-i18n="cap.kicker">CAPABILITIES &amp; COMMAND SURFACE</p>
+            <h2 data-i18n="cap.title">支持范围与命令体系</h2>
+            <p class="sec-lede" data-i18n="cap.lede">31 条 CLI 命令与 32 个 MCP 工具共用同一服务层与 JSON 契约，并如实标注每种目标形态的能力边界。</p>
+          </div>
+
+          <div class="tab-bar" role="tablist" aria-label="能力与命令维度" data-tab-group="support">
+            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="sup-cmd" data-i18n="sup.tab.cmd">命令体系（31 CLI · 32 MCP）</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="sup-lang" data-i18n="sup.tab.lang">语言与真实边界</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="sup-env" data-i18n="sup.tab.env">平台产物 · 13 架构 · 容器格式</button>
+          </div>
+
+          <!-- TAB 1: Command Surface -->
+          <div class="tab-panel" data-tab-panel="support" data-panel-id="sup-cmd">
+            <div class="tri-grid">
+              <article class="tri-card">
+                <div class="tri-card-head">
+                  <h3><code>lift</code></h3>
+                  <span data-i18n="cmd.sp.liftTag">统一代码入口</span>
+                </div>
+                <p data-i18n-html="cmd.sp.lift"><code>--mode asm|lowir|ssair|source|all</code> 切换四层表示；<code>disasm</code> 与 <code>source</code> 是其模式快捷入口。</p>
+              </article>
+              <article class="tri-card">
+                <div class="tri-card-head">
+                  <h3><code>search</code></h3>
+                  <span data-i18n="cmd.sp.searchTag">唯一按值查找</span>
+                </div>
+                <p data-i18n-html="cmd.sp.search">查找任意字符串、bytes、整数、浮点与指针（exact / <code>--substring</code> / <code>--regex</code>）；<code>constants</code> 为兼容别名。</p>
+              </article>
+              <article class="tri-card">
+                <div class="tri-card-head">
+                  <h3><code>strings</code></h3>
+                  <span data-i18n="cmd.sp.stringsTag">仅做枚举</span>
+                </div>
+                <p data-i18n-html="cmd.sp.strings">仅枚举可打印串并关联 <code>--with-refs</code> / <code>--used-by</code>；按值检索统一走 <code>search</code>。</p>
+              </article>
+            </div>
+
+            <div class="table-wrap">
+              <table class="bt-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="cmd.th1">CLI 命令</th>
+                    <th data-i18n="cmd.th2">MCP 工具</th>
+                    <th data-i18n="cmd.th3">核心职责与常用参数</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="bt-group"><td colspan="3" data-i18n="cmd.g1">代码表示、结构体与字节溯源</td></tr>
+                  <tr>
+                    <td><code>lift</code> · <code>disasm</code> · <code>source</code></td>
+                    <td><code>reify_lift</code> · <code>reify_disasm</code> · <code>reify_source</code></td>
+                    <td data-i18n-html="cmd.r.code">四层代码表示（<code>--mode</code>）、反汇编注解（<code>--annotate</code>）、伪 C（<code>--code-only</code> / <code>--sourcemap</code>）与密文区 <code>region-not-code</code> 熔断。</td>
+                  </tr>
+                  <tr>
+                    <td><code>trace</code> · <code>structs</code></td>
+                    <td><code>reify_trace</code> · <code>reify_structs</code></td>
+                    <td data-i18n-html="cmd.r.ts"><code>trace</code> 按地址或源码行回溯机器码字节；<code>structs</code> 支持 <code>--func</code> / <code>--addr</code> / <code>--callees</code> 定向与 512 函数有界恢复。</td>
+                  </tr>
+                  <tr class="bt-group"><td colspan="3" data-i18n="cmd.g2">检索、字符串枚举与数据读取</td></tr>
+                  <tr>
+                    <td><code>search</code> <small>(<code>constants</code>)</small> · <code>strings</code></td>
+                    <td><code>reify_search</code> · <code>reify_constants</code> · <code>reify_strings</code></td>
+                    <td data-i18n-html="cmd.r.ss"><code>search</code> 按值检索任意常量并附带 <code>--with-refs</code>；<code>strings</code> 枚举可打印字符串（159 MB PE 实测 2 s）。</td>
+                  </tr>
+                  <tr>
+                    <td><code>extract</code> · <code>table</code> · <code>dump</code></td>
+                    <td><code>reify_extract</code> · <code>reify_table</code> · <code>reify_dump</code></td>
+                    <td data-i18n-html="cmd.r.data">单点或批量解码类型化数据（支持 <code>--file-offset</code>）、固定步长结构体表（<code>--field</code> / <code>--deref-string</code>）与十六进制转储。</td>
+                  </tr>
+                  <tr class="bt-group"><td colspan="3" data-i18n="cmd.g3">画像、调用图、交叉引用与元信息</td></tr>
+                  <tr>
+                    <td><code>detect</code> · <code>entry</code> · <code>verify</code></td>
+                    <td><code>reify_detect</code> · <code>reify_entry</code> · <code>reify_verify</code></td>
+                    <td data-i18n-html="cmd.r.triage">格式/架构/<code>stripped</code>/节熵画像、<code>__libc_start_main</code> 入口恢复、双路径核验与 <code>packed=true</code> 加壳检测。</td>
+                  </tr>
+                  <tr>
+                    <td><code>calls</code> · <code>xref</code> · <code>explain</code></td>
+                    <td><code>reify_calls</code> · <code>reify_xref</code> · <code>reify_explain</code></td>
+                    <td data-i18n-html="cmd.r.graph">全图或定向调用边（含 <code>tail_call</code> / <code>indirect_tail</code>）、多源交叉引用（含 <code>coverage.complete</code>）与单地址聚合。</td>
+                  </tr>
+                  <tr>
+                    <td><code>functions</code> · <code>symbols</code> · <code>sections</code> · <code>imports</code> · <code>dynamic</code> · <code>relocs</code> · <code>debuglink</code> · <code>addr2line</code></td>
+                    <td><code>reify_*</code> (8 tools)</td>
+                    <td data-i18n-html="cmd.r.meta">函数边界核验（<code>--check-boundary</code> / <code>--view fde</code>）、ELF/PE 原生节标志、PLT/GOT 导入关联与外部 DWARF 5 符号/行号。</td>
+                  </tr>
+                  <tr class="bt-group"><td colspan="3" data-i18n="cmd.g4">Java、持久缓存、批量与内置整形</td></tr>
+                  <tr>
+                    <td><code>java</code> · <code>project</code> · <code>batch</code> · <code>mcp</code></td>
+                    <td><code>reify_java</code> · <code>reify_project_*</code> (6 tools)</td>
+                    <td data-i18n-html="cmd.r.plat">零 JDK Java 反编译；按 sha256 持久化 SQLite 缓存（<code>--store</code>）；<code>batch</code> 单进程批处理；全局内置 <code>--filter</code> / <code>--fields</code> / <code>--jq</code> / <code>--hex</code>。</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 2: Languages & Honest Limits -->
+          <div class="tab-panel" data-tab-panel="support" data-panel-id="sup-lang" hidden>
+            <div class="table-wrap">
+              <table class="bt-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="lang.h1">语言 / 目标形态</th>
+                    <th data-i18n="lang.h2">状态</th>
+                    <th data-i18n="lang.h3">当前能力</th>
+                    <th data-i18n="lang.h4">明确边界</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>C</strong></td>
+                    <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
+                    <td data-i18n="lang.c.ok">完整支持画像、注解反汇编、调用图（含尾调用）、结构体恢复、伪 C 与字节溯源。</td>
+                    <td data-i18n-html="lang.c.lim">伪 C 适合小函数与字符串协议速览；中大型函数仍需结合 <code>disasm</code> / <code>trace</code> 核对汇编。</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Java / Kotlin / Scala</strong></td>
+                    <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
+                    <td data-i18n-html="lang.java.ok">纯 Go <code>javajive</code> 引擎零 JDK，快速分页枚举与单类反编译（保留泛型与方法签名）。</td>
+                    <td data-i18n="lang.java.lim">Kotlin/Scala 还原为 Java 形态；重度混淆或极新版本字节码可能退化。</td>
+                  </tr>
+                  <tr>
+                    <td><strong>C++</strong></td>
+                    <td><span class="tag tag-supported" data-i18n="st.supported">支持</span></td>
+                    <td data-i18n-html="lang.cpp.ok">支持 PE MSVC 名净化、虚表槽位注释 <code>/* indirect [v31+0x70] */</code> 与间接尾调用分析。</td>
+                    <td data-i18n-html="lang.cpp.lim">暂无完整 RTTI/异常表语义；大型 C++ 方法伪 C 需以 <code>disasm</code> + <code>table</code> + <code>search</code> 为主。</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Go / Rust</strong></td>
+                    <td><span class="tag tag-supported" data-i18n="st.supported">支持</span></td>
+                    <td data-i18n="lang.gr.ok">支持 Go pclntab 与 Rust demangle，已修正 PE 下不再误报 Rust 符号。</td>
+                    <td data-i18n="lang.gr.lim">大样本端到端结构体恢复持续完善中；strip 后 Rust 符号依赖扫描。</td>
+                  </tr>
+                  <tr>
+                    <td><strong data-i18n="lang.pk.n">加壳 / 高熵加密镜像</strong></td>
+                    <td><span class="tag tag-dataplane" data-i18n="st.dataplane">仅数据面</span></td>
+                    <td data-i18n-html="lang.pk.ok"><code>detect</code> / <code>verify</code> 自动标记 <code>packed=true</code> 与分节熵值；节表、导入表、字符串与容器头可安全取证。</td>
+                    <td data-i18n-html="lang.pk.lim">不做动态脱壳；密文区 <code>source</code> 主动熔断并报 <code>region-not-code</code> / <code>decode-error</code>。</td>
+                  </tr>
+                  <tr>
+                    <td><strong>C# (.NET) / APK / DEX / PDB</strong></td>
+                    <td><span class="tag tag-no" data-i18n="st.unsupported">不支持</span></td>
+                    <td data-i18n="lang.no.ok">后端暂无对应读取器（脚本语言 PHP/Python/JS 同样不支持）。</td>
+                    <td data-i18n-html="lang.no.lim">显式返回 <code>unsupported_input</code>（退出码 4），不伪造输出。</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 3: Hosts, Arches, Formats -->
+          <div class="tab-panel" data-tab-panel="support" data-panel-id="sup-env" hidden>
+            <div class="tri-grid">
+              <article class="tri-card tri-card-neutral">
+                <div class="tri-card-head">
+                  <h3 data-i18n="env.host.t">单文件宿主产物</h3>
+                  <span>DWARF 5</span>
+                </div>
+                <ul class="status-rows">
+                  <li><code>linux/amd64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>linux/arm64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>windows/amd64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>darwin/amd64 · arm64</code><span class="tag tag-supported" data-i18n="st.supported">支持</span></li>
+                  <li><code>windows/arm64</code><span class="tag tag-supported" data-i18n="st.supported">支持</span></li>
+                </ul>
+                <p data-i18n-html="env.host.n">构建默认启用 <code>GOEXPERIMENT=dwarf5</code>，可直接读取现代发行版外部 DWARF 5 调试符号。</p>
+              </article>
+
+              <article class="tri-card tri-card-neutral">
+                <div class="tri-card-head">
+                  <h3 data-i18n="env.arch.t">目标架构（13 CPU + JVM）</h3>
+                  <span>yaklang + javajive</span>
+                </div>
+                <div class="chip-grid">
+                  <span class="arch-chip is-ver">amd64</span>
+                  <span class="arch-chip is-ver">JVM</span>
+                  <span class="arch-chip">arm64</span>
+                  <span class="arch-chip">arm</span>
+                  <span class="arch-chip">x86</span>
+                  <span class="arch-chip">x86_16</span>
+                  <span class="arch-chip">riscv32</span>
+                  <span class="arch-chip">riscv64</span>
+                  <span class="arch-chip">mips</span>
+                  <span class="arch-chip">mips64</span>
+                  <span class="arch-chip">ppc</span>
+                  <span class="arch-chip">ppc64</span>
+                  <span class="arch-chip">s390x</span>
+                  <span class="arch-chip">loong64</span>
+                </div>
+                <p data-i18n="env.arch.n">amd64 与 JVM 已完成大规模真实样本端到端验证；其余 12 种架构具备独立解码器与上游测试。</p>
+              </article>
+
+              <article class="tri-card tri-card-neutral">
+                <div class="tri-card-head">
+                  <h3 data-i18n="env.fmt.t">文件容器格式</h3>
+                  <span>magic dispatch</span>
+                </div>
+                <ul class="status-rows">
+                  <li><code>ELF64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>PE / PE32+</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>.class / .jar / .war / .zip</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>ELF32 / Mach-O / fat / COFF / ar</code><span class="tag tag-supported" data-i18n="st.supported">支持</span></li>
+                  <li><code data-i18n="env.fmt.pk">加壳 / 加密镜像</code><span class="tag tag-dataplane" data-i18n="st.dataplane">仅数据面</span></li>
+                  <li><code>APK / DEX / CIL / PDB</code><span class="tag tag-no" data-i18n="st.unsupported">不支持</span></li>
+                </ul>
+                <p data-i18n-html="env.fmt.n">PE 采用原生节标志位，不再套用 ELF 枚举；不支持格式显式返回 <code>unsupported_input</code>。</p>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         0x0400 INSTALL, INTEGRATION & DOCS
+         ======================================================================= -->
+    <section class="sec" id="install">
+      <div class="wrap sec-grid">
+        <div class="sec-gutter">
+          <a class="sec-addr" href="#install">0x0400</a>
+        </div>
+        <div class="sec-main">
+          <div class="sec-head">
+            <p class="sec-kicker" data-i18n="in.kicker">QUICKSTART &amp; DOCUMENTATION</p>
+            <h2 data-i18n="in.title">三端安装接入与工程文档</h2>
+            <p class="sec-lede" data-i18n="in.lede">单一静态二进制即可运行，复制命令接入终端、MCP 客户端或任意支持 Agent Skill 的编程助手。</p>
+          </div>
+
+          <div class="tab-bar" role="tablist" aria-label="安装与接入方式" data-tab-group="quickstart">
+            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="qs-cli" data-i18n="qs.tab.cli">1. CLI 单二进制安装</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="qs-mcp" data-i18n="qs.tab.mcp">2. MCP Server（32 工具）</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="qs-skill" data-i18n="qs.tab.skill">3. Agent Skill 手册</button>
+          </div>
+
+          <!-- CLI -->
+          <div class="tab-panel" data-tab-panel="quickstart" data-panel-id="qs-cli">
+            <div class="dual-grid">
+              <div class="code-card">
+                <div class="code-head">
+                  <span data-i18n="qs.cli.relTitle">单文件发布版一键安装（校验 sha256）</span>
+                  <button class="copy-btn" type="button" data-copy="code-cli-install">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
+                <pre id="code-cli-install"><code><span class="tok-c" data-i18n="code.c1"># 自动识别平台并安装单文件至 ~/.local/bin</span>
+curl -fsSL \
+  https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
+
+<span class="tok-c" data-i18n="code.c2"># 可通过环境变量指定版本或安装路径：</span>
+<span class="tok-c"># REIFY_VERSION=v0.2.0 REIFY_INSTALL_DIR=/usr/local/bin</span></code></pre>
+                <div class="code-foot" data-i18n="qs.cli.relNote">自动识别 linux/darwin 与 amd64/arm64 并校验 sha256sums.txt；Windows 下载 .zip 解压即可。</div>
+              </div>
+
+              <div class="code-card">
+                <div class="code-head">
+                  <span data-i18n="qs.cli.srcTitle">源码构建（DWARF 5）与首跑核验</span>
+                  <button class="copy-btn" type="button" data-copy="code-cli-source">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
+                <pre id="code-cli-source"><code>git clone https://github.com/yaklang/reify &amp;&amp; cd reify
+GOEXPERIMENT=dwarf5 go build -trimpath -ldflags "-s -w" -o bin/reify ./cmd/reify
+
+<span class="tok-c" data-i18n="code.c3"># 立即验证画像、按值搜索、四层提升与字节溯源</span>
+./bin/reify detect /bin/ls --detail summary --json
+./bin/reify search /bin/ls --value "GNU coreutils" --substring --with-refs --json
+./bin/reify lift /bin/ls --func sub_0x3040 --mode source --code-only --line-addresses
+./bin/reify trace /bin/ls --addr 0x341e --json</code></pre>
+                <div class="code-foot" data-i18n="qs.cli.srcNote">需 Go 1.25+、cgo 与 PCRE2；热构建约 5 秒，stripped 静态二进制约 43 MiB。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- MCP -->
+          <div class="tab-panel" data-tab-panel="quickstart" data-panel-id="qs-mcp" hidden>
+            <div class="dual-grid">
+              <div class="code-card">
+                <div class="code-head">
+                  <span data-i18n="qs.mcp.cliTitle">通用一行接入（Claude Code / Cursor / Codex）</span>
+                  <button class="copy-btn" type="button" data-copy="code-mcp-cmd">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
+                <pre id="code-mcp-cmd"><code><span class="tok-c" data-i18n="code.m1"># 自动写入各客户端配置文件</span>
+npx add-mcp "reify mcp" --name reify -g
+claude mcp add reify -- reify mcp
+codex mcp add reify -- reify mcp
+
+<span class="tok-c" data-i18n="code.m2"># stdio 握手自检（列出全部 32 个已注册工具）</span>
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+  | reify mcp</code></pre>
+                <div class="code-foot" data-i18n="qs.mcp.cliNote">stdout 仅输出纯净 JSON-RPC 2.0，日志写 stderr；支持 store / refresh / summary。</div>
+              </div>
+
+              <div class="code-card">
+                <div class="code-head">
+                  <span data-i18n="qs.mcp.jsonTitle">标准 mcpServers JSON 与调用示例</span>
+                  <button class="copy-btn" type="button" data-copy="code-mcp-json">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
+                <pre id="code-mcp-json"><code>{
+  <span class="tok-k">"mcpServers"</span>: {
+    <span class="tok-k">"reify"</span>: { <span class="tok-k">"command"</span>: <span class="tok-s">"reify"</span>, <span class="tok-k">"args"</span>: [<span class="tok-s">"mcp"</span>] }
+  }
+}
+
+<span class="tok-c" data-i18n="code.m3">// tools/call 示例（与 CLI 共用同一契约）</span>
+{ <span class="tok-k">"name"</span>: <span class="tok-s">"reify_search"</span>, <span class="tok-k">"arguments"</span>: {
+    <span class="tok-k">"path"</span>: <span class="tok-s">"/bin/ls"</span>, <span class="tok-k">"value"</span>: <span class="tok-s">"GNU coreutils"</span>,
+    <span class="tok-k">"substring"</span>: <span class="tok-b">true</span>, <span class="tok-k">"with_refs"</span>: <span class="tok-b">true</span>
+}}
+{ <span class="tok-k">"name"</span>: <span class="tok-s">"reify_source"</span>, <span class="tok-k">"arguments"</span>: {
+    <span class="tok-k">"path"</span>: <span class="tok-s">"/bin/ls"</span>, <span class="tok-k">"function"</span>: <span class="tok-s">"sub_0x3040"</span>,
+    <span class="tok-k">"code_only"</span>: <span class="tok-b">true</span>, <span class="tok-k">"sourcemap"</span>: <span class="tok-b">true</span>
+}}</code></pre>
+                <div class="code-foot" data-i18n-html="qs.mcp.jsonNote">源码构建请填写二进制绝对路径；失败时返回 <code>isError: true</code> 与结构化错误码。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Skill -->
+          <div class="tab-panel" data-tab-panel="quickstart" data-panel-id="qs-skill" hidden>
+            <div class="dual-grid">
+              <div class="code-card">
+                <div class="code-head">
+                  <span data-i18n="qs.sk.instTitle">两步安装：确认二进制 + 安装 SKILL.md</span>
+                  <button class="copy-btn" type="button" data-copy="code-skill-install">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span data-i18n="common.copy">复制</span>
+                  </button>
+                </div>
+                <pre id="code-skill-install"><code><span class="tok-c" data-i18n="code.s0"># 0. 确认 reify 已在 PATH（二进制需先单独安装）</span>
+reify version
+
+<span class="tok-c" data-i18n="code.s1"># 1. 跨 Agent 安装 813 行操作手册</span>
+npx skills add yaklang/reify --skill reify -g -y</code></pre>
+                <div class="code-foot" data-i18n-html="qs.sk.instNote">仅复制 <code>skills/reify/SKILL.md</code>，不会自动下载二进制。</div>
+              </div>
+
+              <div class="code-card">
+                <div class="code-head"><span data-i18n="qs.sk.ruleTitle">内置 Agent 执行纪律（23 条食谱）</span></div>
+                <pre><code data-i18n="code.skrules">01. 零外部管道：用内置 --filter / --fields / --jq / --hex / batch 替代 jq / grep / awk
+02. 严格分工：查值走 search，枚举走 strings，四层代码走 lift（disasm / source 快捷）
+03. 有界增量：先 detect / entry / verify，大目标用 --store 缓存与定向 structs
+04. 核验边界：必查 ok / partial / truncated / coverage / packed，关键结论用 trace 溯源</code></pre>
+                <div class="code-foot" data-i18n="qs.sk.ruleNote">覆盖问题到命令对照、输出整形与常见空结果诊断。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Compact Exit Code Bar -->
+          <div class="exit-strip" aria-label="机器可读退出码">
+            <strong data-i18n="exit.label">退出码契约：</strong>
+            <span><b>0</b>ok</span>
+            <span><b>1</b>internal_error</span>
+            <span><b>2</b>usage_error</span>
+            <span><b>3</b>input_not_found</span>
+            <span><b>4</b>unsupported_input</span>
+            <span><b>5</b>backend_failed</span>
+            <span><b>6</b>timeout</span>
+          </div>
+
+          <!-- Primary Engineering Docs -->
+          <div class="docs-grid" id="docs">
+            <a class="doc-card" href="https://github.com/yaklang/reify/blob/main/docs/CLI-MCP-PARITY.md" target="_blank" rel="noreferrer">
+              <span class="doc-path">docs/CLI-MCP-PARITY.md</span>
+              <strong data-i18n="doc.d1.t">CLI / MCP 等价规范</strong>
+              <span data-i18n="doc.d1.d">命令目录、参数映射、缓存与 sourcemap 契约</span>
+            </a>
+            <a class="doc-card" href="https://github.com/yaklang/reify/blob/main/docs/SKILL-COOKBOOK-TESTS.md" target="_blank" rel="noreferrer">
+              <span class="doc-path">docs/SKILL-COOKBOOK-TESTS.md</span>
+              <strong data-i18n="doc.d2.t">真实样本复现记录</strong>
+              <span data-i18n="doc.d2.d">sunshine、git 与 opencode 端到端实测命令</span>
+            </a>
+            <a class="doc-card" href="https://github.com/yaklang/reify/blob/main/docs/SUPPORT.md" target="_blank" rel="noreferrer">
+              <span class="doc-path">docs/SUPPORT.md</span>
+              <strong data-i18n="doc.d3.t">完整支持矩阵</strong>
+              <span data-i18n="doc.d3.d">语言、格式、能力归属与已知限制清单</span>
+            </a>
+            <a class="doc-card" href="https://github.com/yaklang/reify/blob/main/skills/reify/SKILL.md" target="_blank" rel="noreferrer">
+              <span class="doc-path">skills/reify/SKILL.md</span>
+              <strong data-i18n="doc.d4.t">Agent Skill 速查手册</strong>
+              <span data-i18n="doc.d4.d">813 行问题到命令对照与 23 条取证食谱</span>
+            </a>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
+  <footer class="colophon">
     <div class="wrap">
-      <div class="footer-top">
-        <div class="footer-brand">
-          <a class="brand" href="#top" aria-label="reify home">
-            <img src="assets/img/logo.svg" width="28" height="28" alt="">
-            <span class="brand-name">reify</span>
+      <div class="colophon-grid">
+        <div class="colophon-brand">
+          <a class="brand" href="#top">
+            <img src="assets/img/logo.svg" width="24" height="24" alt="">
+            <span class="brand-wordmark">reify</span>
           </a>
-          <p data-i18n="footer.desc">专为 AI Agent 设计的反编译框架。单一二进制，配套 CLI、MCP 与 Skill。</p>
-          <p class="footer-license" data-i18n="footer.license">MIT License · 后端引擎 yaklang reify 与 javajive 保留各自许可证。</p>
+          <p data-i18n="foot.desc">专为 AI Agent 设计的二进制逆向与反编译框架。单一静态二进制，复用 yaklang/reify 与 javajive，MIT 许可证。</p>
         </div>
-
-        <nav class="footer-nav" aria-label="Footer navigation">
-          <div>
-            <h3 data-i18n="footer.c1">导航</h3>
-            <a href="#quickstart" data-i18n="nav.quickstart">快速安装</a>
-            <a href="#decompile" data-i18n="nav.decompile">反编译输出</a>
-            <a href="#support" data-i18n="nav.support">支持矩阵</a>
-            <a href="#workflow" data-i18n="nav.workflow">使用方法</a>
-          </div>
-          <div>
-            <h3 data-i18n="footer.c2">仓库文档</h3>
-            <a href="https://github.com/yaklang/reify" target="_blank" rel="noreferrer">GitHub</a>
-            <a href="https://github.com/yaklang/reify/blob/main/README.zh-CN.md" target="_blank" rel="noreferrer">README (中文)</a>
-            <a href="https://github.com/yaklang/reify/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">ARCHITECTURE.md</a>
-            <a href="https://github.com/yaklang/reify/blob/main/data/index.json" target="_blank" rel="noreferrer">data/index.json</a>
-          </div>
-          <div>
-            <h3 data-i18n="footer.c3">上游与生态</h3>
-            <a href="https://github.com/yaklang/yaklang" target="_blank" rel="noreferrer">yaklang / reify</a>
-            <a href="https://github.com/yaklang/javajive" target="_blank" rel="noreferrer">yaklang / javajive</a>
-            <a href="https://ssa.to" target="_blank" rel="noreferrer">ssa.to</a>
-            <a href="https://github.com/yaklang/reify/releases" target="_blank" rel="noreferrer">Releases</a>
-          </div>
-        </nav>
+        <div class="colophon-links">
+          <a href="https://github.com/yaklang/reify" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/yaklang/reify/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">ARCHITECTURE.md</a>
+          <a href="https://github.com/yaklang/reify/blob/main/docs/VERIFICATION.md" target="_blank" rel="noreferrer">VERIFICATION.md</a>
+          <a href="https://github.com/yaklang/yaklang" target="_blank" rel="noreferrer">yaklang/reify ↗</a>
+          <a href="https://yaklang.io/javajive/" target="_blank" rel="noreferrer">javajive ↗</a>
+        </div>
       </div>
-
-      <div class="footer-bottom">
-        <span>github.com/yaklang/reify</span>
-        <span data-i18n="footer.state">schema_version 1 · single static binary</span>
+      <div class="colophon-bottom">
+        <span>github.com/yaklang/reify · schema_version 1</span>
+        <span data-i18n="foot.note">单一静态二进制 · 零外部依赖 · 纯静态展示页</span>
       </div>
     </div>
   </footer>
