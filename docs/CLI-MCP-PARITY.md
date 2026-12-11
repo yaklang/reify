@@ -1,64 +1,44 @@
 # CLI / MCP 等价清单
 
-日期：2026-12-10。
+日期：2026-12-11。
 
 ## 数量
 
 | 集合 | 数量 | 说明 |
 | --- | --- | --- |
-| CLI 命令 | 28 | 24 个数据命令组（含 `project` 子命令组）+ 仅 CLI 的 `batch` + `mcp`、`version`、`help` |
-| MCP 工具 | 31 | 25 个单命令工具 + 6 个 `project` 工具；`batch` 与 `project clear` 不暴露 |
+| CLI 命令 | 31 | 27 个数据命令组（含 `project`）+ 仅 CLI 的 `batch` + `mcp`、`version`、`help` |
+| MCP 工具 | 32 | 26 个单命令工具 + 6 个 `project` 工具；`batch` 与 `project clear` 不暴露 |
 | 数据命令差异 | 0 | `command.MCP()`、实际 `tools/list` 与 CLI 数据命令集合相等 |
 
-本轮新增 `entry`、`calls`、`verify`、`table` 四个数据命令，并为已有命令增加
-参数：`sections --program-headers`、`symbols --include/--debuglink/--debug-file`、
-`functions --view fde/--count`、`disasm --all/--range/--resolve-targets/--out`、
-`constants/strings --with-refs`、`addr2line --debug-file/--inline`。
-第 4 轮还增加 `--jq-lines`、`--summary`、`--fields`（全局）、`disasm --range/
---annotate-only/--func-file/--format tsv`、`dump --clamp`、`table --at/
---deref-string`、`strings --match/--address-range`、`xref --from-strings/
---with-values`。这些是 CLI/JSON 输出层；`imports` 与 `debuglink` 同时暴露为
-MCP 工具，两个表面共用同一 service 路径。
+## 当前表面
 
-第 7 轮只改 CLI 投影与两个后端细节：`--jq-lines EXPR` 的表达式放在输入
-路径前后都能解析，不再变成第二个输入；`disasm --lines A-B` 按 1 基行号切
-text 输出，text 模式 `--offset/--limit` 同样按行分页，`--json` 用同一窗口
-分页 `instructions[]`；`extracts[]` 新增 `value` 镜像任意 kind 的取值；
-`--annotate-only` 只保留带请求注释的行，不混入未注释指令。MCP 工具集与
-命令集不变，MCP 侧仍用 `limit/offset` 分页 `instructions[]`。
+数据命令：`detect`、`entry`、`calls`、`verify`、`table`、`structs`、`lift`、
+`disasm`、`functions`、`symbols`、`sections`、`xref`、`explain`、`extract`、
+`search`、`constants`、`strings`、`relocs`、`dynamic`、`dump`、`debuglink`、
+`imports`、`addr2line`、`source`、`trace`、`java`、`project`。
 
-第 8 轮补齐自描述缺口：`detect` 新增 `stripped`（原文件无 `SHT_SYMTAB`；
-只有 `.dynsym` 也判为已 strip）与 `interpreter`（`PT_INTERP` 的解释器
-路径，静态链接为空字符串，两者都只在 ELF 上出现）；`calls` 的 `--help`、
-MCP 描述与 SKILL 列出全部 `calls[]` 字段名，且 `site_offset` 改为调用
-指令的真实文件偏移；`--summary` 在 JSON 保留完整嵌套 `stats` 与首尾
-样本，text 模式依次打印样本和全部 `stats.*` 行（含 `stats.boundaries.*`）；
-`--jq keys` 在包括 `strings` 在内的所有命令返回信封顶层键。MCP 工具集与
-命令集不变。
+`search` 是唯一的按值查找入口，覆盖字符串、字节、整数、浮点与指针；
+`strings` 只做可打印串枚举；`constants` 是 `search` 的别名，参数与
+`constants[]` 报告字段相同。`lift --mode` 是统一表示入口，`disasm` 与
+`source` 分别是 `asm` 与 `source` 模式的专用命令。
 
-第 9 轮统一输入与地址写法：`dump`、`disasm`、`detect` 同时接受位置参数和
-`--file PATH`，两者同时出现必须指向同一路径；所有接受地址的命令同时接受
-`--addr` 与 `--address`（含 `extract`、`xref`、`explain`），两个不同值
-返回 rc=2。未知 flag 从“警告后继续”改为 rc=2 用法错误，并保留拼写建议。
-`dump` 缺 `--section` 或 `--addr`/`--address` 时返回用法错误；`--size`
-不能与 `--section` 组合。`disasm --funcs A,B` 一次加载并合并多个函数，
-每条指令带 `function`/`function_name`，text 每个块前写
-`; function NAME (0xADDR)`；MCP 对应参数为 `functions`。`sections[]` 新增
-`size`，等于 `memory_size`（ELF `sh_size`），`.bss` 上仍非零。MCP 工具集
-与命令集不变。
+CLI 与 MCP 共用同一 service 路径与信封：
 
-第 10 轮补齐地址与批量契约：所有 JSON 的地址默认仍是数字，新增全局
-`--hex` 把 `address`、`file_offset`、`section_offset`、`vaddr`、`offset`
-和指针字段输出为 `0x…` 字符串，大小、长度、计数和 flags 保持数字；
-`--jq` 新增 `hex` 函数，`hex(.address)` 与 `.address | hex` 等价，uint64
-高半区不经 float64。`sections[]` 新增 `address`/`file_offset` 别名，
-`strings[].size` 镜像 `length`，`constants[].value` 镜像 `preview`，
-`extracts[].value` 镜像类型化取值；逐命令字段表见
-`docs/ADDRESS-FIELDS.md`。`dump --format text --json` 改为 rc=2 用法错误，
-`dump.section` 在只给地址时按节回填。新增 `reify batch --file PATH`：
-一个进程执行多条命令，`results[].report` 是单命令信封，`--hex` 下传，
-`--fail-fast` 把后续请求标为 skipped；退出码 0 全部成功、2 输入格式错误、
-5 任一请求失败。
+- `detect` 的 `stripped` 与 `interpreter` 只在 ELF 上出现；只有 `.dynsym`
+  也判为已 strip，静态链接的 `interpreter` 为空字符串。
+- `calls[]` 字段在 `--help`、MCP 描述与 SKILL 中一致；`site_offset` 是调用
+  指令的真实文件偏移。
+- `--summary` 在 JSON 保留完整嵌套 `stats` 与首尾样本，text 模式依次打印
+  样本与全部 `stats.*` 行（含 `stats.boundaries.*`）。
+- `--jq keys` 在所有命令返回信封顶层键。
+- `dump`、`disasm`、`detect` 同时接受位置参数与 `--file PATH`；同时出现
+  必须指向同一路径。
+- 所有接受地址的命令同时接受 `--addr` 与 `--address`；两个不同值返回 rc=2。
+- 未知 flag 是 rc=2 用法错误，并给出拼写建议。
+- `--hex` 把 `address`、`file_offset`、`section_offset`、`vaddr`、`offset`
+  和指针字段输出为 `0x…` 字符串；`--jq` 提供 `hex` 函数。
+- `batch --file` 在进程内执行多条命令；`results[].report` 是单命令信封，
+  `--fail-fast` 把后续请求标为 skipped。
 
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。`batch` 仅 CLI：它在进程内调用 CLI 入口，MCP 客户端
@@ -162,7 +142,7 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 
 ## 共享输出层
 
-`imports` 与 `debuglink` 是第 4 轮输出层新增命令，不改变后端能力；它们同时
+`imports` 与 `debuglink` 是输出层命令，不改变后端能力；它们同时
 注册为 MCP 工具，共用 `service.Imports` 与 `service.Debuglink`。
 `disasm --func-file`、`--annotate-only`、`--format tsv/table`、`dump --clamp`
 仍是 CLI 投影；`--format tsv/table` 对所有命令可用。`disasm --lines A-B` 与
@@ -208,14 +188,16 @@ handler 在 `service.Extract` 校验实际参数。`reify_xref` 同样允许
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"reify_explain","arguments":{"path":"/bin/ls","address":"0x3040"}}}
 ```
 
-`tools/list` 返回 31 个工具：
+`tools/list` 返回 32 个工具：
 
 ```text
 reify_detect reify_entry reify_calls reify_verify reify_table reify_structs
-reify_lift reify_source reify_java reify_symbols reify_functions reify_sections
-reify_relocs reify_dynamic reify_imports reify_debuglink reify_strings reify_dump
-reify_addr2line reify_constants reify_xref reify_explain reify_extract reify_disasm
-reify_trace
+reify_lift reify_source reify_trace reify_java reify_symbols reify_functions
+reify_sections reify_relocs reify_dynamic reify_imports reify_debuglink
+reify_strings reify_dump reify_addr2line reify_constants reify_search
+reify_explain reify_xref reify_extract reify_disasm
+reify_project_create reify_project_list reify_project_stats reify_project_gc
+reify_project_analyze reify_project_read
 ```
 
 `reify_xref` 响应片段：
@@ -252,11 +234,11 @@ reify_trace
 - `--fields`、`--filter`、`--jq` 等输出控制只在 CLI 侧；MCP 支持全局
   `hex` 与 `summary`，其余返回完整 `structuredContent`，由客户端处理。
 
-第 11 轮把缓存接到普通命令：`--store`、`--no-cache`、`--refresh`、
+缓存参数：`--store`、`--no-cache`、`--refresh`、
 `--cache-status` 在 CLI 与 MCP 共用同一 service 路径；MCP 参数名是
 `store`、`no_cache`、`refresh`、`cache_status`。`project` 子命令组映射 6 个
 MCP 工具（`reify_project_create/list/stats/gc/analyze/read`），
-`spec.ToolNames()` 是唯一目录，实际 `tools/list` 为 31。`project clear` 只在
+`spec.ToolNames()` 是唯一目录，实际 `tools/list` 为 32。`project clear` 只在
 CLI 提供：它不做 dry-run，MCP 仅暴露默认预览的 `gc`。
 
 `project list` 与 `project stats` 按 sha256 合并显式项目库和报告缓存，普通
@@ -273,7 +255,7 @@ CLI 提供：它不做 dry-run，MCP 仅暴露默认预览的 `gc`。
 `strings --used-by` 改为按函数符号区间扫描，并有 4 MiB 预算；stripped 镜像
 返回 `used_by_unavailable`，超限设置 `clipped` 与 `xref_scan_truncated`。
 
-第 13 轮修复表面层缺口：`batch --file` 后的 `--jq-lines EXPR` 取下一个
+表面层行为：`batch --file` 后的 `--jq-lines EXPR` 取下一个
 token 作为表达式；`--jq-lines` 按顶层逗号拆分多个表达式。`hex()` 接受
 `--hex` 产生的 `0x` 字符串。`disasm --addr A` 省略 `--size` 时反汇编地址
 所在函数，`--func` 接受裸 `0x` 与 `@0x`。`source --detail body` 不再内联
@@ -281,10 +263,10 @@ token 作为表达式；`--jq-lines` 按顶层逗号拆分多个表达式。`hex
 `.text`/`.rodata`/`.data`/`.bun` 并写 `stats.sections_omitted`；MCP 新增全局
 `summary` 参数。`xref` 帮助说明记录使用 `from`/`to`。
 
-第 12 轮增加字节级可追溯：`source --sourcemap` 把每一行伪代码映射到
+字节级可追溯：`source --sourcemap` 把每一行伪代码映射到
 LowIR 指令（`id`、`address`、`size`、`file_offset`、`bytes`、`section`）；
 `trace --func F --line N` 与 `trace --addr A` 分别按行和按地址回溯原始字节。
-MCP 对应 `reify_source` 的 `sourcemap: true` 与 `reify_trace`（31 工具）。
+MCP 对应 `reify_source` 的 `sourcemap: true` 与 `reify_trace`（32 工具）。
 旧缓存缺少 sourcemap 时返回 `sourcemap.available=false` 与
 `cache_missing`/`engine_empty` 原因并带诊断，不返回空列表。
 

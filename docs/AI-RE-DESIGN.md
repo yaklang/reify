@@ -529,7 +529,7 @@ queued ──> running ──> succeeded
 - 同一 job 只允许一个 worker：`job.json.worker_pid` + 进程存活检查；重复启动退化为等待。
 - 前台 `show` 不拿 `worker.lock`。跨进程同时解析同一函数可能重复计算；
   SQLite 唯一约束和单进程 singleflight 保证结果幂等，不保证只算一次。
-- Windows 暂不提供 `flock` 语义；v0.2 在这些平台返回
+- Windows 暂不提供 `flock` 语义；这些平台返回
   `job_backend_unavailable`，要求 `--foreground`。
 
 ### 4.4 缓存键与失效
@@ -584,7 +584,7 @@ cache_key = sha256(
 
 名称变化会产生新的 `unit_id` 和新的逻辑键；旧 artifact 保留到项目库清理。
 地址 0 的可重定位对象可能多个函数共享地址，`unit_id` 需要加序号；
-v0.2 把这种情况标为 `coverage=partial`，不伪造唯一 ID。
+当前实现把这种情况标为 `coverage=partial`，不伪造唯一 ID。
 
 #### 失效
 
@@ -605,14 +605,14 @@ v0.2 把这种情况标为 `coverage=partial`，不伪造唯一 ID。
   {"cache":{"hit":true,"layer":"lowir","key":"sha256:...",
             "loader_version":"reify-project-loader-2",
             "analyzer_version":"reify-project-analyzer-2",
-            "entry_version":"0.2.0+abc1234",
+            "entry_version":"0.1.0+abc1234",
             "built_at":"2026-12-09T09:59:00+08:00",
             "parse_millis":38,"invalidated":false}}
   ```
 - `cache.hit=true` 只说明层已存在；`parse_millis` 来自首次物化。
 - `--refresh` 只失效当前 `unit_id + layer`，不动整个 project。
 - 项目库默认上限 2 GiB；`reify job prune` 只清 job 记录，缓存淘汰计划放在
-  `reify cache` 子命令，v0.2 不默认自动删除 project。
+  `reify cache` 子命令，默认不自动删除 project。
   运行中的 job 不参与 prune；evidence 不参与缓存淘汰。
 - `program` 不自动清理旧 program；清理必须显式 `program drop`。
 
@@ -679,7 +679,7 @@ reify job recover job:01J...
 
 - 通用 flag：`--background`、`--foreground`、`--wait`、`--timeout`、
   `--idempotency-key`、`--job-dir`、`--project-dir`、`--refresh`。
-- `reify job prune` 清理过期 job；project 缓存淘汰不在 v0.2 自动执行。
+- `reify job prune` 清理过期 job；project 缓存淘汰默认不自动执行。
 - `--background` 与 `--wait` 互斥；`--wait` 是 `job wait` 的快捷方式。
 - 不带 `--json` 时，受理只打印一行 `job:... queued` 和 next 命令。
 - `reify job wait` 超时但 job 仍在运行：`ok=true`、`wait.timed_out=true`、
@@ -822,7 +822,7 @@ job_id = job:<ULID>（只属于执行层，不进 Target/Unit/Evidence 命名空
 
 ### 5.1 Canonical 与兼容
 
-**Canonical（新，建议 v0.2）**
+**Canonical（建议）**
 
 | CLI | MCP | 作用 |
 | --- | --- | --- |
@@ -1592,7 +1592,7 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 | release | `https://github.com/yaklang/reify/releases` |
 | install | `https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh` |
 | MCP name | `reify`（不变） |
-| 版本 | 设计冻结后 `v0.2.0`；稳定后 `v1.0.0` |
+| 版本 | 设计冻结后发布首个 minor；稳定后 `v1.0.0` |
 | schema | `schema_version=1`，additive；破坏才升 2 |
 
 ### 10.2 步骤
@@ -1609,7 +1609,7 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
    `release.yml` 保留矩阵；增加 `sha256sums.txt`、SBOM、provenance（可选）。
 5. **更新文档/链接**：README、install.sh、RELEASE、DISTRIBUTION；旧
    `wlingze` 路径只保留在历史验证记录中。
-6. **版本**：`v0.2.0`（新增 index/show/search/evidence/program，schema additive）；
+6. **版本**：首个 minor（新增 index/show/search/evidence/program，schema additive）；
    `v1.0.0` 放在 search/evidence 稳定、兼容别名至少一个 minor 后。
 7. **验证**：本地构建矩阵、`install.sh` 从 fake release/真实 release 安装、
    `reify --version`、MCP `tools/list`、`reify search` 端到端。
@@ -1670,14 +1670,14 @@ Badges：release、Go、MCP、license；不要放未经验证的 build badge。
 2. **统一命令面**
    - 采用 `index/show/search/evidence/program` canonical，保留 `structs/java/disasm` 兼容；
    - 还是只在现有 5 命令上加 `search`。
-   推荐前者；它决定 v0.2 的 API 和 skill 的写法。
+   推荐前者；它决定 API 和 skill 的写法。
 
 3. **证据持久化**
    - 文件型 `.reify/` evidence + `manifest.json`（推荐；可复核、可给 ssa.to）；
    - 还是只返回 JSON、由调用方自己保存。
-   这决定 skill 是否能跨轮次恢复，以及 MCP 是否需要 `reify_evidence`。
+   这决定 skill 是否能跨会话恢复，以及 MCP 是否需要 `reify_evidence`。
 
-默认假设（如无异议）：`github.com/yaklang/reify`、`v0.2.0`、schema 1 additive、
+默认假设（如无异议）：`github.com/yaklang/reify`、首个 minor、schema 1 additive、
 不建独立网页；远端已建，未打 tag。
 
 ## 13. 参考仓库
