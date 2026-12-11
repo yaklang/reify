@@ -11,7 +11,7 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 require (
 	github.com/itchyny/gojq v0.12.8
 	github.com/yaklang/javajive v1.3.1
-	github.com/yaklang/yaklang v1.4.9-beta9.0.20261211054856-f31ed8903668
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261211064010-34af7e4dee6d
 )
 
 require (
