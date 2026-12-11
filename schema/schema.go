@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -216,6 +217,17 @@ type Input struct {
 	AbsPath string `json:"abs_path,omitempty"`
 	Size    int64  `json:"size"`
 	SHA256  string `json:"sha256,omitempty"`
+	// Fingerprint is a cheap identity: size, modification time and the first
+	// 64 KiB. It changes when the file is rebuilt and costs one small read,
+	// while SHA256 needs a full pass over a 273 MB image.
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// DescribeOptions selects how much of the input DescribeInputWith reads. The
+// zero value is the lite profile: a stat plus a 64 KiB head fingerprint.
+type DescribeOptions struct {
+	// FullSHA256 hashes the whole file (up to 512 MiB).
+	FullSHA256 bool
 }
 
 // Symbol is one named address.
@@ -1032,9 +1044,18 @@ type Error struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
-// DescribeInput fills the shared input block. It hashes files up to 512 MiB;
-// a larger file is described by size only so one call cannot read it twice.
+// DescribeInput fills the shared input block with the full SHA-256. Callers
+// that only need to identify the bytes use DescribeInputWith and the lite
+// profile.
 func DescribeInput(path string) (Input, error) {
+	return DescribeInputWith(path, DescribeOptions{FullSHA256: true})
+}
+
+// DescribeInputWith fills the shared input block. The lite profile reads the
+// stat and a 64 KiB head; the full profile also hashes files up to 512 MiB.
+// A larger file is described by size and fingerprint only so one call cannot
+// read it twice.
+func DescribeInputWith(path string, options DescribeOptions) (Input, error) {
 	stat, err := os.Stat(path)
 	if err != nil {
 		return Input{}, err
@@ -1043,15 +1064,40 @@ func DescribeInput(path string) (Input, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		result.AbsPath = abs
 	}
-	if !stat.Mode().IsRegular() || stat.Size() > 512<<20 {
+	if !stat.Mode().IsRegular() {
 		return result, nil
 	}
+	if stat.Size() > 512<<20 {
+		// A huge image still gets a cheap identity from its head.
+		return describeHead(path, stat, result, DescribeOptions{})
+	}
+	return describeHead(path, stat, result, options)
+}
+
+// fingerprintBytes bounds the head read that identifies a file cheaply.
+const fingerprintBytes = 64 << 10
+
+func describeHead(path string, stat os.FileInfo, result Input, options DescribeOptions) (Input, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return result, err
 	}
 	defer file.Close()
+	head := make([]byte, fingerprintBytes)
+	read, err := io.ReadFull(file, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return result, err
+	}
+	head = head[:read]
+	fingerprint := sha256.New()
+	fmt.Fprintf(fingerprint, "%d\x00%d\x00", stat.Size(), stat.ModTime().UnixNano())
+	_, _ = fingerprint.Write(head)
+	result.Fingerprint = hex.EncodeToString(fingerprint.Sum(nil))
+	if !options.FullSHA256 {
+		return result, nil
+	}
 	hash := sha256.New()
+	_, _ = hash.Write(head)
 	if _, err := io.Copy(hash, file); err != nil {
 		return result, err
 	}

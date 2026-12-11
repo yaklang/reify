@@ -1231,8 +1231,12 @@ func deterministic(report *schema.Report, o Options) *schema.Report {
 	return report
 }
 
+// describe fills the input block with the lite identity. The full SHA-256 is
+// not part of a command answer: the report cache owns the content digest and
+// computes it in parallel with the backend, so hashing again here made every
+// extract, dump and search read the whole image twice.
 func describe(path string) (schema.Input, error) {
-	input, err := schema.DescribeInput(path)
+	input, err := schema.DescribeInputWith(path, schema.DescribeOptions{})
 	if err != nil {
 		return schema.Input{Path: path}, err
 	}
