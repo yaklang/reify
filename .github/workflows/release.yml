@@ -188,13 +188,25 @@ jobs:
         run: |
           set -euo pipefail
           name="reify-${{ matrix.goos }}-${{ matrix.goarch }}"
+          # Each archive must hold exactly one binary at the archive root:
+          # reify for Linux/macOS, reify.exe for Windows.
           if [ "${{ matrix.goos }}" = "windows" ]; then
-            zip -9 "dist/${name}.zip" dist/reify.exe
+            (cd dist && zip -9 "${name}.zip" reify.exe)
             (cd dist && sha256sum "${name}.zip" > "${name}.sha256")
+            entries=$(unzip -Z1 "dist/${name}.zip")
+            if [ "$entries" != "reify.exe" ]; then
+              echo "${name}.zip: unexpected entries: ${entries}" >&2
+              exit 1
+            fi
           else
             chmod +x dist/reify
             tar -czf "dist/${name}.tar.gz" -C dist reify
             (cd dist && sha256sum "${name}.tar.gz" > "${name}.sha256")
+            entries=$(tar -tzf "dist/${name}.tar.gz")
+            if [ "$entries" != "reify" ]; then
+              echo "${name}.tar.gz: unexpected entries: ${entries}" >&2
+              exit 1
+            fi
           fi
           cat "dist/${name}.sha256"
 
@@ -246,16 +258,16 @@ jobs:
           done
           shopt -s nullglob
           for archive in reify-*.tar.gz; do
-            entries=$(tar -tzf "$archive" | grep -c . || true)
-            if [ "$entries" -ne 1 ]; then
-              echo "$archive: expected 1 entry, got $entries" >&2
+            entries=$(tar -tzf "$archive")
+            if [ "$entries" != "reify" ]; then
+              echo "$archive: unexpected entries: ${entries}" >&2
               exit 1
             fi
           done
           for archive in reify-*.zip; do
-            entries=$(unzip -Z1 "$archive" | grep -c . || true)
-            if [ "$entries" -ne 1 ]; then
-              echo "$archive: expected 1 entry, got $entries" >&2
+            entries=$(unzip -Z1 "$archive")
+            if [ "$entries" != "reify.exe" ]; then
+              echo "$archive: unexpected entries: ${entries}" >&2
               exit 1
             fi
           done
