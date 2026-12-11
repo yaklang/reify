@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -11,23 +12,68 @@ import (
 	"testing"
 )
 
-// requireFixture returns the ELF the CLI tests dogfood. Tests read addresses
-// from the tool's own output instead of pinning one distribution's build.
-// REIFY_TEST_BINARY swaps the fixture for another ELF.
+// requireFixture builds a stripped ELF with known sections, functions, strings
+// and a data initializer. Building it here keeps the suite independent of the
+// host's /bin/ls build; cc, objdump and readelf exist on CI and on a normal
+// Linux checkout.
 func requireFixture(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("ELF fixture")
 	}
-	path := os.Getenv("REIFY_TEST_BINARY")
-	if path == "" {
-		path = "/bin/ls"
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		cc, err = exec.LookPath("gcc")
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Skipf("missing %s", path)
+	if err != nil {
+		t.Skip("no C compiler")
 	}
-	return path
+	dir := t.TempDir()
+	src := filepath.Join(dir, "fixture.c")
+	binary := filepath.Join(dir, "fixture")
+	if err := os.WriteFile(src, []byte(fixtureSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command(cc, "-O0", "-s", "-o", binary, src)
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Skipf("cannot build fixture: %v\n%s", err, output)
+	}
+	return binary
 }
+
+// fixtureSource keeps every capability the CLI tests read in one place: a
+// call chain, an imported function, a referenced string and initialized and
+// zeroed data.
+const fixtureSource = `
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    const char *name;
+    unsigned long value;
+} reify_entry;
+
+static const char reify_marker[] = "reify-fixture-marker-0123456789-abcdefghijklmnopqrstuvwxyz";
+static int reify_data[64] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+static int reify_zero[64];
+static reify_entry reify_table[4] = {
+    {"alpha", 11}, {"beta", 22}, {"gamma", 33}, {"delta", 44},
+};
+
+int reify_helper(int value) {
+    reify_zero[value & 63] = value;
+    return value * 3 + reify_data[value & 7];
+}
+
+int reify_caller(int value) {
+    return reify_helper(value) + (int)strlen(reify_marker) + reify_table[value & 3].value;
+}
+
+int main(void) {
+    printf("%s %d\n", reify_marker, reify_caller(7));
+    return 0;
+}
+`
 
 // reifyFunction returns the first recovered function of path. The address is
 // the tool's answer, not a constant, so the same test runs on any ELF.
