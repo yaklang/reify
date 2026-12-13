@@ -1067,6 +1067,58 @@ func rangeContains(ranges []corexref.AddressRange, address uint64) bool {
 	return false
 }
 
+// expandAllRefOwners batches owner attribution across all targets in a single
+// bounded xref scan instead of scanning once per target.
+func expandAllRefOwners(ctx context.Context, artifact *core.Artifact, boundaries []core.FunctionBoundary, refsByTarget map[uint64][]corexref.Ref) (map[uint64][]corexref.Ref, bool) {
+	if len(refsByTarget) == 0 {
+		return refsByTarget, false
+	}
+	targets := make([]uint64, 0, maxOwnerExpansions)
+	seen := make(map[uint64]bool, maxOwnerExpansions)
+	targetKeys := make([]uint64, 0, len(refsByTarget))
+	for target := range refsByTarget {
+		targetKeys = append(targetKeys, target)
+	}
+	sort.Slice(targetKeys, func(i, j int) bool { return targetKeys[i] < targetKeys[j] })
+	for _, target := range targetKeys {
+		for _, ref := range refsByTarget[target] {
+			if len(targets) >= maxOwnerExpansions || ctx.Err() != nil {
+				break
+			}
+			if ref.FuncName != "" || ref.From == 0 || seen[ref.From] {
+				continue
+			}
+			seen[ref.From] = true
+			targets = append(targets, ref.From)
+		}
+		if len(targets) >= maxOwnerExpansions || ctx.Err() != nil {
+			break
+		}
+	}
+	if len(targets) == 0 {
+		return refsByTarget, false
+	}
+	parents, truncated := scanRefs(ctx, artifact, boundaries, targets, nil, maxOwnerScanBytes)
+	expanded := make(map[uint64][]corexref.Ref, len(refsByTarget))
+	for target, list := range refsByTarget {
+		out := append([]corexref.Ref(nil), list...)
+		added := make(map[uint64]bool)
+		for _, ref := range list {
+			if ref.FuncName != "" || ref.From == 0 || added[ref.From] {
+				continue
+			}
+			added[ref.From] = true
+			for _, parent := range parents[ref.From] {
+				if parent.FuncName != "" {
+					out = append(out, parent)
+				}
+			}
+		}
+		expanded[target] = out
+	}
+	return expanded, truncated
+}
+
 // expandRefOwners attributes references whose own scan found no function. It
 // expands every unattributed hit in one bounded scan: a per-hit scan would
 // decode the image once per hit, and the boundary pass is already done by the
@@ -1188,12 +1240,12 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		if err := ctx.Err(); err != nil {
 			return report, mapBackendError(err)
 		}
+		if usedBy == "" && len(refs) > 0 {
+			var ownersTruncated bool
+			refs, ownersTruncated = expandAllRefOwners(ctx, artifact, boundaries, refs)
+			scanTruncated = scanTruncated || ownersTruncated
+		}
 		for target, list := range refs {
-			if usedBy == "" {
-				var ownersTruncated bool
-				list, ownersTruncated = expandRefOwners(ctx, artifact, boundaries, list)
-				scanTruncated = scanTruncated || ownersTruncated
-			}
 			for _, ref := range list {
 				if usedBy != "" && !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(usedBy)) && !rangeContains(ownerRanges, ref.From) {
 					continue
@@ -1657,15 +1709,25 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 		for target := range seen {
 			o.Targets = append(o.Targets, target)
 		}
-		for _, item := range reify.StringsFromArtifact(artifact, reify.StringOptions{}) {
-			if !item.Mapped || !pattern.MatchString(item.Value) {
-				continue
-			}
-			resolvedStrings++
-			target := referenceTarget(artifact, item.Address)
-			if !seen[target] {
-				seen[target] = true
-				o.Targets = append(o.Targets, target)
+		encodings := []string{"ascii"}
+		if artifact.Format == core.FormatPE {
+			encodings = []string{"ascii", "utf16le"}
+		}
+		for _, encoding := range encodings {
+			items, _ := reify.StringsFromArtifactContext(ctx, artifact, reify.StringOptions{Encoding: encoding})
+			for _, item := range items {
+				if !item.Mapped || !pattern.MatchString(item.Value) {
+					continue
+				}
+				resolvedStrings++
+				target := item.Address
+				if encoding == "ascii" {
+					target = referenceTarget(artifact, item.Address)
+				}
+				if !seen[target] {
+					seen[target] = true
+					o.Targets = append(o.Targets, target)
+				}
 			}
 		}
 		sort.Slice(o.Targets, func(i, j int) bool { return o.Targets[i] < o.Targets[j] })
@@ -2122,9 +2184,9 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		}
 		boundaries := reify.SymbolBoundaries(artifact)
 		refs, _ := scanRefs(ctx, artifact, boundaries, targets, nil, maxWithRefsScanBytes)
-		for target, refs := range refs {
-			expanded, _ := expandRefOwners(ctx, artifact, boundaries, refs)
-			for _, ref := range expanded {
+		refs, _ = expandAllRefOwners(ctx, artifact, boundaries, refs)
+		for target, list := range refs {
+			for _, ref := range list {
 				refsByTarget[target] = append(refsByTarget[target], schema.ConstantRef{
 					From: ref.From, Function: ref.FuncAddress, FunctionName: ref.FuncName,
 					Instruction: ref.Instruction, Kind: string(ref.Kind), Confidence: ref.Confidence,
@@ -2562,13 +2624,25 @@ func fillPacking(ctx context.Context, report *schema.Report, artifact *core.Arti
 	if report == nil || artifact == nil || artifact.Image == nil {
 		return
 	}
-	sections := make(map[uint64]core.Section, len(artifact.Image.Sections))
+	type sectionKey struct {
+		name   string
+		vaddr  uint64
+		offset uint64
+	}
+	sections := make(map[sectionKey]core.Section, len(artifact.Image.Sections))
+	byVaddr := make(map[uint64]core.Section, len(artifact.Image.Sections))
 	for _, section := range artifact.Image.Sections {
-		sections[section.VirtualAddress] = section
+		sections[sectionKey{name: section.Name, vaddr: section.VirtualAddress, offset: section.FileOffset}] = section
+		if section.VirtualAddress != 0 {
+			byVaddr[section.VirtualAddress] = section
+		}
 	}
 	for index := range report.Sections {
 		item := &report.Sections[index]
-		section, ok := sections[item.VirtualAddress]
+		section, ok := sections[sectionKey{name: item.Name, vaddr: item.VirtualAddress, offset: item.FileOffset}]
+		if !ok && item.VirtualAddress != 0 {
+			section, ok = byVaddr[item.VirtualAddress]
+		}
 		if !ok || section.FileSize == 0 {
 			continue
 		}
@@ -2893,9 +2967,20 @@ func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([
 	case "c++":
 		language = "cpp"
 	}
-	options := []structrecover.Option{structrecover.WithLanguage(language)}
+	options := []structrecover.Option{
+		structrecover.WithLanguage(language),
+		structrecover.WithContext(ctx),
+		structrecover.WithBudget(structrecover.Budget{
+			MaxObjects: 8192,
+			MaxOps:     500000,
+			MaxDepth:   32,
+		}),
+	}
 	if minFields > 0 {
 		options = append(options, structrecover.WithMinFields(minFields))
+	}
+	if result.Artifact != nil && result.Artifact.Target.Bits > 0 {
+		options = append(options, structrecover.WithPointerSize(int64(result.Artifact.Target.Bits)/8))
 	}
 	if result.Artifact != nil && result.Artifact.Image != nil {
 		image := result.Artifact.Image
@@ -2916,6 +3001,26 @@ func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([
 			}
 		}
 		options = append(options, structrecover.WithRelocationHints(hints))
+		typeInfo := structrecover.TypeInfoScopes(result.Artifact)
+		options = append(options, structrecover.WithClassBases(func(class string) []structrecover.ClassBase {
+			if bases := structrecover.ClassBases(result.Artifact, class); len(bases) > 0 {
+				return bases
+			}
+			if typeInfo[class] {
+				return nil
+			}
+			return structrecover.ClassBasesFromIR(result.IR, class)
+		}))
+		options = append(options, structrecover.WithHasTypeInfo(func(class string) bool {
+			return typeInfo[class]
+		}))
+		options = append(options, structrecover.WithVTableInfo(func(class string) structrecover.VTableInfo {
+			return structrecover.VTableInfoOf(result.Artifact, class)
+		}))
+		knownClasses := symbol.KnownClassScopes(image.Symbols)
+		options = append(options, structrecover.WithKnownClass(func(scope string) bool {
+			return knownClasses[scope]
+		}))
 	}
 	recovered, err := structrecover.RecoverDetailed(result.Program, options...)
 	if err != nil {
@@ -3088,14 +3193,19 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 	report.Stats.Returned = 1
 	report.Stats.Limit = 1
 	report.Stats.Sections = len(artifact.Image.Sections)
+	pecoff := artifact.Format == core.FormatPE || artifact.Format == core.FormatCOFF
 	report.Sections = report.Sections[:0]
 	for _, section := range artifact.SectionInfos() {
 		if target >= section.VirtualAddress && target < section.VirtualAddress+section.MemorySize {
+			flags := sectionFlagNames(section.Flags)
+			if pecoff {
+				flags = peSectionFlagNames(section.Flags)
+			}
 			report.Sections = append(report.Sections, schema.Section{
 				Name: section.Name, VirtualAddress: section.VirtualAddress, FileOffset: section.FileOffset,
 				Address: section.VirtualAddress, OffsetAlias: section.FileOffset,
 				FileSize: section.FileSize, Size: section.MemorySize, MemorySize: section.MemorySize,
-				Flags: sectionFlagNames(section.Flags), FlagsRaw: section.Flags,
+				Flags: flags, FlagsRaw: section.Flags,
 				Executable: section.Executable, Writable: section.Writable, FileBacked: section.FileBacked,
 			})
 			report.Section = &report.Sections[len(report.Sections)-1]
@@ -3111,8 +3221,10 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 	report.Stats.SymbolsTotal = len(report.Symbols)
 	report.Stats.SymbolsReturned = len(report.Symbols)
 
+	sortedBoundaries := append([]core.FunctionBoundary(nil), boundaries...)
+	sort.Slice(sortedBoundaries, func(i, j int) bool { return sortedBoundaries[i].Address < sortedBoundaries[j].Address })
 	xrefOptions := corexref.Options{
-		Targets: []uint64{target}, Discover: true,
+		Targets: []uint64{target}, Boundaries: sortedBoundaries,
 		IncludeRelocations: true, IncludeDataPointers: true, IncludeGOT: true,
 	}
 	refs, err := corexref.Scan(ctx, artifact, xrefOptions)
@@ -3140,7 +3252,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		if disErr == nil {
 			report.Disassembly = dis.Text
 			report.Stats.Instructions = dis.Instructions
-			fillInstructions(report, artifact, dis.Text, o.Annotate, false)
+			fillInstructionsWithBoundaries(report, artifact, dis.Text, o.Annotate, false, sortedBoundaries)
 			addCoreDiagnostics(report, dis.Diagnostics)
 		} else {
 			report.AddDiagnostic("warning", "disassembly_failed", disErr.Error())

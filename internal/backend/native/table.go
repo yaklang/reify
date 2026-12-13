@@ -66,9 +66,13 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	for _, relocation := range artifact.Image.Relocations {
 		relocs[relocation.Address] = relocation.Value
 	}
-	fields := make([]schema.TableField, 0, len(o.TableFields))
+	ptrSize := uint64(8)
+	if artifact.Target.Bits == 32 {
+		ptrSize = 4
+	}
+	fields := make([]schema.TableField, 0, len(fieldSpecs))
 	for _, spec := range fieldSpecs {
-		field, parseErr := parseTableField(spec)
+		field, parseErr := parseTableFieldWithPtrSize(spec, ptrSize)
 		if parseErr != nil {
 			report.Fail(schema.CodeUsage, parseErr.Error())
 			return report, nil
@@ -148,6 +152,13 @@ func allZeroBytes(data []byte) bool {
 }
 
 func parseTableField(spec string) (schema.TableField, error) {
+	return parseTableFieldWithPtrSize(spec, 8)
+}
+
+func parseTableFieldWithPtrSize(spec string, ptrSize uint64) (schema.TableField, error) {
+	if ptrSize != 4 && ptrSize != 8 {
+		ptrSize = 8
+	}
 	at := strings.LastIndex(spec, "@")
 	if at < 0 {
 		return schema.TableField{}, fmt.Errorf("field %q must be NAME:TYPE@OFFSET", spec)
@@ -161,21 +172,28 @@ func parseTableField(spec string) (schema.TableField, error) {
 		return schema.TableField{}, fmt.Errorf("field %q offset: %w", spec, err)
 	}
 	kind := strings.ToLower(strings.TrimSpace(left[1]))
-	size := map[string]uint64{"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8, "ptr": 8, "ptr:cstr": 8, "cstr": 8, "string": 8}[kind]
+	size := map[string]uint64{
+		"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "u64": 8, "i64": 8,
+		"ptr": ptrSize, "ptr:cstr": ptrSize, "cstr": ptrSize, "string": ptrSize,
+	}[kind]
 	if size == 0 {
 		return schema.TableField{}, fmt.Errorf("field %q has unknown type %q", spec, kind)
 	}
 	return schema.TableField{Name: strings.TrimSpace(left[0]), Type: kind, Offset: offset, Size: size}, nil
 }
 
-func readTableUint(raw []byte, _ core.ByteOrder) uint64 {
+func readTableUint(raw []byte, order core.ByteOrder) uint64 {
+	var enc binary.ByteOrder = binary.LittleEndian
+	if order == core.BigEndian {
+		enc = binary.BigEndian
+	}
 	switch len(raw) {
 	case 8:
-		return binary.LittleEndian.Uint64(raw)
+		return enc.Uint64(raw)
 	case 4:
-		return uint64(binary.LittleEndian.Uint32(raw))
+		return uint64(enc.Uint32(raw))
 	case 2:
-		return uint64(binary.LittleEndian.Uint16(raw))
+		return uint64(enc.Uint16(raw))
 	case 1:
 		return uint64(raw[0])
 	}

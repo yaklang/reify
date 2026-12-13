@@ -101,20 +101,21 @@ func externalFunctionAddress(ctx context.Context, path string, o Options) (uint6
 }
 
 func fillBuildFacts(report *schema.Report, artifact *core.Artifact) {
-	if report == nil || artifact == nil || artifact.Origin.Name == "" {
+	if report == nil || artifact == nil || artifact.Format != core.FormatELF || artifact.Origin.Name == "" {
 		return
 	}
-	path := artifact.Origin.Name
-	report.BuildID = readBuildID(path)
-	if name, crc := readDebuglink(path); name != "" {
+	file, err := elf.Open(artifact.Origin.Name)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	report.BuildID = readBuildIDFromELF(file)
+	if name, crc := readDebuglinkFromELF(file); name != "" {
 		report.Debuglink = &schema.DebuglinkInfo{Name: name, CRC32: crc}
 	}
-	if file, err := elf.Open(path); err == nil {
-		defer file.Close()
-		if section := file.Section(".comment"); section != nil {
-			if data, readErr := section.Data(); readErr == nil {
-				report.Comment = strings.TrimRight(string(data), "\x00\n")
-			}
+	if section := file.Section(".comment"); section != nil {
+		if data, readErr := section.Data(); readErr == nil {
+			report.Comment = strings.TrimRight(string(data), "\x00\n")
 		}
 	}
 }
@@ -125,6 +126,10 @@ func readDebuglink(path string) (string, uint32) {
 		return "", 0
 	}
 	defer file.Close()
+	return readDebuglinkFromELF(file)
+}
+
+func readDebuglinkFromELF(file *elf.File) (string, uint32) {
 	section := file.Section(".gnu_debuglink")
 	if section == nil {
 		return "", 0
@@ -149,10 +154,16 @@ func readDebuglink(path string) (string, uint32) {
 
 func discoverDebugFile(artifact *core.Artifact) string {
 	path := artifact.Origin.Name
-	if path == "" {
+	if path == "" || artifact.Format != core.FormatELF {
 		return ""
 	}
-	buildID := readBuildID(path)
+	file, err := elf.Open(path)
+	if err != nil {
+		return ""
+	}
+	buildID := readBuildIDFromELF(file)
+	debugName, _ := readDebuglinkFromELF(file)
+	_ = file.Close()
 	if buildID != "" {
 		prefix := buildID[:2]
 		rest := buildID[2:]
@@ -167,12 +178,12 @@ func discoverDebugFile(artifact *core.Artifact) string {
 			}
 		}
 	}
-	if name := readDebuglinkName(path); name != "" {
+	if debugName != "" {
 		dir := filepath.Dir(path)
 		for _, candidate := range []string{
-			filepath.Join(dir, name),
-			filepath.Join(dir, ".debug", name),
-			filepath.Join("/usr/lib/debug", dir, name),
+			filepath.Join(dir, debugName),
+			filepath.Join(dir, ".debug", debugName),
+			filepath.Join("/usr/lib/debug", dir, debugName),
 		} {
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 				return candidate
@@ -188,6 +199,10 @@ func readBuildID(path string) string {
 		return ""
 	}
 	defer file.Close()
+	return readBuildIDFromELF(file)
+}
+
+func readBuildIDFromELF(file *elf.File) string {
 	section := file.Section(".note.gnu.build-id")
 	if section == nil {
 		return ""

@@ -67,6 +67,16 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		}
 	}
 	if call == nil {
+		// On PE and Mach-O (or static binaries without __libc_start_main), check
+		// whether the entry stub itself or the symbol table exposes a known main
+		// entry point.
+		if candidate := resolveEntryMainFallback(meta, dis); candidate != nil {
+			report.EntryReport.Main = candidate
+			report.EntryReport.Args = regs
+			report.EntryReport.Confidence = candidate.Confidence
+			report.EntryReport.Note = "main resolved from image metadata/symbols (no __libc_start_main stub)"
+			return report, nil
+		}
 		report.EntryReport.Confidence = "partial"
 		report.EntryReport.Note = "no __libc_start_main call found in the entry stub"
 		report.EntryReport.Args = regs
@@ -81,7 +91,11 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		Instruction: call.Text,
 	}
 	report.EntryReport.Args = regs
-	mainAddress, _ := strconv.ParseUint(strings.TrimPrefix(regs["rdi"], "0x"), 16, 64)
+	mainRaw := regs["rdi"]
+	if mainRaw == "" {
+		mainRaw = regs["edi"]
+	}
+	mainAddress, _ := strconv.ParseUint(strings.TrimPrefix(mainRaw, "0x"), 16, 64)
 	if mainAddress != 0 {
 		mainName := dis.CallTargets[fmt.Sprintf("0x%x", mainAddress)]
 		if mainName == "" {
@@ -144,15 +158,71 @@ func resolveRIPRegister(ins *schema.Instruction, text string) (ripRegister, bool
 	return ripRegister{register: register, address: address}, true
 }
 
+func resolveEntryMainFallback(meta, dis *schema.Report) *schema.MainCandidate {
+	if meta == nil {
+		return nil
+	}
+	// Mach-O LC_MAIN points directly at main when no stub is present.
+	preferred := []string{"main", "_main", "wmain", "WinMain", "wWinMain", "main.main"}
+	byName := make(map[string]schema.Function, len(meta.Functions))
+	for _, fn := range meta.Functions {
+		if fn.Address != 0 && fn.Name != "" {
+			if _, exists := byName[fn.Name]; !exists {
+				byName[fn.Name] = fn
+			}
+		}
+	}
+	for _, want := range preferred {
+		if fn, ok := byName[want]; ok {
+			return &schema.MainCandidate{
+				Address: fn.Address, Name: fn.Name, Source: fn.Source,
+				Confidence: fn.Confidence, Symbol: true,
+			}
+		}
+	}
+	for _, sym := range meta.Symbols {
+		if sym.Imported || sym.Address == 0 {
+			continue
+		}
+		for _, want := range preferred {
+			if sym.Name == want {
+				return &schema.MainCandidate{
+					Address: sym.Address, Name: sym.Name, Source: "symbol",
+					Confidence: "exact", Symbol: true,
+				}
+			}
+		}
+	}
+	if dis != nil {
+		for addrHex, name := range dis.CallTargets {
+			for _, want := range preferred {
+				if name == want {
+					if addr, err := strconv.ParseUint(strings.TrimPrefix(addrHex, "0x"), 16, 64); err == nil && addr != 0 {
+						return &schema.MainCandidate{
+							Address: addr, Name: name, Source: "symbol",
+							Confidence: "exact", Symbol: true,
+						}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func simpleRegisterMove(text string) (string, string, bool) {
 	fields := strings.SplitN(text, ",", 2)
 	if len(fields) != 2 {
 		return "", "", false
 	}
-	left := strings.TrimSpace(strings.Fields(fields[0])[0])
+	parts := strings.Fields(fields[0])
+	if len(parts) < 2 {
+		return "", "", false
+	}
+	left := strings.TrimPrefix(parts[len(parts)-1], "%")
 	switch left {
 	case "rdi", "edi", "rsi", "esi", "rdx", "edx", "rcx", "ecx", "r8", "r9":
-		value := strings.TrimSpace(fields[1])
+		value := strings.TrimPrefix(strings.TrimSpace(fields[1]), "$")
 		if strings.HasPrefix(value, "0x") || value == "rsp" || value == "rbp" {
 			return left, value, true
 		}

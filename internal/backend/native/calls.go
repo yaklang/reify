@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
@@ -18,6 +19,7 @@ import (
 // reify.CallGraph, so multi-hop traversal, reverse walks and the @0xADDR focus
 // form share one decoder path with the engine CLI.
 func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	started := time.Now()
 	report := schema.New("calls")
 	report.Backend = schema.BackendYaklangReify
 	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
@@ -105,15 +107,21 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	}
 	edges = dedupeCallEdges(edges)
 
+	boundaryIndex := make(map[uint64]core.FunctionBoundary, len(boundaries))
+	for _, boundary := range boundaries {
+		if _, exists := boundaryIndex[boundary.Address]; !exists {
+			boundaryIndex[boundary.Address] = boundary
+		}
+	}
 	report.Calls = make([]schema.CallEdge, 0, len(edges))
 	for _, edge := range edges {
 		callerName := edge.CallerName
 		if callerName == "" && edge.Caller != 0 {
-			callerName = functionNameAt(boundaries, edge.Caller)
+			callerName = indexedFunctionName(boundaryIndex, edge.Caller)
 		}
 		calleeName := edge.CalleeName
 		if calleeName == "" && edge.Callee != 0 {
-			calleeName = functionNameAt(boundaries, edge.Callee)
+			calleeName = indexedFunctionName(boundaryIndex, edge.Callee)
 		}
 		kind := edge.Kind
 		if kind == "" {
@@ -139,7 +147,7 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	})
 	report.Stats.CallsTotal = len(report.Calls)
 	report.Stats.Returned = len(report.Calls)
-	report.Stats.ElapsedMS = 0
+	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
 }
 
@@ -232,6 +240,13 @@ func resolveCallFocus(boundaries []core.FunctionBoundary, focus string) (uint64,
 		return contained.Address, true, nil
 	}
 	return 0, false, fmt.Errorf("no function boundary at 0x%x and the address is not inside a recovered function; pass a function name, sub_0xADDR or an address inside a function", value)
+}
+
+func indexedFunctionName(index map[uint64]core.FunctionBoundary, address uint64) string {
+	if boundary, ok := index[address]; ok && boundary.Name != "" {
+		return boundary.Name
+	}
+	return fmt.Sprintf("sub_0x%x", address)
 }
 
 func functionNameAt(boundaries []core.FunctionBoundary, address uint64) string {
