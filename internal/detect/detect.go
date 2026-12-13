@@ -96,7 +96,7 @@ func isMachO(head []byte) bool {
 	switch magic {
 	case 0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe:
 		return true
-	case 0xcafebabe, 0xcafebabf:
+	case 0xcafebabe:
 		// Fat Mach-O and Java class share the magic. A Java class stores the
 		// minor version at 4:6 and the major version at 6:8; the major is
 		// 45..100 for every class file since JDK 1.1. A fat header stores a
@@ -104,6 +104,10 @@ func isMachO(head []byte) bool {
 		if isJavaClass(head) {
 			return false
 		}
+		count := binary.BigEndian.Uint32(head[4:8])
+		return count > 0 && count <= 64
+	case 0xcafebabf:
+		// 64-bit Mach-O fat magic is never used by Java class files.
 		count := binary.BigEndian.Uint32(head[4:8])
 		return count > 0 && count <= 64
 	}

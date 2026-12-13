@@ -8,7 +8,6 @@ import (
 
 	"github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
-	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -41,12 +40,11 @@ func Imports(ctx context.Context, path string, o Options) (*schema.Report, error
 	started := time.Now()
 	report := schema.New("imports")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	info := reify.DynamicFromArtifact(artifact)
 	byName := map[string]schema.ImportRecord{}
@@ -104,7 +102,7 @@ func Imports(ctx context.Context, path string, o Options) (*schema.Report, error
 		}
 	}
 	if o.ImportsWithPLT {
-		if boundaries, _, discoverErr := asm2lowir.Discover(artifact, asm2lowir.WithAll()); discoverErr == nil {
+		if boundaries, _, discoverErr := discoverBoundaries(ctx, artifact); discoverErr == nil {
 			for _, boundary := range boundaries {
 				if boundary.Source != core.BoundaryPLT || boundary.Name == "" {
 					continue

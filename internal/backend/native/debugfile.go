@@ -11,9 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
-	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
 
 	"github.com/yaklang/reify/schema"
@@ -78,18 +76,17 @@ func applyDebugFile(artifact *core.Artifact, o Options) {
 }
 
 func externalFunctionAddress(ctx context.Context, path string, o Options) (uint64, uint64, bool) {
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return 0, 0, false
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	for _, item := range artifact.Image.Symbols {
 		if item.Name == o.Function && item.Kind == symbol.SymbolFunction && !item.Imported {
 			return item.Address, item.Size, true
 		}
 	}
-	boundaries, _, discoverErr := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	boundaries, _, discoverErr := discoverBoundaries(ctx, artifact)
 	if discoverErr == nil {
 		for _, boundary := range boundaries {
 			if boundary.Name == o.Function {

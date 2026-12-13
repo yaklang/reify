@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
 )
 
@@ -130,6 +131,8 @@ func ParseBatchRequests(data []byte) ([]batchRequest, error) {
 // a single command uses, so a batch item is byte-identical to that command.
 func ExecuteBatch(ctx context.Context, requests []batchRequest, options BatchOptions) *schema.Report {
 	started := time.Now()
+	ctx, releaseCache := service.WithArtifactCache(ctx)
+	defer releaseCache()
 	report := schema.New("batch")
 	report.Backend = schema.BackendYaklangReify
 	limit := options.MaxRequests

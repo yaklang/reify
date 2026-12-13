@@ -16,6 +16,8 @@ var ripOperand = regexp.MustCompile(`(?i)\[rip\s*([+-])\s*(0x[0-9a-f]+|\d+)\]`)
 // x86-64 the stub loads the first argument with a RIP-relative LEA and then
 // calls __libc_start_main; other architectures return the entry fact alone.
 func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) {
+	ctx, releaseCache := EnsureArtifactCache(ctx)
+	defer releaseCache()
 	report := schema.New("entry")
 	report.Backend = schema.BackendYaklangReify
 	meta, err := Detect(ctx, path, o)

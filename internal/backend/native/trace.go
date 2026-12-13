@@ -31,12 +31,11 @@ func TraceAddress(ctx context.Context, path string, o Options) (*schema.Report, 
 		report.Fail(schema.CodeUsage, "trace requires --addr 0xADDR or --func NAME --line N")
 		return report, nil
 	}
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillImageIdentity(report, artifact)
 
 	traced, err := reify.TraceAddressInArtifact(ctx, artifact, target)

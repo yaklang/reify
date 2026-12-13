@@ -10,7 +10,6 @@ import (
 
 	"github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
-	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -22,12 +21,11 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	started := time.Now()
 	report := schema.New("calls")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 
 	direction, reverse, usageErr := callDirection(o)
@@ -48,7 +46,7 @@ func Calls(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		return report, nil
 	}
 
-	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	boundaries, _, err := discoverBoundaries(ctx, artifact)
 	if err != nil {
 		return report, mapBackendError(err)
 	}

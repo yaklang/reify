@@ -16,8 +16,16 @@ import (
 
 	"github.com/yaklang/yaklang/common/yak/reify/project"
 
+	"github.com/yaklang/reify/internal/backend/native"
 	"github.com/yaklang/reify/schema"
 )
+
+// WithArtifactCache scopes an in-process native artifact cache to ctx so
+// multi-request surfaces (MCP server, batch runner) reuse parsed images and
+// discovered function boundaries without leaking OS file handles.
+func WithArtifactCache(ctx context.Context) (context.Context, func()) {
+	return native.EnsureArtifactCache(ctx)
+}
 
 // The cache key has three layers: binary sha256, build versions, and the
 // normalized options. A rebuild changes the commit or Go version, so a stale
@@ -119,23 +127,23 @@ func cacheOptionsKeyValue(o Options) map[string]any {
 	return result
 }
 
-func reportCacheKey(command, path string, info os.FileInfo, o Options, analyzer, loader string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
+// reportCacheKey keys a report by binary content digest, command, versions, and
+// normalized options so copies or mtime bumps of the same binary share one
+// cached report file under reports/<digest>/.
+func reportCacheKey(command, digest string, o Options, analyzer, loader string) string {
+	if digest == "" {
+		return ""
 	}
 	payload := struct {
 		Schema          string
 		Command         string
-		Path            string
-		Size            int64
-		MTime           int64
+		Digest          string
 		AnalyzerVersion string
 		LoaderVersion   string
 		Options         map[string]any
 	}{
-		Schema: cacheSchema, Command: command, Path: abs, Size: info.Size(),
-		MTime: info.ModTime().UnixNano(), AnalyzerVersion: analyzer, LoaderVersion: loader,
+		Schema: cacheSchema, Command: command, Digest: digest,
+		AnalyzerVersion: analyzer, LoaderVersion: loader,
 		Options: cacheOptionsKeyValue(o),
 	}
 	raw, err := json.Marshal(payload)
@@ -161,7 +169,7 @@ func readCachedReport(path string) (*schema.Report, bool) {
 func writeCachedReport(path string, report *schema.Report) error {
 	clone := *report
 	clone.Cache = nil
-	raw, err := json.MarshalIndent(&clone, "", "  ")
+	raw, err := json.Marshal(&clone)
 	if err != nil {
 		return err
 	}
@@ -431,12 +439,9 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		abs = path
 	}
 	analyzer, loader := AnalyzerVersion(), LoaderVersion()
-	key := reportCacheKey(command, path, info, o, analyzer, loader)
-	if key == "" {
-		return run()
-	}
 	locator := locatorPath(store.Dir(), path, info)
 	digest, indexed := readLocator(locator, info)
+	key := ""
 	var hashed chan string
 	if !indexed {
 		hashed = make(chan string, 1)
@@ -447,28 +452,31 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 			}
 			hashed <- value
 		}()
-	} else if !o.Refresh {
-		reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
-		// A report is reusable only when its sidecar names the same build. A
-		// report without a sidecar has no recorded version, so it is a version
-		// mismatch and must never be served.
-		meta, metaOK := readReportMeta(reportMetaPath(reportPath))
-		if metaOK && meta.Key == key && meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
-			if cached, ok := readCachedReport(reportPath); ok {
-				// A cache entry written before the sourcemap layer has no map.
-				// A caller that asked for one must get a real rebuild, and the
-				// rebuild rewrites the same key with the map.
-				if !o.SourceMap || (cached.SourceMap != nil && cached.SourceMap.Available) {
-					if o.CacheStatus || o.SourceMap {
-						cached.Cache = &schema.CacheInfo{
-							Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
-							AnalyzerVersion: analyzer, LoaderVersion: loader,
+	} else {
+		key = reportCacheKey(command, digest, o, analyzer, loader)
+		if key != "" && !o.Refresh {
+			reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
+			// A report is reusable only when its sidecar names the same build. A
+			// report without a sidecar has no recorded version, so it is a version
+			// mismatch and must never be served.
+			meta, metaOK := readReportMeta(reportMetaPath(reportPath))
+			if metaOK && meta.Key == key && meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
+				if cached, ok := readCachedReport(reportPath); ok {
+					// A cache entry written before the sourcemap layer has no map.
+					// A caller that asked for one must get a real rebuild, and the
+					// rebuild rewrites the same key with the map.
+					if !o.SourceMap || (cached.SourceMap != nil && cached.SourceMap.Available) {
+						if o.CacheStatus || o.SourceMap {
+							cached.Cache = &schema.CacheInfo{
+								Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
+								AnalyzerVersion: analyzer, LoaderVersion: loader,
+							}
 						}
+						if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
+							cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
+						}
+						return cached
 					}
-					if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
-						cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
-					}
-					return cached
 				}
 			}
 		}
@@ -485,6 +493,10 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		if err := writeLocator(locator, path, info, digest); err != nil {
 			report.AddDiagnostic("warning", "cache_locator", fmt.Sprintf("write cache locator: %v", err))
 		}
+		key = reportCacheKey(command, digest, o, analyzer, loader)
+	}
+	if key == "" {
+		return report
 	}
 	reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
 	if o.CacheStatus || o.SourceMap {

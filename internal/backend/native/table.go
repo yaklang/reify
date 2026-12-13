@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
 
 	"github.com/yaklang/reify/schema"
@@ -18,12 +17,11 @@ import (
 func Table(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report := schema.New("table")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	fieldSpecs := o.TableFields
 	if len(fieldSpecs) == 0 && o.TableDerefString {
