@@ -137,9 +137,10 @@ type Options struct {
 	SectionsProgramHeaders bool
 	// Section selects one named executable section.
 	Section string
-	// Callers, Callees and ClassScope widen a function lift.
+	// Callers, Callees, SelfContained and ClassScope widen a function lift.
 	Callers         bool
 	Callees         bool
+	SelfContained   bool
 	ClassScope      bool
 	ClassScopeLimit int
 	// Fast and Workers control the streaming lift.
@@ -246,7 +247,12 @@ func liteLiftOptions(o Options) []reify.Option {
 }
 
 func liftOptions(o Options) []reify.Option {
-	options := []reify.Option{reify.WithRelatedOnly()}
+	var options []reify.Option
+	if o.SelfContained {
+		options = append(options, reify.WithCallees(true))
+	} else {
+		options = append(options, reify.WithRelatedOnly())
+	}
 	if o.Format != "" {
 		options = append(options, reify.WithFormat(o.Format))
 	}

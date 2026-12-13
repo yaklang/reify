@@ -140,6 +140,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	section := f.Section()
 	callers := f.Callers()
 	callees := f.Callees()
+	selfContained := f.set.Bool("self-contained", false, "source: bundle transitive internal callees into one self-contained C unit")
 	classScope := f.ClassScope()
 	classScopeLimit := f.ClassScopeLimit()
 	strictBoundary := f.StrictBoundary()
@@ -196,6 +197,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		Section:            *section,
 		Callers:            *callers,
 		Callees:            *callees,
+		SelfContained:      *selfContained,
 		ClassScope:         *classScope,
 		ClassScopeLimit:    *classScopeLimit,
 		StrictBoundary:     *strictBoundary,
