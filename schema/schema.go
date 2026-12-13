@@ -20,12 +20,14 @@ const Version = 1
 const (
 	BackendYaklangReify = "yaklang.reify"
 	BackendJavaJive     = "javajive"
+	BackendDotNet       = "reify.dotnet"
 )
 
 // Kinds classify the input.
 const (
 	KindNative    = "native"
 	KindJava      = "java"
+	KindDotNet    = "dotnet"
 	KindArchive   = "archive"
 	KindDirectory = "directory"
 	KindUnknown   = "unknown"

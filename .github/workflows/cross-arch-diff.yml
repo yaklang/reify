@@ -1,0 +1,63 @@
+name: cross-arch-diff
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+  pull_request:
+    paths:
+      - "internal/backend/native/**"
+      - "scripts/cross-arch-diff.sh"
+      - ".github/workflows/cross-arch-diff.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-arch-diff-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qemu-diff:
+    name: qemu-user differential regression (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            pkgs: ""
+          - arch: "386"
+            pkgs: "gcc-multilib"
+          - arch: arm64
+            pkgs: "gcc-aarch64-linux-gnu qemu-user-static"
+          - arch: arm
+            pkgs: "gcc-arm-linux-gnueabihf qemu-user-static"
+          - arch: riscv64
+            pkgs: "gcc-riscv64-linux-gnu qemu-user-static"
+          - arch: mips64el
+            pkgs: "gcc-mips64el-linux-gnuabi64 qemu-user-static"
+          - arch: ppc64le
+            pkgs: "gcc-powerpc64le-linux-gnu qemu-user-static"
+          - arch: s390x
+            pkgs: "gcc-s390x-linux-gnu qemu-user-static"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install cross-compiler and qemu-user-static
+        if: matrix.pkgs != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${{ matrix.pkgs }}
+
+      - name: Build reify
+        run: go build -trimpath -o bin/reify ./cmd/reify
+
+      - name: Run cross-arch differential suite
+        run: bash scripts/cross-arch-diff.sh ./bin/reify "${{ matrix.arch }}"

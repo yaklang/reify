@@ -13,6 +13,7 @@ import (
 
 	corexref "github.com/yaklang/yaklang/common/yak/reify/core/xref"
 
+	"github.com/yaklang/reify/internal/backend/dotnet"
 	"github.com/yaklang/reify/internal/backend/java"
 	"github.com/yaklang/reify/internal/backend/native"
 	"github.com/yaklang/reify/internal/detect"
@@ -119,6 +120,7 @@ type Options struct {
 	Section         string
 	Callers         bool
 	Callees         bool
+	SelfContained   bool
 	ClassScope      bool
 	ClassScopeLimit int
 	Fast            bool
@@ -267,6 +269,20 @@ func DetectUncached(ctx context.Context, path string, o Options) *schema.Report 
 		if output != nil {
 			output.Input = input
 			output.Kind = schema.KindJava
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+	case schema.KindDotNet:
+		report.Backend = schema.BackendDotNet
+		output, backendErr := dotnet.Detect(runCtx, path, dotnet.Options{
+			MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
+			FunctionLimit: o.FunctionLimit, FunctionOffset: o.FunctionOffset,
+		})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = schema.KindDotNet, "pe-dotnet"
 			report = output
 		}
 		if backendErr != nil {
@@ -433,6 +449,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		Section:            o.Section,
 		Callers:            o.Callers,
 		Callees:            o.Callees,
+		SelfContained:      o.SelfContained,
 		ClassScope:         o.ClassScope,
 		ClassScopeLimit:    o.ClassScopeLimit,
 		Fast:               o.Fast,
@@ -537,6 +554,7 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		Section:            o.Section,
 		Callers:            o.Callers,
 		Callees:            o.Callees,
+		SelfContained:      o.SelfContained,
 		ClassScope:         o.ClassScope,
 		ClassScopeLimit:    o.ClassScopeLimit,
 		Fast:               o.Fast,
@@ -689,6 +707,22 @@ func FunctionsUncached(ctx context.Context, path string, o Options) *schema.Repo
 		return fail(report, schema.CodeBackendFailed, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind == schema.KindDotNet {
+		runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
+		defer cancel()
+		output, backendErr := dotnet.Functions(runCtx, path, dotnet.Options{
+			Filter: o.Filter, FunctionLimit: o.FunctionLimit, FunctionOffset: o.FunctionOffset,
+		})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = info.Kind, info.Format
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+		return deterministic(report, o)
+	}
 	if info.Kind != schema.KindNative {
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("functions needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
@@ -734,6 +768,22 @@ func SectionsUncached(ctx context.Context, path string, o Options) *schema.Repor
 		return fail(report, schema.CodeBackendFailed, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind == schema.KindDotNet {
+		runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
+		defer cancel()
+		output, backendErr := dotnet.Sections(runCtx, path, dotnet.Options{
+			ListLimit: o.ListLimit, ListOffset: o.ListOffset,
+		})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = info.Kind, info.Format
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+		return deterministic(report, o)
+	}
 	if info.Kind != schema.KindNative {
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("sections needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
@@ -770,6 +820,22 @@ func ImportsUncached(ctx context.Context, path string, o Options) *schema.Report
 		return fail(report, schema.CodeBackendFailed, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind == schema.KindDotNet {
+		runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+		defer cancel()
+		output, backendErr := dotnet.Imports(runCtx, path, dotnet.Options{
+			ListLimit: o.ListLimit, ListOffset: o.ListOffset,
+		})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = info.Kind, info.Format
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+		return deterministic(report, o)
+	}
 	if info.Kind != schema.KindNative {
 		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("imports needs a native image"))
 	}
@@ -1003,6 +1069,22 @@ func StringsUncached(ctx context.Context, path string, o Options) *schema.Report
 		return fail(report, schema.CodeBackendFailed, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind == schema.KindDotNet {
+		runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+		defer cancel()
+		output, backendErr := dotnet.Strings(runCtx, path, dotnet.Options{
+			StringsMinLen: o.StringsMinLen, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
+		})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = info.Kind, info.Format
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+		return deterministic(report, o)
+	}
 	if info.Kind != schema.KindNative {
 		return fail(report, schema.CodeUnsupportedInput, fmt.Errorf("strings needs a native image"))
 	}
@@ -1322,6 +1404,18 @@ func EntryUncached(ctx context.Context, path string, o Options) *schema.Report {
 	report.Input = input
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
+	}
+	if info, cerr := detect.Classify(path); cerr == nil && info.Kind == schema.KindDotNet {
+		output, backendErr := dotnet.Entry(ctx, path, dotnet.Options{})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = info.Kind, info.Format
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+		return deterministic(report, o)
 	}
 	output, backendErr := native.Entry(ctx, path, native.Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,

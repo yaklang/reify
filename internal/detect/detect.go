@@ -57,6 +57,9 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 		return Info{Kind: schema.KindNative, Format: "elf"}, nil
 	case len(head) >= 2 && head[0] == 'M' && head[1] == 'Z':
 		if isPE(r) {
+			if isManagedPE(r) {
+				return Info{Kind: schema.KindDotNet, Format: "pe-dotnet"}, nil
+			}
 			return Info{Kind: schema.KindNative, Format: "pe"}, nil
 		}
 		return Info{Kind: schema.KindNative, Format: "mz", Note: "MZ image without a PE header"}, nil
@@ -143,6 +146,47 @@ func isPE(r io.ReaderAt) bool {
 		return false
 	}
 	return string(sig[:]) == "PE\x00\x00"
+}
+
+// isManagedPE reports whether a PE image carries a non-empty CLR / COM
+// Descriptor data directory (DataDirectory[14], ECMA-335 CLI header).
+func isManagedPE(r io.ReaderAt) bool {
+	var off [4]byte
+	if _, err := r.ReadAt(off[:], 0x3c); err != nil {
+		return false
+	}
+	pePos := int64(binary.LittleEndian.Uint32(off[:]))
+	// Optional header starts immediately after 4-byte signature + 20-byte COFF file header.
+	var optHead [240]byte
+	n, err := r.ReadAt(optHead[:], pePos+24)
+	if err != nil && err != io.EOF {
+		return false
+	}
+	if n < 2 {
+		return false
+	}
+	magic := binary.LittleEndian.Uint16(optHead[0:2])
+	var ddCountOff, dd14Off int
+	switch magic {
+	case 0x10b: // PE32
+		ddCountOff = 92
+		dd14Off = 96 + 14*8
+	case 0x20b: // PE32+
+		ddCountOff = 108
+		dd14Off = 112 + 14*8
+	default:
+		return false
+	}
+	if n < dd14Off+8 {
+		return false
+	}
+	numDD := binary.LittleEndian.Uint32(optHead[ddCountOff : ddCountOff+4])
+	if numDD <= 14 {
+		return false
+	}
+	cliRVA := binary.LittleEndian.Uint32(optHead[dd14Off : dd14Off+4])
+	cliSize := binary.LittleEndian.Uint32(optHead[dd14Off+4 : dd14Off+8])
+	return cliRVA != 0 && cliSize >= 72
 }
 
 func isMachO(head []byte) bool {
