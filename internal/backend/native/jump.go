@@ -13,24 +13,45 @@ import (
 
 var (
 	attRIPPattern      = regexp.MustCompile(`(?i)([+-]?(?:0x[0-9a-f]+|\d+))\(%rip\)`)
-	intelRegJump       = regexp.MustCompile(`(?i)^jmp\s+(?:qword\s+ptr\s+)?(r[a-z0-9]{1,2}|e[a-z]{2})$`)
-	intelMemJump       = regexp.MustCompile(`(?i)^jmp\s+(?:qword\s+ptr\s+)?\[(.+)\]$`)
-	intelLEARIP        = regexp.MustCompile(`(?i)^lea\s+([a-z0-9]+),\s*(?:qword\s+ptr\s+)?\[rip\s*([+-]\s*(?:0x[0-9a-f]+|\d+))\]`)
+	intelRegJump       = regexp.MustCompile(`(?i)^jmp\s+(?:(?:qword|dword)\s+ptr\s+)?(r[a-z0-9]{1,2}|e[a-z]{2})$`)
+	intelMemJump       = regexp.MustCompile(`(?i)^jmp\s+(?:(?:qword|dword)\s+ptr\s+)?\[(.+)\]$`)
+	intelLEARIP        = regexp.MustCompile(`(?i)^lea\s+([a-z0-9]+),\s*(?:(?:qword|dword)\s+ptr\s+)?\[rip\s*([+-]\s*(?:0x[0-9a-f]+|\d+))\]`)
 	attLEARIP          = regexp.MustCompile(`(?i)^leaq?\s+([+-]?(?:0x[0-9a-f]+|\d+))\(%rip\),\s*%([a-z0-9]+)`)
 	intelRelLoad       = regexp.MustCompile(`(?i)^movsx[dq]?\s+[a-z0-9]+,\s*(?:dword\s+ptr\s+)?\[([^\]]+)\]`)
+	intelAbsLoad32     = regexp.MustCompile(`(?i)^mov\s+(e[a-z]{2}),\s*(?:dword\s+ptr\s+)?\[([^\]]+)\]`)
 	attRelLoad         = regexp.MustCompile(`(?i)^movslq\s+\(([^)]+)\)`)
 	cmpImmPattern      = regexp.MustCompile(`(?i)^cmp[bwlq]?\s+(.+)$`)
-	conditionalJumpPat = regexp.MustCompile(`(?i)^(ja|jnbe|jae|jnb|jg|jnle|jge|jnl)\b`)
+	movRegImmPattern   = regexp.MustCompile(`(?i)^mov\s+([a-z0-9]+),\s*(0x[0-9a-f]+|\d+)$`)
+	conditionalJumpPat = regexp.MustCompile(`(?i)^(ja|jnbe|jae|jnb|jg|jnle|jge|jnl|jb|jnae|jbe|jna)\b`)
+
+	// ARM64 jump-table patterns:
+	//   Clang: adrp xT, .+0x...; add xT, xT, #imm; adr xB, .+0x...; ldrb/ldrh/ldrsw wO, [xT, xI]; add xB, xB, xO, lsl #2; br xB
+	//   Go:    adrp xT, .+0x...; add xT, xT, #imm; ldr xD, [xT, xI, lsl #3]; br xD
+	//   GCC:   adrp xT, ...; add xT, xT, #imm; ldrsw xO, [xT, xI, lsl #2]; add xD, xT, xO; br xD
+	arm64BranchReg  = regexp.MustCompile(`(?i)^br\s+(x\d+)$`)
+	arm64ADRP       = regexp.MustCompile(`(?i)^adrp\s+(x\d+),\s*(.+)$`)
+	arm64ADR        = regexp.MustCompile(`(?i)^adr\s+(x\d+),\s*(.+)$`)
+	arm64AddImm     = regexp.MustCompile(`(?i)^add\s+(x\d+),\s*(x\d+),\s*#?(0x[0-9a-f]+|\d+)$`)
+	arm64AddShift   = regexp.MustCompile(`(?i)^add\s+(x\d+),\s*(x\d+),\s*([xw]\d+)(?:,\s*(?:lsl|sxtw|uxtw|sxtx|uxtx)\s*#?(0x[0-9a-f]+|\d+))?$`)
+	arm64TableLoad  = regexp.MustCompile(`(?i)^(ldrb|ldrsb|ldrh|ldrsh|ldrsw|ldr)\s+([xw]\d+),\s*\[(x\d+)\s*,\s*([xw]\d+)(?:,\s*(?:lsl|uxtw|sxtw)\s*#?(0x[0-9a-f]+|\d+))?\]$`)
+	arm64CmpImm     = regexp.MustCompile(`(?i)^cmp\s+[xw]\d+,\s*#?(0x[0-9a-f]+|\d+)$`)
+	arm64BranchCond = regexp.MustCompile(`(?i)^b\.(hi|hs|cs|gt|ge)\b`)
 )
 
-// fillJumpTables recognizes common x86-64 switch dispatch forms in both Intel
-// and AT&T syntax:
-//   - Relative 32-bit entry tables:
-//     Intel: lea reg, [rip+disp]; movsxd idx, dword ptr [reg+idx*4]; add idx, reg; jmp idx
-//     AT&T:  leaq disp(%rip), %reg; movslq (%reg,%idx,4), %idx; add %reg, %idx; jmp *%idx
-//   - Direct pointer tables:
-//     Intel: jmp qword ptr [rip+disp] / jmp qword ptr [base+idx*8]
-//     AT&T:  jmp *disp(%rip) / jmp *disp(,%idx,8)
+type jumpTableDecode struct {
+	relative bool
+	baseAddr uint64
+	signed   bool
+	shift    uint
+}
+
+// fillJumpTables recognizes common x86-64, x86-32, and ARM64 switch dispatch
+// forms (both Intel and AT&T syntax for x86):
+//   - x86-64 relative 32-bit PIC tables (lea [rip+disp]; movsxd; add; jmp)
+//   - x86-64 direct 64-bit pointer tables (jmp qword ptr [base+idx*8])
+//   - x86-32 direct 32-bit pointer tables (jmp dword ptr [idx*4+disp] / mov reg, [idx*4+disp]; jmp reg)
+//   - ARM64 byte/halfword/word relative offset tables (adrp+add; adr; ldrb/ldrh/ldrsw; add ..., lsl #N; br)
+//   - ARM64 direct 64-bit pointer tables (adrp+add; ldr xD, [xT, xI, lsl #3]; br xD)
 //
 // A table is marked resolved only when the entry count and every target could
 // be read from file-backed bytes.
@@ -38,7 +59,16 @@ func fillJumpTables(report *schema.Report, artifact *core.Artifact) {
 	if report == nil || artifact == nil || artifact.Image == nil {
 		return
 	}
+	if artifact.Target.Architecture == core.ArchARM64 {
+		fillARM64JumpTables(report, artifact)
+		return
+	}
+	fillX86JumpTables(report, artifact)
+}
+
+func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 	instructions := report.Instructions
+	is32 := artifact.Target.Bits == 32
 	for index, instruction := range instructions {
 		text := strings.TrimSpace(instruction.Text)
 		lower := strings.ToLower(text)
@@ -46,17 +76,47 @@ func fillJumpTables(report *schema.Report, artifact *core.Artifact) {
 			continue
 		}
 		table := schema.JumpTable{Site: instruction.Address, EntrySize: 8}
+		decode := jumpTableDecode{relative: false}
+		if is32 {
+			table.EntrySize = 4
+		}
 		if address, ok := ripTargetAnySyntax(instruction, text); ok {
 			table.TableAddress = address
 		}
+		if match := intelMemJump.FindStringSubmatch(text); match != nil {
+			expr := match[1]
+			if addr, ok := extractTableAddressFromMem(instruction, text, expr); ok && table.TableAddress == 0 {
+				table.TableAddress = addr
+			}
+			if is32 || strings.Contains(lower, "dword ptr") || strings.Contains(expr, "*4") {
+				table.EntrySize = 4
+				decode.relative = false
+			}
+		}
 		var baseReg string
 		inclusiveBound := true
-		for back := index - 1; back >= 0 && back >= index-16; back-- {
+		regImms := map[string]uint64{}
+		var pendingCmpRegs []string
+		// Pre-collect immediate loads in the window so `mov edx, 0xb; cmp edx, ecx` resolves.
+		windowStart := index - 20
+		if windowStart < 0 {
+			windowStart = 0
+		}
+		for i := windowStart; i < index; i++ {
+			if m := movRegImmPattern.FindStringSubmatch(strings.TrimSpace(instructions[i].Text)); m != nil {
+				if v, ok := parseUintAuto(m[2]); ok && v < 1<<20 {
+					regImms[strings.ToLower(m[1])] = v
+				}
+			}
+		}
+		for back := index - 1; back >= windowStart; back-- {
 			prev := strings.TrimSpace(instructions[back].Text)
 			prevLower := strings.ToLower(prev)
 			if match := intelRelLoad.FindStringSubmatch(prev); match != nil {
 				if strings.Contains(match[1], "*4") {
 					table.EntrySize = 4
+					decode.relative = true
+					decode.signed = true
 				}
 				if addr, ok := extractTableAddressFromMem(instructions[back], prev, match[1]); ok && table.TableAddress == 0 {
 					table.TableAddress = addr
@@ -64,6 +124,16 @@ func fillJumpTables(report *schema.Report, artifact *core.Artifact) {
 			} else if match := attRelLoad.FindStringSubmatch(prev); match != nil {
 				if strings.Contains(match[1], ",4") {
 					table.EntrySize = 4
+					decode.relative = true
+					decode.signed = true
+				}
+			} else if is32 && table.TableAddress == 0 {
+				if match := intelAbsLoad32.FindStringSubmatch(prev); match != nil && strings.Contains(match[2], "*4") {
+					if addr, ok := extractTableAddressFromMem(instructions[back], prev, match[2]); ok {
+						table.TableAddress = addr
+						table.EntrySize = 4
+						decode.relative = false
+					}
 				}
 			}
 			if match := intelLEARIP.FindStringSubmatch(prev); match != nil {
@@ -89,7 +159,7 @@ func fillJumpTables(report *schema.Report, artifact *core.Artifact) {
 				switch match[1] {
 				case "jae", "jnb", "jge", "jnl":
 					inclusiveBound = false
-				case "ja", "jnbe", "jg", "jnle":
+				case "ja", "jnbe", "jg", "jnle", "jb", "jnae":
 					inclusiveBound = true
 				}
 			}
@@ -102,24 +172,248 @@ func fillJumpTables(report *schema.Report, artifact *core.Artifact) {
 					if count > 0 {
 						table.Count = count
 					}
+				} else if m := cmpImmPattern.FindStringSubmatch(prevLower); m != nil {
+					parts := strings.Split(m[1], ",")
+					for _, p := range parts {
+						reg := strings.TrimSpace(p)
+						if bound, ok := regImms[reg]; ok {
+							pendingCmpRegs = append(pendingCmpRegs, reg)
+							count := int(bound)
+							if inclusiveBound {
+								count++
+							}
+							if count > 0 {
+								table.Count = count
+								break
+							}
+						}
+					}
 				}
 			}
 		}
+		_ = pendingCmpRegs
 		if table.TableAddress == 0 {
 			continue
+		}
+		if decode.relative && decode.baseAddr == 0 {
+			decode.baseAddr = table.TableAddress
 		}
 		if table.Count == 0 {
 			table.Note = "entry count not recovered"
 			report.JumpTables = append(report.JumpTables, table)
 			continue
 		}
-		table.Targets = readJumpTargets(artifact, table)
+		table.Targets = readJumpTargets(artifact, table, decode)
 		table.Resolved = len(table.Targets) == table.Count
 		if !table.Resolved {
 			table.Note = "target table is truncated or unmapped"
 		}
 		report.JumpTables = append(report.JumpTables, table)
 	}
+}
+
+func fillARM64JumpTables(report *schema.Report, artifact *core.Artifact) {
+	instructions := report.Instructions
+	for index, instruction := range instructions {
+		text := strings.TrimSpace(instruction.Text)
+		mBr := arm64BranchReg.FindStringSubmatch(text)
+		if mBr == nil {
+			continue
+		}
+		jumpReg := strings.ToLower(mBr[1])
+		windowStart := index - 16
+		if windowStart < 0 {
+			windowStart = 0
+		}
+
+		// Track register values defined via ADRP / ADRP+ADD / ADR in forward order.
+		regAddr := make(map[string]uint64, 8)
+		for i := windowStart; i < index; i++ {
+			cur := instructions[i]
+			curText := strings.TrimSpace(cur.Text)
+			if m := arm64ADRP.FindStringSubmatch(curText); m != nil {
+				if addr, ok := parseARM64PCAddr(cur.Address, m[2], true); ok {
+					regAddr[strings.ToLower(m[1])] = addr
+				}
+				continue
+			}
+			if m := arm64ADR.FindStringSubmatch(curText); m != nil {
+				if addr, ok := parseARM64PCAddr(cur.Address, m[2], false); ok {
+					regAddr[strings.ToLower(m[1])] = addr
+				}
+				continue
+			}
+			if m := arm64AddImm.FindStringSubmatch(curText); m != nil {
+				dst := strings.ToLower(m[1])
+				src := strings.ToLower(m[2])
+				if base, ok := regAddr[src]; ok {
+					if imm, okImm := parseUintAuto(m[3]); okImm {
+						regAddr[dst] = base + imm
+					}
+				}
+			}
+		}
+
+		var (
+			table      = schema.JumpTable{Site: instruction.Address}
+			decode     jumpTableDecode
+			offsetReg  string
+			baseReg    string
+			tableReg   string
+			loadFound  bool
+			inclusive  = true
+			boundFound bool
+		)
+		// Walk backward from `br xD` to find the add (optional), load, and cmp+b.cond.
+		for back := index - 1; back >= windowStart; back-- {
+			prev := strings.TrimSpace(instructions[back].Text)
+			if !loadFound && offsetReg == "" {
+				if m := arm64AddShift.FindStringSubmatch(prev); m != nil && strings.EqualFold(m[1], jumpReg) {
+					baseReg = strings.ToLower(m[2])
+					offsetReg = arm64CanonicalReg(m[3])
+					decode.relative = true
+					if m[4] != "" {
+						if sh, ok := parseUintAuto(m[4]); ok && sh <= 8 {
+							decode.shift = uint(sh)
+						}
+					}
+					if addr, ok := regAddr[baseReg]; ok {
+						decode.baseAddr = addr
+					}
+					continue
+				}
+			}
+			if !loadFound {
+				if m := arm64TableLoad.FindStringSubmatch(prev); m != nil {
+					op := strings.ToLower(m[1])
+					dstReg := arm64CanonicalReg(m[2])
+					srcTableReg := strings.ToLower(m[3])
+					if (offsetReg != "" && dstReg == offsetReg) || (offsetReg == "" && dstReg == jumpReg) {
+						loadFound = true
+						tableReg = srcTableReg
+						switch op {
+						case "ldrb":
+							table.EntrySize = 1
+							decode.signed = false
+						case "ldrsb":
+							table.EntrySize = 1
+							decode.signed = true
+						case "ldrh":
+							table.EntrySize = 2
+							decode.signed = false
+						case "ldrsh":
+							table.EntrySize = 2
+							decode.signed = true
+						case "ldrsw":
+							table.EntrySize = 4
+							decode.signed = true
+						case "ldr":
+							if strings.HasPrefix(strings.ToLower(m[2]), "w") {
+								table.EntrySize = 4
+								decode.signed = false
+							} else {
+								table.EntrySize = 8
+								decode.relative = false
+							}
+						}
+						if addr, ok := regAddr[tableReg]; ok {
+							table.TableAddress = addr
+						}
+						continue
+					}
+				}
+			}
+			if m := arm64BranchCond.FindStringSubmatch(prev); m != nil {
+				switch strings.ToLower(m[1]) {
+				case "hs", "cs", "ge":
+					inclusive = false
+				case "hi", "gt":
+					inclusive = true
+				}
+				continue
+			}
+			if !boundFound {
+				if m := arm64CmpImm.FindStringSubmatch(prev); m != nil {
+					if bound, ok := parseUintAuto(m[1]); ok && bound < 1<<20 {
+						count := int(bound)
+						if inclusive {
+							count++
+						}
+						if count > 0 {
+							table.Count = count
+							boundFound = true
+						}
+					}
+				}
+			}
+		}
+
+		if !loadFound || table.TableAddress == 0 || table.EntrySize == 0 {
+			continue
+		}
+		if decode.relative && decode.baseAddr == 0 {
+			decode.baseAddr = table.TableAddress
+		}
+		if table.Count == 0 {
+			table.Note = "entry count not recovered"
+			report.JumpTables = append(report.JumpTables, table)
+			continue
+		}
+		table.Targets = readJumpTargets(artifact, table, decode)
+		table.Resolved = len(table.Targets) == table.Count
+		if !table.Resolved {
+			table.Note = "target table is truncated or unmapped"
+		}
+		report.JumpTables = append(report.JumpTables, table)
+	}
+}
+
+func arm64CanonicalReg(reg string) string {
+	lower := strings.ToLower(strings.TrimSpace(reg))
+	if strings.HasPrefix(lower, "w") {
+		return "x" + lower[1:]
+	}
+	return lower
+}
+
+func parseARM64PCAddr(pc uint64, expr string, pageAligned bool) (uint64, bool) {
+	expr = strings.TrimSpace(expr)
+	base := pc
+	if pageAligned {
+		base = pc &^ 0xfff
+	}
+	if strings.HasPrefix(expr, ".+") || strings.HasPrefix(expr, ".-") {
+		sign := int64(1)
+		rest := expr[2:]
+		if expr[1] == '-' {
+			sign = -1
+		}
+		mag, ok := parseUintAuto(rest)
+		if !ok {
+			return 0, false
+		}
+		return uint64(int64(base) + sign*int64(mag)), true
+	}
+	if expr == "." {
+		return base, true
+	}
+	if strings.HasPrefix(expr, "0x") || strings.HasPrefix(expr, "0X") {
+		return parseUintAuto(expr)
+	}
+	return 0, false
+}
+
+func parseUintAuto(text string) (uint64, bool) {
+	text = strings.TrimSpace(strings.Trim(text, ",#$()"))
+	if text == "" {
+		return 0, false
+	}
+	if strings.HasPrefix(text, "0x") || strings.HasPrefix(text, "0X") {
+		v, err := strconv.ParseUint(text[2:], 16, 64)
+		return v, err == nil
+	}
+	v, err := strconv.ParseUint(text, 10, 64)
+	return v, err == nil
 }
 
 func isIndirectJump(lower string) bool {
@@ -175,7 +469,7 @@ func extractTableAddressFromMem(instruction schema.Instruction, text, expr strin
 	return 0, false
 }
 
-func readJumpTargets(artifact *core.Artifact, table schema.JumpTable) []uint64 {
+func readJumpTargets(artifact *core.Artifact, table schema.JumpTable, decode jumpTableDecode) []uint64 {
 	total := uint64(table.EntrySize * table.Count)
 	region, err := artifact.RegionAt(table.TableAddress, total)
 	if err != nil {
@@ -192,9 +486,34 @@ func readJumpTargets(artifact *core.Artifact, table schema.JumpTable) []uint64 {
 	result := make([]uint64, 0, table.Count)
 	for offset := 0; offset+table.EntrySize <= len(data); offset += table.EntrySize {
 		switch table.EntrySize {
+		case 1:
+			var delta int64
+			if decode.signed {
+				delta = int64(int8(data[offset]))
+			} else {
+				delta = int64(data[offset])
+			}
+			result = append(result, uint64(int64(decode.baseAddr)+(delta<<decode.shift)))
+		case 2:
+			var delta int64
+			if decode.signed {
+				delta = int64(int16(order.Uint16(data[offset:])))
+			} else {
+				delta = int64(order.Uint16(data[offset:]))
+			}
+			result = append(result, uint64(int64(decode.baseAddr)+(delta<<decode.shift)))
 		case 4:
-			value := int64(int32(order.Uint32(data[offset:])))
-			result = append(result, uint64(int64(table.TableAddress)+value))
+			if decode.relative {
+				var delta int64
+				if decode.signed {
+					delta = int64(int32(order.Uint32(data[offset:])))
+				} else {
+					delta = int64(order.Uint32(data[offset:]))
+				}
+				result = append(result, uint64(int64(decode.baseAddr)+(delta<<decode.shift)))
+			} else {
+				result = append(result, uint64(order.Uint32(data[offset:])))
+			}
 		case 8:
 			result = append(result, order.Uint64(data[offset:]))
 		}
