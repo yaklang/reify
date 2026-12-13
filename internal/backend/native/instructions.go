@@ -1,6 +1,7 @@
 package native
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"sort"
@@ -8,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/yaklang/yaklang/common/yak/reify/core"
-	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -25,17 +25,27 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 // fillInstructionsWithBoundaries avoids re-running boundary discovery when the
 // caller already has the discovered boundary table.
 func fillInstructionsWithBoundaries(report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool, boundaries []core.FunctionBoundary) {
+	fillInstructionsWithContext(context.Background(), report, artifact, text, annotate, annotateOnly, boundaries)
+}
+
+func fillInstructionsWithContext(ctx context.Context, report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool, boundaries []core.FunctionBoundary) {
 	if report == nil || text == "" {
 		return
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	saved := len(report.Instructions)
-	fillInstructionsCore(report, artifact, text, annotate, annotateOnly)
+	fillInstructionsCore(ctx, report, artifact, text, annotate, annotateOnly)
+	if ctx.Err() != nil {
+		return
+	}
 	if len(report.Instructions) > saved {
-		fillInstructionFunctionsWithBoundaries(report, artifact, boundaries)
+		fillInstructionFunctionsWithContext(ctx, report, artifact, boundaries)
 	}
 }
 
-func fillInstructionsCore(report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool) {
+func fillInstructionsCore(ctx context.Context, report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool) {
 	selected := make(map[string]bool)
 	for _, item := range strings.Split(annotate, ",") {
 		item = strings.ToLower(strings.TrimSpace(item))
@@ -67,7 +77,10 @@ func fillInstructionsCore(report *schema.Report, artifact *core.Artifact, text, 
 			}
 		}
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for lineIdx, line := range strings.Split(text, "\n") {
+		if lineIdx&255 == 0 && ctx.Err() != nil {
+			return
+		}
 		fields := strings.Fields(line)
 		if len(fields) < 2 || !strings.HasPrefix(strings.ToLower(fields[0]), "0x") {
 			continue
@@ -179,25 +192,34 @@ func fillAnnotationOnly(report *schema.Report) {
 }
 
 func fillInstructionFunctions(report *schema.Report, artifact *core.Artifact) {
-	fillInstructionFunctionsWithBoundaries(report, artifact, nil)
+	fillInstructionFunctionsWithContext(context.Background(), report, artifact, nil)
 }
 
-func fillInstructionFunctionsWithBoundaries(report *schema.Report, artifact *core.Artifact, provided []core.FunctionBoundary) {
+func fillInstructionFunctionsWithContext(ctx context.Context, report *schema.Report, artifact *core.Artifact, provided []core.FunctionBoundary) {
 	if report == nil || artifact == nil || len(report.Instructions) == 0 {
 		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	var boundaries []core.FunctionBoundary
 	if len(provided) > 0 {
 		boundaries = append([]core.FunctionBoundary(nil), provided...)
 	} else {
-		discovered, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+		discovered, _, err := discoverBoundaries(ctx, artifact)
 		if err != nil || len(discovered) == 0 {
 			return
 		}
 		boundaries = discovered
 	}
+	if ctx.Err() != nil {
+		return
+	}
 	sort.Slice(boundaries, func(i, j int) bool { return boundaries[i].Address < boundaries[j].Address })
 	for index := range report.Instructions {
+		if index&1023 == 0 && ctx.Err() != nil {
+			return
+		}
 		instruction := &report.Instructions[index]
 		pos := sort.Search(len(boundaries), func(i int) bool { return boundaries[i].Address > instruction.Address })
 		for candidate := pos - 1; candidate >= 0; candidate-- {

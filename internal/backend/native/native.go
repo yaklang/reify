@@ -360,7 +360,13 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	defer release()
 
 	fillArtifact(report, artifact, o)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	fillPacking(ctx, report, artifact)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	report.Stats.ImportsTotal = dynamicImportTotal(artifact)
 	fillRelocations(report, artifact)
 	if o.DebuglinkVerify && report.Debuglink != nil {
@@ -370,6 +376,9 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 		report.Functions = []schema.Function{}
 	} else {
 		fillFunctionBoundariesWithContext(ctx, report, artifact, o)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	// Detect's primary list is symbols; keep returned/total aligned with it.
 	report.Stats.Returned = report.Stats.SymbolsReturned
@@ -710,10 +719,16 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	var disasmBoundaries []core.FunctionBoundary
 	if o.IncludeCallTargets {
 		disasmBoundaries = fillCallTargetsWithContext(ctx, report, result.Artifact)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	report.Disassembly = result.Assembly
 	report.Stats.Instructions = result.Instructions
-	fillInstructionsWithBoundaries(report, result.Artifact, result.Assembly, o.Annotate, o.AnnotateOnly, disasmBoundaries)
+	fillInstructionsWithContext(ctx, report, result.Artifact, result.Assembly, o.Annotate, o.AnnotateOnly, disasmBoundaries)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	if o.AnnotateOnly {
 		fillAnnotationOnly(report)
 		report.Stats.Instructions = len(report.Instructions)
@@ -721,6 +736,9 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	report.ResolveTargets = o.ResolveTargets
 	if o.JumpTables {
 		fillJumpTables(report, result.Artifact)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
@@ -854,11 +872,12 @@ func fillRelocations(report *schema.Report, artifact *core.Artifact) {
 		return
 	}
 	relocations := reify.RelocationsFromArtifact(artifact)
-	for _, relocation := range relocations {
-		report.Relocations = append(report.Relocations, schema.Relocation{
+	report.Relocations = make([]schema.Relocation, len(relocations))
+	for i, relocation := range relocations {
+		report.Relocations[i] = schema.Relocation{
 			Address: relocation.Address, FileOffset: relocation.FileOffset, Type: relocation.Type,
 			Symbol: relocation.Symbol, Value: relocation.Value, Section: relocation.Section,
-		})
+		}
 	}
 	report.Stats.RelocationsTotal = len(relocations)
 }
@@ -1614,6 +1633,9 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 	}
 
 	boundaries := fillFunctionBoundariesWithContext(ctx, report, artifact, o)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	if o.FunctionsCheckBoundary {
 		applyBoundaryCheck(report, boundaries, o.FunctionsCheckAddress)
 	}

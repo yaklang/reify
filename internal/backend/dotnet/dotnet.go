@@ -96,6 +96,9 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	report.Kind = schema.KindDotNet
 	report.Format = "pe-dotnet"
 
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	asm, err := parseAssembly(path)
 	if err != nil {
 		return report, err
@@ -137,6 +140,9 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 	report.Kind = schema.KindDotNet
 	report.Format = "pe-dotnet"
 
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	asm, err := parseAssembly(path)
 	if err != nil {
 		return report, err
@@ -178,6 +184,9 @@ func Sections(ctx context.Context, path string, o Options) (*schema.Report, erro
 	report.Kind = schema.KindDotNet
 	report.Format = "pe-dotnet"
 
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	asm, err := parseAssembly(path)
 	if err != nil {
 		return report, err
@@ -204,6 +213,9 @@ func Imports(ctx context.Context, path string, o Options) (*schema.Report, error
 	report.Kind = schema.KindDotNet
 	report.Format = "pe-dotnet"
 
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	asm, err := parseAssembly(path)
 	if err != nil {
 		return report, err
@@ -261,6 +273,9 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	report.Kind = schema.KindDotNet
 	report.Format = "pe-dotnet"
 
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	asm, err := parseAssembly(path)
 	if err != nil {
 		return report, err
@@ -274,16 +289,21 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	var out []schema.StringRecord
 	// 1. User strings (#US): ECMA-335 compressed uint length + UTF-16LE + 1 trailer byte.
 	for off := 1; off < len(asm.usHeap); {
+		if len(out)&1023 == 0 {
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
+		}
 		n, hdrLen := readCompressedUint(asm.usHeap[off:])
 		if hdrLen == 0 || n == 0 {
 			off++
 			continue
 		}
 		dataStart := off + hdrLen
-		dataEnd := dataStart + int(n)
-		if dataEnd > len(asm.usHeap) {
+		if dataStart >= len(asm.usHeap) || uint64(n) > uint64(len(asm.usHeap)-dataStart) {
 			break
 		}
+		dataEnd := dataStart + int(n)
 		raw := asm.usHeap[dataStart:dataEnd]
 		if len(raw) >= 3 {
 			byteLen := len(raw) - 1 // trailing terminal byte
@@ -310,6 +330,11 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	}
 	// 2. Metadata identifier strings (#Strings): null-terminated UTF-8.
 	for off := 1; off < len(asm.stringsHeap); {
+		if len(out)&1023 == 0 {
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
+		}
 		end := off
 		for end < len(asm.stringsHeap) && asm.stringsHeap[end] != 0 {
 			end++
@@ -353,6 +378,9 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	report.Kind = schema.KindDotNet
 	report.Format = "pe-dotnet"
 
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	asm, err := parseAssembly(path)
 	if err != nil {
 		return report, err
@@ -856,13 +884,14 @@ func (a *assembly) parseTables(stream []byte) {
 			continue
 		}
 		rs := rowSize(tbl)
-		if rs < 0 {
+		if rs <= 0 {
 			break // unknown table id; stop advancing further tables
 		}
-		totalBytes := int(a.rowCounts[tbl]) * rs
-		if pos+totalBytes > len(stream) {
+		totalBytes64 := uint64(a.rowCounts[tbl]) * uint64(rs)
+		if totalBytes64 > uint64(len(stream)-pos) {
 			break
 		}
+		totalBytes := int(totalBytes64)
 		a.rowSizes[tbl] = rs
 		a.tables[tbl] = stream[pos : pos+totalBytes]
 		pos += totalBytes
@@ -989,21 +1018,34 @@ func (a *assembly) parseTables(stream []byte) {
 	}
 
 	// Map each MethodDef to its owning TypeDef via MethodList ranges.
+	// Valid ECMA-335 MethodList indices are non-decreasing; track a monotonic
+	// high-water mark so corrupted or overlapping ranges stay O(T + M) instead
+	// of degrading into O(T * M).
+	highWater := 1
 	for i, td := range a.types {
 		start := int(td.methodList)
-		if start < 1 {
+		if start < highWater {
+			start = highWater
+		}
+		if start > len(a.methods) {
 			continue
 		}
 		end := len(a.methods) + 1
 		if i+1 < len(a.types) && int(a.types[i+1].methodList) >= start {
 			end = int(a.types[i+1].methodList)
 		}
+		if end > len(a.methods)+1 {
+			end = len(a.methods) + 1
+		}
 		owner := td.name
 		if td.namespace != "" {
 			owner = td.namespace + "." + td.name
 		}
-		for m := start; m < end && m <= len(a.methods); m++ {
+		for m := start; m < end; m++ {
 			a.methods[m-1].owner = owner
+		}
+		if end > highWater {
+			highWater = end
 		}
 	}
 }

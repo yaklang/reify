@@ -2,8 +2,10 @@ package native
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -33,10 +35,10 @@ type cachedArtifactEntry struct {
 	evicted  bool
 	order    uint64
 
-	boundOnce  sync.Once
+	boundMu    sync.Mutex
+	boundDone  bool
 	boundaries []core.FunctionBoundary
 	boundStats core.BoundaryStats
-	boundErr   error
 }
 
 // ArtifactCache keeps parsed *core.Artifact handles and their discovered
@@ -255,22 +257,90 @@ func (c *ArtifactCache) evictLocked() []*core.Artifact {
 	return toClose
 }
 
-func (c *ArtifactCache) discover(artifact *core.Artifact) ([]core.FunctionBoundary, core.BoundaryStats, error) {
+type contextBoundaryDiscoverer interface {
+	DiscoverBoundariesWithContext(ctx context.Context, reader *core.ByteReader, hints core.BoundaryHints, image *core.Image) (core.BoundaryResult, error)
+}
+
+func discoverBoundariesDirect(ctx context.Context, artifact *core.Artifact) ([]core.FunctionBoundary, core.BoundaryStats, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, core.BoundaryStats{}, err
+		}
+	}
+	if artifact == nil {
+		return nil, core.BoundaryStats{}, errors.New("asm2lowir: nil artifact")
+	}
+	if cd, ok := any(artifact.Parser).(contextBoundaryDiscoverer); ok && artifact.Hints != nil {
+		res, err := cd.DiscoverBoundariesWithContext(ctx, artifact.Reader, *artifact.Hints, artifact.Image)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, core.BoundaryStats{}, err
+			}
+			return asm2lowir.Discover(artifact, asm2lowir.WithAll())
+		}
+		if len(res.Functions) > 0 {
+			clipLocalPLTOverlaps(res.Functions)
+			for i := range res.Functions {
+				res.Functions[i].Confidence = core.ConfidenceForSource(res.Functions[i].Source)
+			}
+			return res.Functions, res.Stats, nil
+		}
+	}
+	return asm2lowir.Discover(artifact, asm2lowir.WithAll())
+}
+
+func clipLocalPLTOverlaps(boundaries []core.FunctionBoundary) {
+	var starts []uint64
+	for _, b := range boundaries {
+		if b.Source == core.BoundaryPLT && b.Size > 0 {
+			starts = append(starts, b.Address)
+		}
+	}
+	if len(starts) == 0 {
+		return
+	}
+	sort.Slice(starts, func(i, j int) bool { return starts[i] < starts[j] })
+	for i := range boundaries {
+		b := &boundaries[i]
+		if b.Source == core.BoundaryPLT || b.Size == 0 {
+			continue
+		}
+		end := b.Address + b.Size
+		pos := sort.Search(len(starts), func(k int) bool { return starts[k] > b.Address })
+		if pos < len(starts) && starts[pos] < end {
+			b.Size = starts[pos] - b.Address
+		}
+	}
+}
+
+func (c *ArtifactCache) discover(ctx context.Context, artifact *core.Artifact) ([]core.FunctionBoundary, core.BoundaryStats, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, core.BoundaryStats{}, err
+		}
+	}
 	c.mu.Lock()
 	entry := c.byPtr[artifact]
 	c.mu.Unlock()
 	if entry == nil {
-		return asm2lowir.Discover(artifact, asm2lowir.WithAll())
+		return discoverBoundariesDirect(ctx, artifact)
 	}
-	entry.boundOnce.Do(func() {
-		entry.boundaries, entry.boundStats, entry.boundErr = asm2lowir.Discover(artifact, asm2lowir.WithAll())
-	})
-	if entry.boundErr != nil {
-		return nil, core.BoundaryStats{}, entry.boundErr
+	entry.boundMu.Lock()
+	if !entry.boundDone {
+		boundaries, stats, err := discoverBoundariesDirect(ctx, artifact)
+		if err != nil {
+			entry.boundMu.Unlock()
+			return nil, core.BoundaryStats{}, err
+		}
+		entry.boundaries = boundaries
+		entry.boundStats = stats
+		entry.boundDone = true
 	}
 	cloned := make([]core.FunctionBoundary, len(entry.boundaries))
 	copy(cloned, entry.boundaries)
-	return cloned, entry.boundStats, nil
+	stats := entry.boundStats
+	entry.boundMu.Unlock()
+	return cloned, stats, nil
 }
 
 func inspectUncached(ctx context.Context, path string, o Options, lite bool) (*core.Artifact, func(), error) {
@@ -299,7 +369,7 @@ func inspectArtifact(ctx context.Context, path string, o Options, lite bool) (*c
 // reusing the cached boundary table when artifact came from ctx's ArtifactCache.
 func discoverBoundaries(ctx context.Context, artifact *core.Artifact) ([]core.FunctionBoundary, core.BoundaryStats, error) {
 	if cache := artifactCacheFromContext(ctx); cache != nil {
-		return cache.discover(artifact)
+		return cache.discover(ctx, artifact)
 	}
-	return asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	return discoverBoundariesDirect(ctx, artifact)
 }

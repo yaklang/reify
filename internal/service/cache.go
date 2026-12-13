@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -441,6 +442,36 @@ func writeLocator(path, file string, info os.FileInfo, digest string) error {
 	return os.Rename(name, path)
 }
 
+// hashFileContext computes the lowercase hex SHA-256 digest of path while
+// honoring ctx cancellation between 256 KiB chunks so a timed-out or failed
+// request never leaks a goroutine hashing gigabytes in the background.
+func hashFileContext(ctx context.Context, path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	buf := make([]byte, 256*1024)
+	for {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+		}
+		n, readErr := file.Read(buf)
+		if n > 0 {
+			_, _ = hasher.Write(buf[:n])
+		}
+		if readErr == io.EOF {
+			return hex.EncodeToString(hasher.Sum(nil)), nil
+		}
+		if readErr != nil {
+			return "", readErr
+		}
+	}
+}
+
 // cachedReport serves one native command from the sha256-keyed report cache. On
 // a cold locator the service call and the content hash run in parallel, so the
 // first answer is not delayed by a second pass over the image.
@@ -473,14 +504,23 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 	digest, indexed := readLocator(locator, info)
 	key := ""
 	var hashed chan string
+	var cancelHash context.CancelFunc
 	if !indexed {
+		var hashCtx context.Context
+		hashCtx, cancelHash = context.WithCancel(ctx)
 		hashed = make(chan string, 1)
 		go func() {
-			value, _, err := project.HashFile(path)
-			if err != nil {
+			value, hashErr := hashFileContext(hashCtx, path)
+			if hashErr != nil {
 				value = ""
 			}
 			hashed <- value
+		}()
+		defer func() {
+			cancelHash()
+			if hashed != nil {
+				<-hashed
+			}
 		}()
 	} else {
 		key = reportCacheKey(command, digest, o, analyzer, loader)
@@ -515,8 +555,12 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 	if report == nil {
 		return report
 	}
+	if !report.OK || report.Error != nil || (ctx != nil && ctx.Err() != nil) {
+		return report
+	}
 	if !indexed {
 		digest = <-hashed
+		hashed = nil
 		if digest == "" {
 			return report
 		}

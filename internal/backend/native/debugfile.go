@@ -268,10 +268,24 @@ func externalLine(path string, address uint64) (string, int, string, bool) {
 		return "", 0, "", false
 	}
 	function := ""
+	depth := 0
 	for {
 		entry, nextErr := reader.Next()
 		if nextErr != nil || entry == nil {
 			break
+		}
+		if entry.Tag == 0 {
+			if depth == 0 {
+				break
+			}
+			depth--
+			continue
+		}
+		if entry.Tag == dwarf.TagCompileUnit {
+			break
+		}
+		if entry.Children {
+			depth++
 		}
 		if entry.Tag != dwarf.TagSubprogram {
 			continue
@@ -294,11 +308,7 @@ func externalLine(path string, address uint64) (string, int, string, bool) {
 			if name, ok := entry.Val(dwarf.AttrName).(string); ok {
 				function = name
 			}
-			if function == "" {
-				if origin, ok := entry.Val(dwarf.AttrAbstractOrigin).(dwarf.Offset); ok {
-					_ = origin
-				}
-			}
+			break
 		}
 	}
 	lineReader, err := data.LineReader(cu)
