@@ -55,9 +55,11 @@ type Options struct {
 	ImportsWithPLT  bool
 	// StrictBoundary disables extension of heuristic function boundaries.
 	StrictBoundary bool
-	// ExternalData moves source data blobs out of the JSON answer. CodeOnly
-	// drops the inline data initializers and keeps the C bodies.
+	// ExternalData moves source data blobs out of the JSON answer. InlineData
+	// forces all referenced data sections inline without the default 64 KiB cap.
+	// CodeOnly drops the inline data initializers and keeps the C bodies.
 	ExternalData  bool
+	InlineData    bool
 	CodeOnly      bool
 	LineAddresses bool
 	NoExterns     bool
@@ -436,6 +438,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		Fast:               o.Fast,
 		Workers:            o.Workers,
 		ExternalData:       o.ExternalData,
+		InlineData:         o.InlineData,
 		CodeOnly:           o.CodeOnly,
 		LineAddresses:      o.LineAddresses,
 		NoExterns:          o.NoExterns,

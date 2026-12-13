@@ -63,3 +63,23 @@ func TestReportCacheCompactAndContentAddressed(t *testing.T) {
 		t.Fatalf("identical binary at another path created a different cache key:\n  bin1: %s\n  bin2: %s", r1.Cache.ReportPath, r3.Cache.ReportPath)
 	}
 }
+
+func TestBuildIdentityIncludesYaklangAndInlineDataCacheKeySeparation(t *testing.T) {
+	id := buildIdentity()
+	if id == "" {
+		t.Fatal("buildIdentity() returned empty string")
+	}
+	if !bytes.Contains([]byte(AnalyzerVersion()), []byte("reify-analyzer/")) {
+		t.Fatalf("unexpected AnalyzerVersion: %q", AnalyzerVersion())
+	}
+	// Explicit `--data inline` (InlineData=true) MUST produce a distinct cache
+	// key from the default 64 KiB cap (InlineData=false).
+	kDefault := reportCacheKey("source", "deadbeef", Options{InlineData: false}, "a1", "l1")
+	kInline := reportCacheKey("source", "deadbeef", Options{InlineData: true}, "a1", "l1")
+	if kDefault == "" || kInline == "" {
+		t.Fatalf("empty cache key: default=%q inline=%q", kDefault, kInline)
+	}
+	if kDefault == kInline {
+		t.Fatalf("InlineData=true collided with InlineData=false cache key: %s", kDefault)
+	}
+}

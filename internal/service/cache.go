@@ -54,9 +54,9 @@ func LoaderVersion() string {
 	return "reify-loader/" + buildIdentity()
 }
 
-// buildIdentity combines the module version, VCS commit and Go toolchain. A
-// rebuild after a commit changes the key, so an old derived layer is never
-// reused by new code.
+// buildIdentity combines the module version, VCS commit, yaklang engine
+// dependency version, and Go toolchain. A rebuild after a commit or yaklang
+// update changes the key, so an old derived layer is never reused by new code.
 func buildIdentity() string {
 	identity := "unknown+" + runtime.Version()
 	info, ok := debug.ReadBuildInfo()
@@ -77,9 +77,39 @@ func buildIdentity() string {
 	if version == "" {
 		version = "devel"
 	}
+	var yakVer string
+	localReplace := false
+	for _, dep := range info.Deps {
+		if dep.Path != "github.com/yaklang/yaklang" {
+			continue
+		}
+		if dep.Replace != nil {
+			localReplace = true
+			yakVer = dep.Replace.Path + "@" + dep.Replace.Version
+			if dep.Replace.Sum != "" {
+				yakVer += "#" + dep.Replace.Sum
+			}
+		} else {
+			yakVer = dep.Version
+			if dep.Sum != "" {
+				yakVer += "#" + dep.Sum
+			}
+		}
+		break
+	}
 	identity = version + "+" + commit + "+" + runtime.Version()
+	if yakVer != "" {
+		identity += "+yak=" + yakVer
+	}
 	if modified {
 		identity += "+dirty"
+	}
+	if modified || localReplace {
+		if exe, err := os.Executable(); err == nil {
+			if st, err := os.Stat(exe); err == nil {
+				identity += fmt.Sprintf("+bin=%x:%x", st.Size(), st.ModTime().UnixNano())
+			}
+		}
 	}
 	return identity
 }

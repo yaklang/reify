@@ -145,9 +145,11 @@ type Options struct {
 	// Fast and Workers control the streaming lift.
 	Fast    bool
 	Workers int
-	// ExternalData moves data sections out of a source render. CodeOnly drops
+	// ExternalData moves data sections out of a source render. InlineData
+	// disables the default 64 KiB inline data limit. CodeOnly drops
 	// the inline data initializers and keeps the C bodies.
 	ExternalData  bool
+	InlineData    bool
 	CodeOnly      bool
 	LineAddresses bool
 	NoExterns     bool
@@ -277,6 +279,8 @@ func liftOptions(o Options) []reify.Option {
 	}
 	if o.ExternalData {
 		options = append(options, reify.WithExternalData())
+	} else if o.InlineData {
+		options = append(options, reify.WithInlineData())
 	}
 	if o.CodeOnly {
 		options = append(options, reify.WithCodeOnly())
