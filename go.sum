@@ -289,8 +289,8 @@ github.com/yaklang/gorm v1.9.18-0.20261027075104-00c777df9a43 h1:yQsVrUIrSJ43Yyh
 github.com/yaklang/gorm v1.9.18-0.20261027075104-00c777df9a43/go.mod h1:niLO14AGLMYTyzdEP29xp3/Wq+igEpa8nR/dlN0HmMg=
 github.com/yaklang/gorm/dm v0.0.0-20261027074109-c09736ed36a6 h1:DUcGjIVIIQqzQmY5sM2OggN4SzeNOriqhJOvST/YuQI=
 github.com/yaklang/gorm/dm v0.0.0-20261027074109-c09736ed36a6/go.mod h1:P6O+pD1hupHoiA4Dt102vGH5YxCt+vNNnfaJEE204PM=
-github.com/yaklang/javajive v1.3.2-0.20261209110922-4795d46b8fe7 h1:YPFVbjSMukjKPP+S0S3bXkX+GKXa7ab4pfbcU3c1CbI=
-github.com/yaklang/javajive v1.3.2-0.20261209110922-4795d46b8fe7/go.mod h1:W/Hnl/lXixDDqfGJQkXcb9FIYTMWP0SKtKvhQMrBPCU=
+github.com/yaklang/javajive v1.4.0 h1:y8jrwR/8jGrTz6+klEMPAa7ZT5g/FGnxFEV13Hpm7bA=
+github.com/yaklang/javajive v1.4.0/go.mod h1:W/Hnl/lXixDDqfGJQkXcb9FIYTMWP0SKtKvhQMrBPCU=
 github.com/yaklang/minirehs v0.1.2 h1:LnIgOQMZ4fSjbqUwTYKIx5t2ygTDSzmCFSU3+a1XbBk=
 github.com/yaklang/minirehs v0.1.2/go.mod h1:Oj9CiVhs37PSny29Bzpzx6PNzfAiMiCtegOXUyhjlfk=
 github.com/yaklang/pcap v1.0.7-0.20261013042911-fa4332334a4a h1:slrwu0qOSR7hAbGpt0MDurG/ZkEPxT36MrUbiU8dEVI=
