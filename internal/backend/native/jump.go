@@ -21,6 +21,7 @@ var (
 	intelAbsLoad32     = regexp.MustCompile(`(?i)^mov\s+(e[a-z]{2}),\s*(?:(?:dword\s+)?ptr\s+)?\[([^\]]+)\]`)
 	attRelLoad         = regexp.MustCompile(`(?i)^movslq\s+\(([^)]+)\)`)
 	cmpImmPattern      = regexp.MustCompile(`(?i)^cmp[bwlq]?\s+(.+)$`)
+	subImmPattern      = regexp.MustCompile(`(?i)^sub[bwlq]?\s+([a-z0-9]+),\s*(0x[0-9a-f]+|\d+)$`)
 	movRegImmPattern   = regexp.MustCompile(`(?i)^mov\s+([a-z0-9]+),\s*(0x[0-9a-f]+|\d+)$`)
 	conditionalJumpPat = regexp.MustCompile(`(?i)^(ja|jnbe|jae|jnb|jg|jnle|jge|jnl|jb|jnae|jbe|jna)\b`)
 
@@ -45,13 +46,16 @@ type jumpTableDecode struct {
 	shift    uint
 }
 
-// fillJumpTables recognizes common x86-64, x86-32, and ARM64 switch dispatch
-// forms (both Intel and AT&T syntax for x86):
-//   - x86-64 relative 32-bit PIC tables (lea [rip+disp]; movsxd; add; jmp)
-//   - x86-64 direct 64-bit pointer tables (jmp qword ptr [base+idx*8])
-//   - x86-32 direct 32-bit pointer tables (jmp dword ptr [idx*4+disp] / mov reg, [idx*4+disp]; jmp reg)
-//   - ARM64 byte/halfword/word relative offset tables (adrp+add; adr; ldrb/ldrh/ldrsw; add ..., lsl #N; br)
-//   - ARM64 direct 64-bit pointer tables (adrp+add; ldr xD, [xT, xI, lsl #3]; br xD)
+// fillJumpTables recognizes switch jump-table dispatch forms across all native
+// architectures supported by yaklang/reify:
+//   - x86-64 / x86-32 (Intel & AT&T, relative 32-bit PIC, direct 32/64-bit, hoisted lea)
+//   - ARM64 (Clang byte/halfword/word relative, GCC word relative, Go abs64)
+//   - ARM32 & Thumb-2 (TBB/TBH, ARM relative `add rB, pc, #imm; ldr; add pc, rB, rO`, direct `ldr pc`)
+//   - LoongArch64 (Go PCALAU12I+ADDI.D+ALSL.D+LD.D+jr, GCC/Clang PIC LD.W+ADD.D+jr)
+//   - RISC-V 64/32 (AUIPC/LUI+ADDI, LD/LW/LH/LB + optional ADD + JALR/JR)
+//   - MIPS / MIPS64 LE/BE (LUI+ADDIU/ORI, SLL/DSLL+ADDU+LW/LD + optional ADD + JR)
+//   - PowerPC 64/32 LE/BE (ADDIS+ADDI, LWAX/LWZX/LDX + optional ADD + MTCTR + BCTR)
+//   - s390x (LARL, SLLG + LGF/LG + optional AGR + BR)
 //
 // A table is marked resolved only when the entry count and every target could
 // be read from file-backed bytes.
@@ -59,11 +63,24 @@ func fillJumpTables(report *schema.Report, artifact *core.Artifact) {
 	if report == nil || artifact == nil || artifact.Image == nil {
 		return
 	}
-	if artifact.Target.Architecture == core.ArchARM64 {
+	switch artifact.Target.Architecture {
+	case core.ArchARM64:
 		fillARM64JumpTables(report, artifact)
-		return
+	case core.ArchARM:
+		fillARMJumpTables(report, artifact)
+	case core.ArchLOONG64:
+		fillLoong64JumpTables(report, artifact)
+	case core.ArchRISCV64, core.ArchRISCV32:
+		fillRISCVJumpTables(report, artifact)
+	case core.ArchMIPS, core.ArchMIPS64:
+		fillMIPSJumpTables(report, artifact)
+	case core.ArchPPC64, core.ArchPPC:
+		fillPPCJumpTables(report, artifact)
+	case core.ArchS390X:
+		fillS390XJumpTables(report, artifact)
+	default:
+		fillX86JumpTables(report, artifact)
 	}
-	fillX86JumpTables(report, artifact)
 }
 
 func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
@@ -191,6 +208,22 @@ func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 							if count > 0 {
 								table.Count = count
 								break
+							}
+						}
+					}
+				}
+			} else if table.Count == 0 {
+				// Clang -O0 lowers range checks to `sub reg, maxCase; jnbe default`.
+				if m := subImmPattern.FindStringSubmatch(prevLower); m != nil {
+					reg := m[1]
+					if reg != "rsp" && reg != "esp" && reg != "sp" {
+						if bound, ok := parseUintAuto(m[2]); ok && bound < 1<<20 {
+							count := int(bound)
+							if inclusiveBound {
+								count++
+							}
+							if count > 0 {
+								table.Count = count
 							}
 						}
 					}
