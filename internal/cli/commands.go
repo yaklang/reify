@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -139,6 +140,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	section := f.Section()
 	callers := f.Callers()
 	callees := f.Callees()
+	selfContained := f.set.Bool("self-contained", false, "source: bundle transitive internal callees into one self-contained C unit")
 	classScope := f.ClassScope()
 	classScopeLimit := f.ClassScopeLimit()
 	strictBoundary := f.StrictBoundary()
@@ -174,6 +176,12 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	if *dataMode == "external" && *save == "" {
 		return usageFail("lift", env, *jsonOut, fmt.Errorf("--data external requires --save"))
 	}
+	dataExplicit := false
+	f.set.Visit(func(fl *flag.Flag) {
+		if fl.Name == "data" {
+			dataExplicit = true
+		}
+	})
 	// --detail body keeps only the rendered body. An inline data initializer is
 	// not body: render it as the one-line note --code-only already produces.
 	renderCodeOnly := *codeOnly || (*mode == "source" && *detail == "body" && *dataMode == "inline")
@@ -189,6 +197,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		Section:            *section,
 		Callers:            *callers,
 		Callees:            *callees,
+		SelfContained:      *selfContained,
 		ClassScope:         *classScope,
 		ClassScopeLimit:    *classScopeLimit,
 		StrictBoundary:     *strictBoundary,
@@ -196,6 +205,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 		Workers:            *workers,
 		DebugFile:          *debugFile,
 		ExternalData:       *dataMode == "external",
+		InlineData:         dataExplicit && *dataMode == "inline",
 		CodeOnly:           renderCodeOnly,
 		Force:              *forceRender,
 		NoExterns:          *noExterns,

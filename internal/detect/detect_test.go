@@ -45,6 +45,13 @@ func TestClassifyMagic(t *testing.T) {
 	if info, err := Classify(writeFile(t, "fat", fat)); err != nil || info.Kind != schema.KindNative || info.Format != "macho" {
 		t.Fatalf("fat macho: %+v %v", info, err)
 	}
+
+	fat64 := make([]byte, 16)
+	binary.BigEndian.PutUint32(fat64[0:4], 0xcafebabf)
+	binary.BigEndian.PutUint32(fat64[4:8], 50)
+	if info, err := Classify(writeFile(t, "fat64", fat64)); err != nil || info.Kind != schema.KindNative || info.Format != "macho" {
+		t.Fatalf("fat64 macho: %+v %v", info, err)
+	}
 }
 
 func TestClassifyPE(t *testing.T) {
@@ -91,5 +98,33 @@ func TestClassifyJarAndDirectory(t *testing.T) {
 func TestClassifyUnknown(t *testing.T) {
 	if info, err := Classify(writeFile(t, "x.bin", []byte("plain text"))); err != nil || info.Kind != schema.KindUnknown {
 		t.Fatalf("unknown: %+v %v", info, err)
+	}
+}
+
+func TestClassifyCOFFObject(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		machine uint16
+	}{
+		{"amd64.obj", 0x8664},
+		{"i386.obj", 0x014c},
+		{"arm64.obj", 0xaa64},
+	} {
+		// Minimal valid COFF object header (20 bytes) + 1 section header (40 bytes).
+		buf := make([]byte, 64)
+		binary.LittleEndian.PutUint16(buf[0:2], tc.machine)
+		binary.LittleEndian.PutUint16(buf[2:4], 1)   // NumberOfSections
+		binary.LittleEndian.PutUint16(buf[16:18], 0) // SizeOfOptionalHeader
+		copy(buf[20:28], ".text\x00\x00\x00")
+		if info, err := Classify(writeFile(t, tc.name, buf)); err != nil || info.Kind != schema.KindNative || info.Format != "coff" {
+			t.Fatalf("%s: got %+v err=%v, want native/coff", tc.name, info, err)
+		}
+	}
+	// Truncated header smaller than COFF header + section table must stay unknown.
+	bad := make([]byte, 24)
+	binary.LittleEndian.PutUint16(bad[0:2], 0x8664)
+	binary.LittleEndian.PutUint16(bad[2:4], 4)
+	if info, err := Classify(writeFile(t, "bad.obj", bad)); err != nil || info.Kind != schema.KindUnknown {
+		t.Fatalf("truncated coff: got %+v err=%v, want unknown", info, err)
 	}
 }

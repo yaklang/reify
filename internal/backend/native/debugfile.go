@@ -11,9 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
-	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 	"github.com/yaklang/yaklang/common/yak/reify/core/symbol"
 
 	"github.com/yaklang/reify/schema"
@@ -78,18 +76,17 @@ func applyDebugFile(artifact *core.Artifact, o Options) {
 }
 
 func externalFunctionAddress(ctx context.Context, path string, o Options) (uint64, uint64, bool) {
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return 0, 0, false
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	for _, item := range artifact.Image.Symbols {
 		if item.Name == o.Function && item.Kind == symbol.SymbolFunction && !item.Imported {
 			return item.Address, item.Size, true
 		}
 	}
-	boundaries, _, discoverErr := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	boundaries, _, discoverErr := discoverBoundaries(ctx, artifact)
 	if discoverErr == nil {
 		for _, boundary := range boundaries {
 			if boundary.Name == o.Function {
@@ -101,20 +98,21 @@ func externalFunctionAddress(ctx context.Context, path string, o Options) (uint6
 }
 
 func fillBuildFacts(report *schema.Report, artifact *core.Artifact) {
-	if report == nil || artifact == nil || artifact.Origin.Name == "" {
+	if report == nil || artifact == nil || artifact.Format != core.FormatELF || artifact.Origin.Name == "" {
 		return
 	}
-	path := artifact.Origin.Name
-	report.BuildID = readBuildID(path)
-	if name, crc := readDebuglink(path); name != "" {
+	file, err := elf.Open(artifact.Origin.Name)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	report.BuildID = readBuildIDFromELF(file)
+	if name, crc := readDebuglinkFromELF(file); name != "" {
 		report.Debuglink = &schema.DebuglinkInfo{Name: name, CRC32: crc}
 	}
-	if file, err := elf.Open(path); err == nil {
-		defer file.Close()
-		if section := file.Section(".comment"); section != nil {
-			if data, readErr := section.Data(); readErr == nil {
-				report.Comment = strings.TrimRight(string(data), "\x00\n")
-			}
+	if section := file.Section(".comment"); section != nil {
+		if data, readErr := section.Data(); readErr == nil {
+			report.Comment = strings.TrimRight(string(data), "\x00\n")
 		}
 	}
 }
@@ -125,6 +123,10 @@ func readDebuglink(path string) (string, uint32) {
 		return "", 0
 	}
 	defer file.Close()
+	return readDebuglinkFromELF(file)
+}
+
+func readDebuglinkFromELF(file *elf.File) (string, uint32) {
 	section := file.Section(".gnu_debuglink")
 	if section == nil {
 		return "", 0
@@ -149,10 +151,16 @@ func readDebuglink(path string) (string, uint32) {
 
 func discoverDebugFile(artifact *core.Artifact) string {
 	path := artifact.Origin.Name
-	if path == "" {
+	if path == "" || artifact.Format != core.FormatELF {
 		return ""
 	}
-	buildID := readBuildID(path)
+	file, err := elf.Open(path)
+	if err != nil {
+		return ""
+	}
+	buildID := readBuildIDFromELF(file)
+	debugName, _ := readDebuglinkFromELF(file)
+	_ = file.Close()
 	if buildID != "" {
 		prefix := buildID[:2]
 		rest := buildID[2:]
@@ -167,12 +175,12 @@ func discoverDebugFile(artifact *core.Artifact) string {
 			}
 		}
 	}
-	if name := readDebuglinkName(path); name != "" {
+	if debugName != "" {
 		dir := filepath.Dir(path)
 		for _, candidate := range []string{
-			filepath.Join(dir, name),
-			filepath.Join(dir, ".debug", name),
-			filepath.Join("/usr/lib/debug", dir, name),
+			filepath.Join(dir, debugName),
+			filepath.Join(dir, ".debug", debugName),
+			filepath.Join("/usr/lib/debug", dir, debugName),
 		} {
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 				return candidate
@@ -188,6 +196,10 @@ func readBuildID(path string) string {
 		return ""
 	}
 	defer file.Close()
+	return readBuildIDFromELF(file)
+}
+
+func readBuildIDFromELF(file *elf.File) string {
 	section := file.Section(".note.gnu.build-id")
 	if section == nil {
 		return ""
@@ -256,10 +268,24 @@ func externalLine(path string, address uint64) (string, int, string, bool) {
 		return "", 0, "", false
 	}
 	function := ""
+	depth := 0
 	for {
 		entry, nextErr := reader.Next()
 		if nextErr != nil || entry == nil {
 			break
+		}
+		if entry.Tag == 0 {
+			if depth == 0 {
+				break
+			}
+			depth--
+			continue
+		}
+		if entry.Tag == dwarf.TagCompileUnit {
+			break
+		}
+		if entry.Children {
+			depth++
 		}
 		if entry.Tag != dwarf.TagSubprogram {
 			continue
@@ -282,11 +308,7 @@ func externalLine(path string, address uint64) (string, int, string, bool) {
 			if name, ok := entry.Val(dwarf.AttrName).(string); ok {
 				function = name
 			}
-			if function == "" {
-				if origin, ok := entry.Val(dwarf.AttrAbstractOrigin).(dwarf.Offset); ok {
-					_ = origin
-				}
-			}
+			break
 		}
 	}
 	lineReader, err := data.LineReader(cu)

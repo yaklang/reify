@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/yaklang/yaklang/common/yak/reify"
-	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -16,12 +15,11 @@ import (
 func Verify(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report := schema.New("verify")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	fillPacking(ctx, report, artifact)
 
@@ -66,7 +64,7 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 	check("virtual_file_bytes_equal", true, checkStatus(bytes.Equal(virtual.RawBytes, fileOffset.RawBytes)),
 		fmt.Sprintf("virtual=%x file=%x", virtual.RawBytes, fileOffset.RawBytes))
 
-	boundaries, _, discoverErr := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	boundaries, _, discoverErr := discoverBoundaries(ctx, artifact)
 	owner := ""
 	if discoverErr == nil {
 		for _, boundary := range boundaries {

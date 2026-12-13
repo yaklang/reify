@@ -54,6 +54,8 @@ func NewServer(in io.Reader, out, errOut io.Writer) *Server {
 
 // Serve reads messages until EOF or ctx cancellation.
 func (s *Server) Serve(ctx context.Context) error {
+	ctx, releaseCache := service.WithArtifactCache(ctx)
+	defer releaseCache()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err

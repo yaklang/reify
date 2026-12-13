@@ -57,6 +57,9 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 		return Info{Kind: schema.KindNative, Format: "elf"}, nil
 	case len(head) >= 2 && head[0] == 'M' && head[1] == 'Z':
 		if isPE(r) {
+			if isManagedPE(r) {
+				return Info{Kind: schema.KindDotNet, Format: "pe-dotnet"}, nil
+			}
 			return Info{Kind: schema.KindNative, Format: "pe"}, nil
 		}
 		return Info{Kind: schema.KindNative, Format: "mz", Note: "MZ image without a PE header"}, nil
@@ -71,8 +74,65 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 		return Info{Kind: schema.KindNative, Format: "macho"}, nil
 	case len(head) >= 4 && head[0] == 'P' && head[1] == 'K':
 		return classifyZip(r, size)
+	case size >= 20 && isCOFF(r, size):
+		return Info{Kind: schema.KindNative, Format: "coff"}, nil
 	}
 	return Info{Kind: schema.KindUnknown, Format: "unknown"}, nil
+}
+
+// isCOFF reports whether r begins with a valid COFF relocatable object header
+// (no optional header, valid machine constant, section table and optional
+// symbol table within file bounds).
+func isCOFF(r io.ReaderAt, size int64) bool {
+	if size < 60 {
+		return false
+	}
+	var hdr [60]byte
+	if _, err := r.ReadAt(hdr[:], 0); err != nil {
+		return false
+	}
+	machine := binary.LittleEndian.Uint16(hdr[0:2])
+	switch machine {
+	case 0x014c, // IMAGE_FILE_MACHINE_I386
+		0x8664, // IMAGE_FILE_MACHINE_AMD64
+		0xaa64, // IMAGE_FILE_MACHINE_ARM64
+		0x01c0, // IMAGE_FILE_MACHINE_ARM
+		0x01c4, // IMAGE_FILE_MACHINE_ARMNT
+		0x5032, // IMAGE_FILE_MACHINE_RISCV32
+		0x5064: // IMAGE_FILE_MACHINE_RISCV64
+	default:
+		return false
+	}
+	numSections := binary.LittleEndian.Uint16(hdr[2:4])
+	if numSections == 0 || numSections > 4096 {
+		return false
+	}
+	symTabOff := binary.LittleEndian.Uint32(hdr[8:12])
+	numSyms := binary.LittleEndian.Uint32(hdr[12:16])
+	optHdrSize := binary.LittleEndian.Uint16(hdr[16:18])
+	if optHdrSize != 0 {
+		return false
+	}
+	if int64(20)+int64(numSections)*40 > size {
+		return false
+	}
+	if symTabOff != 0 {
+		if int64(symTabOff)+int64(numSyms)*18 > size {
+			return false
+		}
+	}
+	// Sanity-check the first section header: printable ASCII name (or '/N'
+	// string-table offset) and file-backed raw data range within file bounds.
+	secName := hdr[20:28]
+	if secName[0] < 0x20 || secName[0] > 0x7e {
+		return false
+	}
+	rawSize := binary.LittleEndian.Uint32(hdr[36:40])
+	rawPtr := binary.LittleEndian.Uint32(hdr[40:44])
+	if rawSize > 0 && rawPtr > 0 && int64(rawPtr)+int64(rawSize) > size {
+		return false
+	}
+	return true
 }
 
 func isPE(r io.ReaderAt) bool {
@@ -88,6 +148,47 @@ func isPE(r io.ReaderAt) bool {
 	return string(sig[:]) == "PE\x00\x00"
 }
 
+// isManagedPE reports whether a PE image carries a non-empty CLR / COM
+// Descriptor data directory (DataDirectory[14], ECMA-335 CLI header).
+func isManagedPE(r io.ReaderAt) bool {
+	var off [4]byte
+	if _, err := r.ReadAt(off[:], 0x3c); err != nil {
+		return false
+	}
+	pePos := int64(binary.LittleEndian.Uint32(off[:]))
+	// Optional header starts immediately after 4-byte signature + 20-byte COFF file header.
+	var optHead [240]byte
+	n, err := r.ReadAt(optHead[:], pePos+24)
+	if err != nil && err != io.EOF {
+		return false
+	}
+	if n < 2 {
+		return false
+	}
+	magic := binary.LittleEndian.Uint16(optHead[0:2])
+	var ddCountOff, dd14Off int
+	switch magic {
+	case 0x10b: // PE32
+		ddCountOff = 92
+		dd14Off = 96 + 14*8
+	case 0x20b: // PE32+
+		ddCountOff = 108
+		dd14Off = 112 + 14*8
+	default:
+		return false
+	}
+	if n < dd14Off+8 {
+		return false
+	}
+	numDD := binary.LittleEndian.Uint32(optHead[ddCountOff : ddCountOff+4])
+	if numDD <= 14 {
+		return false
+	}
+	cliRVA := binary.LittleEndian.Uint32(optHead[dd14Off : dd14Off+4])
+	cliSize := binary.LittleEndian.Uint32(optHead[dd14Off+4 : dd14Off+8])
+	return cliRVA != 0 && cliSize >= 72
+}
+
 func isMachO(head []byte) bool {
 	if len(head) < 8 {
 		return false
@@ -96,7 +197,7 @@ func isMachO(head []byte) bool {
 	switch magic {
 	case 0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe:
 		return true
-	case 0xcafebabe, 0xcafebabf:
+	case 0xcafebabe:
 		// Fat Mach-O and Java class share the magic. A Java class stores the
 		// minor version at 4:6 and the major version at 6:8; the major is
 		// 45..100 for every class file since JDK 1.1. A fat header stores a
@@ -104,6 +205,10 @@ func isMachO(head []byte) bool {
 		if isJavaClass(head) {
 			return false
 		}
+		count := binary.BigEndian.Uint32(head[4:8])
+		return count > 0 && count <= 64
+	case 0xcafebabf:
+		// 64-bit Mach-O fat magic is never used by Java class files.
 		count := binary.BigEndian.Uint32(head[4:8])
 		return count > 0 && count <= 64
 	}

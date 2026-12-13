@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,8 +17,16 @@ import (
 
 	"github.com/yaklang/yaklang/common/yak/reify/project"
 
+	"github.com/yaklang/reify/internal/backend/native"
 	"github.com/yaklang/reify/schema"
 )
+
+// WithArtifactCache scopes an in-process native artifact cache to ctx so
+// multi-request surfaces (MCP server, batch runner) reuse parsed images and
+// discovered function boundaries without leaking OS file handles.
+func WithArtifactCache(ctx context.Context) (context.Context, func()) {
+	return native.EnsureArtifactCache(ctx)
+}
 
 // The cache key has three layers: binary sha256, build versions, and the
 // normalized options. A rebuild changes the commit or Go version, so a stale
@@ -46,9 +55,9 @@ func LoaderVersion() string {
 	return "reify-loader/" + buildIdentity()
 }
 
-// buildIdentity combines the module version, VCS commit and Go toolchain. A
-// rebuild after a commit changes the key, so an old derived layer is never
-// reused by new code.
+// buildIdentity combines the module version, VCS commit, yaklang engine
+// dependency version, and Go toolchain. A rebuild after a commit or yaklang
+// update changes the key, so an old derived layer is never reused by new code.
 func buildIdentity() string {
 	identity := "unknown+" + runtime.Version()
 	info, ok := debug.ReadBuildInfo()
@@ -69,9 +78,39 @@ func buildIdentity() string {
 	if version == "" {
 		version = "devel"
 	}
+	var yakVer string
+	localReplace := false
+	for _, dep := range info.Deps {
+		if dep.Path != "github.com/yaklang/yaklang" {
+			continue
+		}
+		if dep.Replace != nil {
+			localReplace = true
+			yakVer = dep.Replace.Path + "@" + dep.Replace.Version
+			if dep.Replace.Sum != "" {
+				yakVer += "#" + dep.Replace.Sum
+			}
+		} else {
+			yakVer = dep.Version
+			if dep.Sum != "" {
+				yakVer += "#" + dep.Sum
+			}
+		}
+		break
+	}
 	identity = version + "+" + commit + "+" + runtime.Version()
+	if yakVer != "" {
+		identity += "+yak=" + yakVer
+	}
 	if modified {
 		identity += "+dirty"
+	}
+	if modified || localReplace {
+		if exe, err := os.Executable(); err == nil {
+			if st, err := os.Stat(exe); err == nil {
+				identity += fmt.Sprintf("+bin=%x:%x", st.Size(), st.ModTime().UnixNano())
+			}
+		}
 	}
 	return identity
 }
@@ -119,23 +158,23 @@ func cacheOptionsKeyValue(o Options) map[string]any {
 	return result
 }
 
-func reportCacheKey(command, path string, info os.FileInfo, o Options, analyzer, loader string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
+// reportCacheKey keys a report by binary content digest, command, versions, and
+// normalized options so copies or mtime bumps of the same binary share one
+// cached report file under reports/<digest>/.
+func reportCacheKey(command, digest string, o Options, analyzer, loader string) string {
+	if digest == "" {
+		return ""
 	}
 	payload := struct {
 		Schema          string
 		Command         string
-		Path            string
-		Size            int64
-		MTime           int64
+		Digest          string
 		AnalyzerVersion string
 		LoaderVersion   string
 		Options         map[string]any
 	}{
-		Schema: cacheSchema, Command: command, Path: abs, Size: info.Size(),
-		MTime: info.ModTime().UnixNano(), AnalyzerVersion: analyzer, LoaderVersion: loader,
+		Schema: cacheSchema, Command: command, Digest: digest,
+		AnalyzerVersion: analyzer, LoaderVersion: loader,
 		Options: cacheOptionsKeyValue(o),
 	}
 	raw, err := json.Marshal(payload)
@@ -161,7 +200,7 @@ func readCachedReport(path string) (*schema.Report, bool) {
 func writeCachedReport(path string, report *schema.Report) error {
 	clone := *report
 	clone.Cache = nil
-	raw, err := json.MarshalIndent(&clone, "", "  ")
+	raw, err := json.Marshal(&clone)
 	if err != nil {
 		return err
 	}
@@ -403,6 +442,36 @@ func writeLocator(path, file string, info os.FileInfo, digest string) error {
 	return os.Rename(name, path)
 }
 
+// hashFileContext computes the lowercase hex SHA-256 digest of path while
+// honoring ctx cancellation between 256 KiB chunks so a timed-out or failed
+// request never leaks a goroutine hashing gigabytes in the background.
+func hashFileContext(ctx context.Context, path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	buf := make([]byte, 256*1024)
+	for {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+		}
+		n, readErr := file.Read(buf)
+		if n > 0 {
+			_, _ = hasher.Write(buf[:n])
+		}
+		if readErr == io.EOF {
+			return hex.EncodeToString(hasher.Sum(nil)), nil
+		}
+		if readErr != nil {
+			return "", readErr
+		}
+	}
+}
+
 // cachedReport serves one native command from the sha256-keyed report cache. On
 // a cold locator the service call and the content hash run in parallel, so the
 // first answer is not delayed by a second pass over the image.
@@ -431,44 +500,53 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 		abs = path
 	}
 	analyzer, loader := AnalyzerVersion(), LoaderVersion()
-	key := reportCacheKey(command, path, info, o, analyzer, loader)
-	if key == "" {
-		return run()
-	}
 	locator := locatorPath(store.Dir(), path, info)
 	digest, indexed := readLocator(locator, info)
+	key := ""
 	var hashed chan string
+	var cancelHash context.CancelFunc
 	if !indexed {
+		var hashCtx context.Context
+		hashCtx, cancelHash = context.WithCancel(ctx)
 		hashed = make(chan string, 1)
 		go func() {
-			value, _, err := project.HashFile(path)
-			if err != nil {
+			value, hashErr := hashFileContext(hashCtx, path)
+			if hashErr != nil {
 				value = ""
 			}
 			hashed <- value
 		}()
-	} else if !o.Refresh {
-		reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
-		// A report is reusable only when its sidecar names the same build. A
-		// report without a sidecar has no recorded version, so it is a version
-		// mismatch and must never be served.
-		meta, metaOK := readReportMeta(reportMetaPath(reportPath))
-		if metaOK && meta.Key == key && meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
-			if cached, ok := readCachedReport(reportPath); ok {
-				// A cache entry written before the sourcemap layer has no map.
-				// A caller that asked for one must get a real rebuild, and the
-				// rebuild rewrites the same key with the map.
-				if !o.SourceMap || (cached.SourceMap != nil && cached.SourceMap.Available) {
-					if o.CacheStatus || o.SourceMap {
-						cached.Cache = &schema.CacheInfo{
-							Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
-							AnalyzerVersion: analyzer, LoaderVersion: loader,
+		defer func() {
+			cancelHash()
+			if hashed != nil {
+				<-hashed
+			}
+		}()
+	} else {
+		key = reportCacheKey(command, digest, o, analyzer, loader)
+		if key != "" && !o.Refresh {
+			reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
+			// A report is reusable only when its sidecar names the same build. A
+			// report without a sidecar has no recorded version, so it is a version
+			// mismatch and must never be served.
+			meta, metaOK := readReportMeta(reportMetaPath(reportPath))
+			if metaOK && meta.Key == key && meta.AnalyzerVersion == analyzer && meta.LoaderVersion == loader {
+				if cached, ok := readCachedReport(reportPath); ok {
+					// A cache entry written before the sourcemap layer has no map.
+					// A caller that asked for one must get a real rebuild, and the
+					// rebuild rewrites the same key with the map.
+					if !o.SourceMap || (cached.SourceMap != nil && cached.SourceMap.Available) {
+						if o.CacheStatus || o.SourceMap {
+							cached.Cache = &schema.CacheInfo{
+								Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,
+								AnalyzerVersion: analyzer, LoaderVersion: loader,
+							}
 						}
+						if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
+							cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
+						}
+						return cached
 					}
-					if err := recordCacheHit(reportPath, key, command, abs, analyzer, loader); err != nil && o.CacheStatus {
-						cached.AddDiagnostic("warning", "cache_meta", fmt.Sprintf("update cache metadata: %v", err))
-					}
-					return cached
 				}
 			}
 		}
@@ -477,14 +555,22 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 	if report == nil {
 		return report
 	}
+	if !report.OK || report.Error != nil || (ctx != nil && ctx.Err() != nil) {
+		return report
+	}
 	if !indexed {
 		digest = <-hashed
+		hashed = nil
 		if digest == "" {
 			return report
 		}
 		if err := writeLocator(locator, path, info, digest); err != nil {
 			report.AddDiagnostic("warning", "cache_locator", fmt.Sprintf("write cache locator: %v", err))
 		}
+		key = reportCacheKey(command, digest, o, analyzer, loader)
+	}
+	if key == "" {
+		return report
 	}
 	reportPath := filepath.Join(store.Dir(), "reports", digest, key+".json")
 	if o.CacheStatus || o.SourceMap {

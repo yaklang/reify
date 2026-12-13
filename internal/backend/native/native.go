@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -136,17 +137,20 @@ type Options struct {
 	SectionsProgramHeaders bool
 	// Section selects one named executable section.
 	Section string
-	// Callers, Callees and ClassScope widen a function lift.
+	// Callers, Callees, SelfContained and ClassScope widen a function lift.
 	Callers         bool
 	Callees         bool
+	SelfContained   bool
 	ClassScope      bool
 	ClassScopeLimit int
 	// Fast and Workers control the streaming lift.
 	Fast    bool
 	Workers int
-	// ExternalData moves data sections out of a source render. CodeOnly drops
+	// ExternalData moves data sections out of a source render. InlineData
+	// disables the default 64 KiB inline data limit. CodeOnly drops
 	// the inline data initializers and keeps the C bodies.
 	ExternalData  bool
+	InlineData    bool
 	CodeOnly      bool
 	LineAddresses bool
 	NoExterns     bool
@@ -243,7 +247,12 @@ func liteLiftOptions(o Options) []reify.Option {
 }
 
 func liftOptions(o Options) []reify.Option {
-	options := []reify.Option{reify.WithRelatedOnly()}
+	var options []reify.Option
+	if o.SelfContained {
+		options = append(options, reify.WithCallees(true))
+	} else {
+		options = append(options, reify.WithRelatedOnly())
+	}
 	if o.Format != "" {
 		options = append(options, reify.WithFormat(o.Format))
 	}
@@ -276,6 +285,8 @@ func liftOptions(o Options) []reify.Option {
 	}
 	if o.ExternalData {
 		options = append(options, reify.WithExternalData())
+	} else if o.InlineData {
+		options = append(options, reify.WithInlineData())
 	}
 	if o.CodeOnly {
 		options = append(options, reify.WithCodeOnly())
@@ -298,11 +309,11 @@ func Debuglink(ctx context.Context, path string, o Options) (*schema.Report, err
 	started := time.Now()
 	report := schema.New("debuglink")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
+	defer release()
 	fillArtifactMeta(report, artifact)
 	if report.Debuglink == nil {
 		report.Debuglink = &schema.DebuglinkInfo{}
@@ -342,15 +353,20 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	report := schema.New("detect")
 	report.Backend = schema.BackendYaklangReify
 
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, err
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 
 	fillArtifact(report, artifact, o)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	fillPacking(ctx, report, artifact)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	report.Stats.ImportsTotal = dynamicImportTotal(artifact)
 	fillRelocations(report, artifact)
 	if o.DebuglinkVerify && report.Debuglink != nil {
@@ -359,7 +375,10 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	if o.SkipFunctions {
 		report.Functions = []schema.Function{}
 	} else {
-		fillFunctionBoundaries(report, artifact, o)
+		fillFunctionBoundariesWithContext(ctx, report, artifact, o)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	// Detect's primary list is symbols; keep returned/total aligned with it.
 	report.Stats.Returned = report.Stats.SymbolsReturned
@@ -396,6 +415,17 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 		options = append(options, reify.WithCallees(false))
 	}
 	result, err := reify.Lift(ctx, path, options...)
+	if err != nil {
+		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
+			o.Function = alias
+			retryOpts := append(liftOptions(o),
+				reify.WithMode(reify.ModeSSAIR),
+				reify.WithSkipText(),
+				reify.WithProgramName("reify-structs"),
+			)
+			result, err = reify.Lift(ctx, path, retryOpts...)
+		}
+	}
 	if err != nil {
 		return report, err
 	}
@@ -481,6 +511,18 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
+		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
+			o.Function = alias
+			retryOpts := append(liftOptions(o), reify.WithMode(parsed))
+			if o.AsmSyntax != "" {
+				if syntax, parseErr := reify.ParseAsmSyntax(o.AsmSyntax); parseErr == nil {
+					retryOpts = append(retryOpts, reify.WithAsmSyntax(syntax))
+				}
+			}
+			result, err = reify.Lift(ctx, path, retryOpts...)
+		}
+	}
+	if err != nil {
 		return report, mapBackendError(err)
 	}
 	defer result.Close()
@@ -542,19 +584,18 @@ func ResolveFunctionAt(ctx context.Context, path string, o Options) (uint64, uin
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("invalid address %q: %w", o.Address, err)
 	}
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return 0, 0, "", mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	if artifact.Image != nil {
 		if entry, ok := artifact.Image.SymbolAt(address); ok && entry.Kind == symbol.SymbolFunction &&
 			entry.Size > 0 && address >= entry.Address && address < entry.Address+entry.Size {
 			return entry.Address, entry.Size, entry.Name, nil
 		}
 	}
-	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	boundaries, _, err := discoverBoundaries(ctx, artifact)
 	if err != nil {
 		return 0, 0, "", mapBackendError(err)
 	}
@@ -656,6 +697,18 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
+		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
+			o.Function = alias
+			retryOpts := append(liftOptions(o), reify.WithMode(reify.ModeASM))
+			if o.AsmSyntax != "" {
+				if syntax, parseErr := reify.ParseAsmSyntax(o.AsmSyntax); parseErr == nil {
+					retryOpts = append(retryOpts, reify.WithAsmSyntax(syntax))
+				}
+			}
+			result, err = reify.Lift(ctx, path, retryOpts...)
+		}
+	}
+	if err != nil {
 		return report, mapBackendError(err)
 	}
 	defer result.Close()
@@ -663,12 +716,19 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	applyDebugFile(result.Artifact, o)
 
 	fillArtifactMeta(report, result.Artifact)
+	var disasmBoundaries []core.FunctionBoundary
 	if o.IncludeCallTargets {
-		fillCallTargets(report, result.Artifact)
+		disasmBoundaries = fillCallTargetsWithContext(ctx, report, result.Artifact)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	report.Disassembly = result.Assembly
 	report.Stats.Instructions = result.Instructions
-	fillInstructions(report, result.Artifact, result.Assembly, o.Annotate, o.AnnotateOnly)
+	fillInstructionsWithContext(ctx, report, result.Artifact, result.Assembly, o.Annotate, o.AnnotateOnly, disasmBoundaries)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	if o.AnnotateOnly {
 		fillAnnotationOnly(report)
 		report.Stats.Instructions = len(report.Instructions)
@@ -676,11 +736,62 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	report.ResolveTargets = o.ResolveTargets
 	if o.JumpTables {
 		fillJumpTables(report, result.Artifact)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	addCoreDiagnostics(report, result.Diagnostics)
 	fillIncomplete(report, result.Incomplete)
 	return report, nil
+}
+
+// retryWithLeadingUnderscore handles 32-bit PE/COFF and Mach-O C-ABI symbols
+// whose object-file names carry a leading underscore (e.g. _main, _he_gcd) or
+// unique stdcall suffix (_foo@8) when a caller passes the C source spelling.
+func retryWithLeadingUnderscore(ctx context.Context, path string, o Options, err error) (string, bool) {
+	if err == nil || o.Function == "" || strings.HasPrefix(o.Function, "_") ||
+		strings.HasPrefix(o.Function, "sub_0x") || strings.HasPrefix(o.Function, "0x") {
+		return "", false
+	}
+	if !strings.Contains(err.Error(), "does not exist") {
+		return "", false
+	}
+	artifact, release, inspectErr := inspectArtifact(ctx, path, o, true)
+	if inspectErr != nil || artifact == nil || artifact.Image == nil {
+		return "", false
+	}
+	defer release()
+	prefixed := "_" + o.Function
+	if sym, ok := artifact.Image.SymbolByName(prefixed); ok && sym.Name != "" {
+		return sym.Name, true
+	}
+	prefixAt := prefixed + "@"
+	var matched string
+	var matchedAddr uint64
+	for _, entry := range artifact.Image.Symbols {
+		if !isStdcallDecoration(entry.Name, prefixAt) {
+			continue
+		}
+		if matched != "" && entry.Address != matchedAddr {
+			return "", false
+		}
+		matched = entry.Name
+		matchedAddr = entry.Address
+	}
+	return matched, matched != ""
+}
+
+func isStdcallDecoration(candidate, prefix string) bool {
+	if !strings.HasPrefix(candidate, prefix) || len(candidate) <= len(prefix) {
+		return false
+	}
+	for k := len(prefix); k < len(candidate); k++ {
+		if candidate[k] < '0' || candidate[k] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func rangeEnd(o Options) uint64 {
@@ -711,11 +822,11 @@ func clampDisasmEnd(ctx context.Context, path string, o Options) (uint64, bool) 
 		return 0, false
 	}
 	end := start + size
-	artifact, _, inspectErr := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, inspectErr := inspectArtifact(ctx, path, o, true)
 	if inspectErr != nil || artifact == nil || artifact.Image == nil {
 		return end, false
 	}
-	defer artifact.Close()
+	defer release()
 	section, ok := artifact.Image.SectionAt(start)
 	if !ok {
 		return end, false
@@ -731,12 +842,16 @@ func clampDisasmEnd(ctx context.Context, path string, o Options) (uint64, bool) 
 }
 
 func fillCallTargets(report *schema.Report, artifact *core.Artifact) {
+	fillCallTargetsWithContext(context.Background(), report, artifact)
+}
+
+func fillCallTargetsWithContext(ctx context.Context, report *schema.Report, artifact *core.Artifact) []core.FunctionBoundary {
 	if artifact == nil {
-		return
+		return nil
 	}
-	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	boundaries, _, err := discoverBoundaries(ctx, artifact)
 	if err != nil {
-		return
+		return nil
 	}
 	targets := make(map[string]string, len(boundaries))
 	for _, boundary := range boundaries {
@@ -747,6 +862,7 @@ func fillCallTargets(report *schema.Report, artifact *core.Artifact) {
 		targets[fmt.Sprintf("0x%x", boundary.Address)] = name
 	}
 	report.CallTargets = targets
+	return boundaries
 }
 
 // fillRelocations copies every loader relocation into the report. Detect uses
@@ -756,11 +872,12 @@ func fillRelocations(report *schema.Report, artifact *core.Artifact) {
 		return
 	}
 	relocations := reify.RelocationsFromArtifact(artifact)
-	for _, relocation := range relocations {
-		report.Relocations = append(report.Relocations, schema.Relocation{
+	report.Relocations = make([]schema.Relocation, len(relocations))
+	for i, relocation := range relocations {
+		report.Relocations[i] = schema.Relocation{
 			Address: relocation.Address, FileOffset: relocation.FileOffset, Type: relocation.Type,
 			Symbol: relocation.Symbol, Value: relocation.Value, Section: relocation.Section,
-		})
+		}
 	}
 	report.Stats.RelocationsTotal = len(relocations)
 }
@@ -770,12 +887,11 @@ func Relocations(ctx context.Context, path string, o Options) (*schema.Report, e
 	started := time.Now()
 	report := schema.New("relocs")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	relocations := reify.RelocationsFromArtifact(artifact)
 	total := len(relocations)
@@ -812,12 +928,11 @@ func Dynamic(ctx context.Context, path string, o Options) (*schema.Report, error
 	started := time.Now()
 	report := schema.New("dynamic")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	info := reify.DynamicFromArtifact(artifact)
 	report.Dynamic = &schema.DynamicInfo{Libraries: []string{}, Symbols: []schema.Symbol{}}
@@ -1067,6 +1182,58 @@ func rangeContains(ranges []corexref.AddressRange, address uint64) bool {
 	return false
 }
 
+// expandAllRefOwners batches owner attribution across all targets in a single
+// bounded xref scan instead of scanning once per target.
+func expandAllRefOwners(ctx context.Context, artifact *core.Artifact, boundaries []core.FunctionBoundary, refsByTarget map[uint64][]corexref.Ref) (map[uint64][]corexref.Ref, bool) {
+	if len(refsByTarget) == 0 {
+		return refsByTarget, false
+	}
+	targets := make([]uint64, 0, maxOwnerExpansions)
+	seen := make(map[uint64]bool, maxOwnerExpansions)
+	targetKeys := make([]uint64, 0, len(refsByTarget))
+	for target := range refsByTarget {
+		targetKeys = append(targetKeys, target)
+	}
+	sort.Slice(targetKeys, func(i, j int) bool { return targetKeys[i] < targetKeys[j] })
+	for _, target := range targetKeys {
+		for _, ref := range refsByTarget[target] {
+			if len(targets) >= maxOwnerExpansions || ctx.Err() != nil {
+				break
+			}
+			if ref.FuncName != "" || ref.From == 0 || seen[ref.From] {
+				continue
+			}
+			seen[ref.From] = true
+			targets = append(targets, ref.From)
+		}
+		if len(targets) >= maxOwnerExpansions || ctx.Err() != nil {
+			break
+		}
+	}
+	if len(targets) == 0 {
+		return refsByTarget, false
+	}
+	parents, truncated := scanRefs(ctx, artifact, boundaries, targets, nil, maxOwnerScanBytes)
+	expanded := make(map[uint64][]corexref.Ref, len(refsByTarget))
+	for target, list := range refsByTarget {
+		out := append([]corexref.Ref(nil), list...)
+		added := make(map[uint64]bool)
+		for _, ref := range list {
+			if ref.FuncName != "" || ref.From == 0 || added[ref.From] {
+				continue
+			}
+			added[ref.From] = true
+			for _, parent := range parents[ref.From] {
+				if parent.FuncName != "" {
+					out = append(out, parent)
+				}
+			}
+		}
+		expanded[target] = out
+	}
+	return expanded, truncated
+}
+
 // expandRefOwners attributes references whose own scan found no function. It
 // expands every unattributed hit in one bounded scan: a per-hit scan would
 // decode the image once per hit, and the boundary pass is already done by the
@@ -1124,12 +1291,11 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 	started := time.Now()
 	report := schema.New("strings")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	usedBy := strings.TrimSpace(o.StringsUsedBy)
 	// A page request needs only Offset+Limit+1 runs; the extra run proves that
@@ -1188,12 +1354,12 @@ func Strings(ctx context.Context, path string, o Options) (*schema.Report, error
 		if err := ctx.Err(); err != nil {
 			return report, mapBackendError(err)
 		}
+		if usedBy == "" && len(refs) > 0 {
+			var ownersTruncated bool
+			refs, ownersTruncated = expandAllRefOwners(ctx, artifact, boundaries, refs)
+			scanTruncated = scanTruncated || ownersTruncated
+		}
 		for target, list := range refs {
-			if usedBy == "" {
-				var ownersTruncated bool
-				list, ownersTruncated = expandRefOwners(ctx, artifact, boundaries, list)
-				scanTruncated = scanTruncated || ownersTruncated
-			}
 			for _, ref := range list {
 				if usedBy != "" && !strings.Contains(strings.ToLower(ref.FuncName), strings.ToLower(usedBy)) && !rangeContains(ownerRanges, ref.From) {
 					continue
@@ -1292,12 +1458,11 @@ func Dump(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	started := time.Now()
 	report := schema.New("dump")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liteLiftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, true)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	if o.DumpClamp && o.DumpSize > 0 && o.DumpAddress != 0 && artifact.Image != nil {
 		if section, ok := artifact.Image.SectionAt(o.DumpAddress); ok {
@@ -1337,12 +1502,11 @@ func Addr2Line(ctx context.Context, path string, o Options) (*schema.Report, err
 	started := time.Now()
 	report := schema.New("addr2line")
 	report.Backend = schema.BackendYaklangReify
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	debugPath := strings.TrimSpace(o.DebugFile)
 	if debugPath == "" && strings.EqualFold(strings.TrimSpace(o.Debuglink), "auto") {
@@ -1428,12 +1592,11 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 	report := schema.New("functions")
 	report.Backend = schema.BackendYaklangReify
 
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	fdes := rawFDEs(artifact)
 	fdeStarts := make(map[uint64]bool, len(fdes))
@@ -1469,7 +1632,10 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 		report.CountOnly = true
 	}
 
-	boundaries := fillFunctionBoundaries(report, artifact, o)
+	boundaries := fillFunctionBoundariesWithContext(ctx, report, artifact, o)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	if o.FunctionsCheckBoundary {
 		applyBoundaryCheck(report, boundaries, o.FunctionsCheckAddress)
 	}
@@ -1482,7 +1648,11 @@ func Functions(ctx context.Context, path string, o Options) (*schema.Report, err
 // functions and detect so the same binary reports one functions_total. The
 // full discovered list is returned for boundary checks.
 func fillFunctionBoundaries(report *schema.Report, artifact *core.Artifact, o Options) []core.FunctionBoundary {
-	boundaries, stats, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	return fillFunctionBoundariesWithContext(context.Background(), report, artifact, o)
+}
+
+func fillFunctionBoundariesWithContext(ctx context.Context, report *schema.Report, artifact *core.Artifact, o Options) []core.FunctionBoundary {
+	boundaries, stats, err := discoverBoundaries(ctx, artifact)
 	if err != nil {
 		return nil
 	}
@@ -1586,12 +1756,11 @@ func Sections(ctx context.Context, path string, o Options) (*schema.Report, erro
 	report := schema.New("sections")
 	report.Backend = schema.BackendYaklangReify
 
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	if o.SectionsProgramHeaders && artifact.Image != nil {
 		for _, program := range artifact.Image.ProgramHeaders {
@@ -1633,12 +1802,11 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report := schema.New("xref")
 	report.Backend = schema.BackendYaklangReify
 
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	report.Xrefs = []schema.Xref{}
 	resolvedStrings := 0
@@ -1657,15 +1825,46 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 		for target := range seen {
 			o.Targets = append(o.Targets, target)
 		}
-		for _, item := range reify.StringsFromArtifact(artifact, reify.StringOptions{}) {
-			if !item.Mapped || !pattern.MatchString(item.Value) {
-				continue
+		encodings := []string{"ascii"}
+		if artifact.Format == core.FormatPE {
+			encodings = []string{"ascii", "utf16le"}
+		}
+		for _, encoding := range encodings {
+			items, _ := reify.StringsFromArtifactContext(ctx, artifact, reify.StringOptions{Encoding: encoding})
+			addTarget := func(addr uint64, normalize bool) {
+				target := addr
+				if normalize && encoding == "ascii" {
+					target = referenceTarget(artifact, addr)
+				}
+				if !seen[target] {
+					seen[target] = true
+					o.Targets = append(o.Targets, target)
+				}
 			}
-			resolvedStrings++
-			target := referenceTarget(artifact, item.Address)
-			if !seen[target] {
-				seen[target] = true
-				o.Targets = append(o.Targets, target)
+			for _, item := range items {
+				if !item.Mapped {
+					continue
+				}
+				locs := pattern.FindAllStringIndex(item.Value, -1)
+				if len(locs) == 0 {
+					continue
+				}
+				resolvedStrings++
+				addTarget(item.Address, true)
+				// Also add exact match start offsets inside the scanned string
+				// run without walking backwards to the preceding NUL byte: Go
+				// concatenates .rodata strings into NUL-free blobs, and C rodata
+				// constants can abut a string with printable bytes.
+				for _, loc := range locs {
+					if loc[0] <= 0 {
+						continue
+					}
+					byteOff := uint64(loc[0])
+					if encoding == "utf16le" {
+						byteOff = utf16ByteOffset(item.Value, loc[0])
+					}
+					addTarget(item.Address+byteOff, false)
+				}
 			}
 		}
 		sort.Slice(o.Targets, func(i, j int) bool { return o.Targets[i] < o.Targets[j] })
@@ -2057,18 +2256,11 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 	report := schema.New("constants")
 	report.Backend = schema.BackendYaklangReify
 
-	options := liftOptions(o)
-	if !o.ConstantWithRefs {
-		// References are attributed through the symbol table and .eh_frame;
-		// without them a value search only needs sections.
-		options = liteLiftOptions(o)
-	}
-	artifact, _, err := reify.Inspect(ctx, path, options...)
+	artifact, release, err := inspectArtifact(ctx, path, o, !o.ConstantWithRefs)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 
 	kindName := o.ConstantKind
@@ -2122,9 +2314,9 @@ func Constants(ctx context.Context, path string, o Options) (*schema.Report, err
 		}
 		boundaries := reify.SymbolBoundaries(artifact)
 		refs, _ := scanRefs(ctx, artifact, boundaries, targets, nil, maxWithRefsScanBytes)
-		for target, refs := range refs {
-			expanded, _ := expandRefOwners(ctx, artifact, boundaries, refs)
-			for _, ref := range expanded {
+		refs, _ = expandAllRefOwners(ctx, artifact, boundaries, refs)
+		for target, list := range refs {
+			for _, ref := range list {
 				refsByTarget[target] = append(refsByTarget[target], schema.ConstantRef{
 					From: ref.From, Function: ref.FuncAddress, FunctionName: ref.FuncName,
 					Instruction: ref.Instruction, Kind: string(ref.Kind), Confidence: ref.Confidence,
@@ -2175,17 +2367,11 @@ func Extract(ctx context.Context, path string, o Options) (*schema.Report, error
 	report := schema.New("extract")
 	report.Backend = schema.BackendYaklangReify
 
-	options := liftOptions(o)
-	if o.ExtractSymbol == "" {
-		// --symbol needs the symbol table; every other extract reads bytes.
-		options = liteLiftOptions(o)
-	}
-	artifact, _, err := reify.Inspect(ctx, path, options...)
+	artifact, release, err := inspectArtifact(ctx, path, o, o.ExtractSymbol == "")
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 
 	kindName := o.ExtractKind
@@ -2562,13 +2748,25 @@ func fillPacking(ctx context.Context, report *schema.Report, artifact *core.Arti
 	if report == nil || artifact == nil || artifact.Image == nil {
 		return
 	}
-	sections := make(map[uint64]core.Section, len(artifact.Image.Sections))
+	type sectionKey struct {
+		name   string
+		vaddr  uint64
+		offset uint64
+	}
+	sections := make(map[sectionKey]core.Section, len(artifact.Image.Sections))
+	byVaddr := make(map[uint64]core.Section, len(artifact.Image.Sections))
 	for _, section := range artifact.Image.Sections {
-		sections[section.VirtualAddress] = section
+		sections[sectionKey{name: section.Name, vaddr: section.VirtualAddress, offset: section.FileOffset}] = section
+		if section.VirtualAddress != 0 {
+			byVaddr[section.VirtualAddress] = section
+		}
 	}
 	for index := range report.Sections {
 		item := &report.Sections[index]
-		section, ok := sections[item.VirtualAddress]
+		section, ok := sections[sectionKey{name: item.Name, vaddr: item.VirtualAddress, offset: item.FileOffset}]
+		if !ok && item.VirtualAddress != 0 {
+			section, ok = byVaddr[item.VirtualAddress]
+		}
 		if !ok || section.FileSize == 0 {
 			continue
 		}
@@ -2893,9 +3091,20 @@ func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([
 	case "c++":
 		language = "cpp"
 	}
-	options := []structrecover.Option{structrecover.WithLanguage(language)}
+	options := []structrecover.Option{
+		structrecover.WithLanguage(language),
+		structrecover.WithContext(ctx),
+		structrecover.WithBudget(structrecover.Budget{
+			MaxObjects: 8192,
+			MaxOps:     500000,
+			MaxDepth:   32,
+		}),
+	}
 	if minFields > 0 {
 		options = append(options, structrecover.WithMinFields(minFields))
+	}
+	if result.Artifact != nil && result.Artifact.Target.Bits > 0 {
+		options = append(options, structrecover.WithPointerSize(int64(result.Artifact.Target.Bits)/8))
 	}
 	if result.Artifact != nil && result.Artifact.Image != nil {
 		image := result.Artifact.Image
@@ -2916,6 +3125,26 @@ func recoverLayouts(ctx context.Context, result *reify.Result, minFields int) ([
 			}
 		}
 		options = append(options, structrecover.WithRelocationHints(hints))
+		typeInfo := structrecover.TypeInfoScopes(result.Artifact)
+		options = append(options, structrecover.WithClassBases(func(class string) []structrecover.ClassBase {
+			if bases := structrecover.ClassBases(result.Artifact, class); len(bases) > 0 {
+				return bases
+			}
+			if typeInfo[class] {
+				return nil
+			}
+			return structrecover.ClassBasesFromIR(result.IR, class)
+		}))
+		options = append(options, structrecover.WithHasTypeInfo(func(class string) bool {
+			return typeInfo[class]
+		}))
+		options = append(options, structrecover.WithVTableInfo(func(class string) structrecover.VTableInfo {
+			return structrecover.VTableInfoOf(result.Artifact, class)
+		}))
+		knownClasses := symbol.KnownClassScopes(image.Symbols)
+		options = append(options, structrecover.WithKnownClass(func(scope string) bool {
+			return knownClasses[scope]
+		}))
 	}
 	recovered, err := structrecover.RecoverDetailed(result.Program, options...)
 	if err != nil {
@@ -3044,17 +3273,16 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		report.Fail(schema.CodeUsage, "explain requires --address 0xADDR")
 		return report, nil
 	}
-	artifact, _, err := reify.Inspect(ctx, path, liftOptions(o)...)
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
-	defer artifact.Close()
-	applyDebugFile(artifact, o)
+	defer release()
 	fillArtifactMeta(report, artifact)
 	report.Address = target
 	report.Xrefs = []schema.Xref{}
 
-	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	boundaries, _, err := discoverBoundaries(ctx, artifact)
 	if err != nil {
 		return report, mapBackendError(err)
 	}
@@ -3088,14 +3316,19 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 	report.Stats.Returned = 1
 	report.Stats.Limit = 1
 	report.Stats.Sections = len(artifact.Image.Sections)
+	pecoff := artifact.Format == core.FormatPE || artifact.Format == core.FormatCOFF
 	report.Sections = report.Sections[:0]
 	for _, section := range artifact.SectionInfos() {
 		if target >= section.VirtualAddress && target < section.VirtualAddress+section.MemorySize {
+			flags := sectionFlagNames(section.Flags)
+			if pecoff {
+				flags = peSectionFlagNames(section.Flags)
+			}
 			report.Sections = append(report.Sections, schema.Section{
 				Name: section.Name, VirtualAddress: section.VirtualAddress, FileOffset: section.FileOffset,
 				Address: section.VirtualAddress, OffsetAlias: section.FileOffset,
 				FileSize: section.FileSize, Size: section.MemorySize, MemorySize: section.MemorySize,
-				Flags: sectionFlagNames(section.Flags), FlagsRaw: section.Flags,
+				Flags: flags, FlagsRaw: section.Flags,
 				Executable: section.Executable, Writable: section.Writable, FileBacked: section.FileBacked,
 			})
 			report.Section = &report.Sections[len(report.Sections)-1]
@@ -3111,8 +3344,10 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 	report.Stats.SymbolsTotal = len(report.Symbols)
 	report.Stats.SymbolsReturned = len(report.Symbols)
 
+	sortedBoundaries := append([]core.FunctionBoundary(nil), boundaries...)
+	sort.Slice(sortedBoundaries, func(i, j int) bool { return sortedBoundaries[i].Address < sortedBoundaries[j].Address })
 	xrefOptions := corexref.Options{
-		Targets: []uint64{target}, Discover: true,
+		Targets: []uint64{target}, Boundaries: sortedBoundaries,
 		IncludeRelocations: true, IncludeDataPointers: true, IncludeGOT: true,
 	}
 	refs, err := corexref.Scan(ctx, artifact, xrefOptions)
@@ -3140,7 +3375,7 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 		if disErr == nil {
 			report.Disassembly = dis.Text
 			report.Stats.Instructions = dis.Instructions
-			fillInstructions(report, artifact, dis.Text, o.Annotate, false)
+			fillInstructionsWithBoundaries(report, artifact, dis.Text, o.Annotate, false, sortedBoundaries)
 			addCoreDiagnostics(report, dis.Diagnostics)
 		} else {
 			report.AddDiagnostic("warning", "disassembly_failed", disErr.Error())
@@ -3148,4 +3383,16 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
+}
+
+// utf16ByteOffset computes the byte distance in UTF-16LE from the start of s
+// to UTF-8 byte index byteIdx.
+func utf16ByteOffset(s string, byteIdx int) uint64 {
+	if byteIdx <= 0 {
+		return 0
+	}
+	if byteIdx > len(s) {
+		byteIdx = len(s)
+	}
+	return uint64(len(utf16.Encode([]rune(s[:byteIdx])))) * 2
 }

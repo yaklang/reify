@@ -1,6 +1,7 @@
 package native
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"sort"
@@ -8,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/yaklang/yaklang/common/yak/reify/core"
-	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -19,9 +19,33 @@ var branchOperand = regexp.MustCompile(`(?i)^(call|jmp|j[a-z]{1,3})\s+([^,\s;]+)
 // instructions[] array. The text renderer stays the source of truth for
 // formatting; this parser only splits its fixed address/bytes/text columns.
 func fillInstructions(report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool) {
+	fillInstructionsWithBoundaries(report, artifact, text, annotate, annotateOnly, nil)
+}
+
+// fillInstructionsWithBoundaries avoids re-running boundary discovery when the
+// caller already has the discovered boundary table.
+func fillInstructionsWithBoundaries(report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool, boundaries []core.FunctionBoundary) {
+	fillInstructionsWithContext(context.Background(), report, artifact, text, annotate, annotateOnly, boundaries)
+}
+
+func fillInstructionsWithContext(ctx context.Context, report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool, boundaries []core.FunctionBoundary) {
 	if report == nil || text == "" {
 		return
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	saved := len(report.Instructions)
+	fillInstructionsCore(ctx, report, artifact, text, annotate, annotateOnly)
+	if ctx.Err() != nil {
+		return
+	}
+	if len(report.Instructions) > saved {
+		fillInstructionFunctionsWithContext(ctx, report, artifact, boundaries)
+	}
+}
+
+func fillInstructionsCore(ctx context.Context, report *schema.Report, artifact *core.Artifact, text, annotate string, annotateOnly bool) {
 	selected := make(map[string]bool)
 	for _, item := range strings.Split(annotate, ",") {
 		item = strings.ToLower(strings.TrimSpace(item))
@@ -33,11 +57,30 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 		selected["calls"] = true
 	}
 	names := instructionNames(report)
-	symbols := make(map[uint64]coreSymbol, len(artifactSymbols(artifact)))
-	for _, item := range artifactSymbols(artifact) {
-		symbols[item.Address] = item
+	symbols := make(map[uint64]coreSymbol)
+	relocsByAddr := make(map[uint64]core.Relocation)
+	if artifact != nil && artifact.Image != nil {
+		symbols = make(map[uint64]coreSymbol, len(artifact.Image.Symbols))
+		for _, item := range artifact.Image.Symbols {
+			if item.Address != 0 && item.Name != "" {
+				if _, exists := symbols[item.Address]; !exists {
+					symbols[item.Address] = coreSymbol{Address: item.Address, Name: item.Name, Imported: item.Imported}
+				}
+			}
+		}
+		relocsByAddr = make(map[uint64]core.Relocation, len(artifact.Image.Relocations))
+		for _, relocation := range artifact.Image.Relocations {
+			if relocation.Address != 0 {
+				if _, exists := relocsByAddr[relocation.Address]; !exists {
+					relocsByAddr[relocation.Address] = relocation
+				}
+			}
+		}
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for lineIdx, line := range strings.Split(text, "\n") {
+		if lineIdx&255 == 0 && ctx.Err() != nil {
+			return
+		}
 		fields := strings.Fields(line)
 		if len(fields) < 2 || !strings.HasPrefix(strings.ToLower(fields[0]), "0x") {
 			continue
@@ -55,22 +98,19 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 		if len(bytes) == 0 {
 			continue
 		}
-		text := strings.TrimSpace(strings.Join(fields[index:], " "))
-		instruction := schema.Instruction{Address: address, Bytes: strings.Join(bytes, " "), Text: text}
+		insnText := strings.TrimSpace(strings.Join(fields[index:], " "))
+		instruction := schema.Instruction{Address: address, Bytes: strings.Join(bytes, " "), Text: insnText}
 		if artifact != nil && artifact.Image != nil {
 			if section, ok := artifact.Image.SectionAt(address); ok && address >= section.VirtualAddress {
 				instruction.FileOffset = section.FileOffset + (address - section.VirtualAddress)
 			}
 		}
-		if target, ok := ripTargetAddress(instruction, text); ok {
+		if target, ok := ripTargetAddress(instruction, insnText); ok {
 			instruction.TargetAddress = target
 			instruction.TargetKind = "data"
-			for _, item := range artifactSymbols(artifact) {
-				if item.Address == target {
-					instruction.Target = item.Name
-					instruction.TargetKind = "symbol"
-					break
-				}
+			if item, found := symbols[target]; found {
+				instruction.Target = item.Name
+				instruction.TargetKind = "symbol"
 			}
 			if selected["strings"] && artifact != nil {
 				if value, ok := artifact.StringAt(target, 80); ok && value != "" {
@@ -79,11 +119,11 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 				}
 			}
 		}
-		if match := branchOperand.FindStringSubmatch(text); match != nil {
+		if match := branchOperand.FindStringSubmatch(insnText); match != nil {
 			operand := strings.Trim(match[2], "[]()")
 			instruction.TargetKind = strings.ToLower(match[1])
 			switch {
-			case strings.HasPrefix(operand, "0x") && !strings.Contains(text, "ptr ["):
+			case strings.HasPrefix(operand, "0x") && !strings.Contains(insnText, "ptr ["):
 				if target, err := strconv.ParseUint(operand[2:], 16, 64); err == nil {
 					instruction.TargetAddress = target
 					instruction.Target = operand
@@ -103,8 +143,8 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 						}
 					}
 				}
-			case strings.Contains(text, "[rip+"):
-				if name, target, ok := indirectImport(artifact, instruction, text); ok {
+			case strings.Contains(insnText, "[rip+") || strings.Contains(insnText, "[rip-"):
+				if name, target, ok := indirectImportIndexed(relocsByAddr, symbols, instruction, insnText); ok {
 					instruction.Target = name
 					instruction.TargetAddress = target
 					instruction.TargetKind = "import"
@@ -112,7 +152,7 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 						instruction.Annotations = append(instruction.Annotations, "relocation:"+name)
 					}
 				}
-			case operand != "" && !strings.Contains(text, "ptr [") && !strings.ContainsAny(operand, "[]+*"):
+			case operand != "" && !strings.Contains(insnText, "ptr [") && !strings.ContainsAny(operand, "[]+*"):
 				instruction.Target = operand
 			}
 		}
@@ -121,7 +161,6 @@ func fillInstructions(report *schema.Report, artifact *core.Artifact, text, anno
 		}
 		report.Instructions = append(report.Instructions, instruction)
 	}
-	fillInstructionFunctions(report, artifact)
 }
 
 // fillAnnotationOnly replaces assembly text with one annotation row per hit.
@@ -153,15 +192,34 @@ func fillAnnotationOnly(report *schema.Report) {
 }
 
 func fillInstructionFunctions(report *schema.Report, artifact *core.Artifact) {
+	fillInstructionFunctionsWithContext(context.Background(), report, artifact, nil)
+}
+
+func fillInstructionFunctionsWithContext(ctx context.Context, report *schema.Report, artifact *core.Artifact, provided []core.FunctionBoundary) {
 	if report == nil || artifact == nil || len(report.Instructions) == 0 {
 		return
 	}
-	boundaries, _, err := asm2lowir.Discover(artifact, asm2lowir.WithAll())
-	if err != nil || len(boundaries) == 0 {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var boundaries []core.FunctionBoundary
+	if len(provided) > 0 {
+		boundaries = append([]core.FunctionBoundary(nil), provided...)
+	} else {
+		discovered, _, err := discoverBoundaries(ctx, artifact)
+		if err != nil || len(discovered) == 0 {
+			return
+		}
+		boundaries = discovered
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	sort.Slice(boundaries, func(i, j int) bool { return boundaries[i].Address < boundaries[j].Address })
 	for index := range report.Instructions {
+		if index&1023 == 0 && ctx.Err() != nil {
+			return
+		}
 		instruction := &report.Instructions[index]
 		pos := sort.Search(len(boundaries), func(i int) bool { return boundaries[i].Address > instruction.Address })
 		for candidate := pos - 1; candidate >= 0; candidate-- {
@@ -198,24 +256,38 @@ func ripTargetAddress(instruction schema.Instruction, text string) (uint64, bool
 	return uint64(int64(instruction.Address+length) + disp), true
 }
 
+func indirectImportIndexed(relocsByAddr map[uint64]core.Relocation, symbols map[uint64]coreSymbol, instruction schema.Instruction, text string) (string, uint64, bool) {
+	if len(relocsByAddr) == 0 {
+		return "", 0, false
+	}
+	slot, ok := ripTargetAddress(instruction, text)
+	if !ok {
+		return "", 0, false
+	}
+	relocation, found := relocsByAddr[slot]
+	if !found {
+		return "", 0, false
+	}
+	name := relocation.Symbol
+	if name == "" && relocation.Value != 0 {
+		if item, symFound := symbols[relocation.Value]; symFound {
+			name = item.Name
+		}
+	}
+	if name != "" {
+		return name, relocation.Value, true
+	}
+	return "", 0, false
+}
+
 func indirectImport(artifact *core.Artifact, instruction schema.Instruction, text string) (string, uint64, bool) {
 	if artifact == nil || artifact.Image == nil {
 		return "", 0, false
 	}
-	index := strings.Index(text, "[rip+")
-	if index < 0 {
+	slot, ok := ripTargetAddress(instruction, text)
+	if !ok {
 		return "", 0, false
 	}
-	rest := text[index+len("[rip+"):]
-	end := strings.IndexAny(rest, "]")
-	if end < 0 {
-		return "", 0, false
-	}
-	disp, err := strconv.ParseInt(strings.TrimSpace(rest[:end]), 0, 64)
-	if err != nil {
-		return "", 0, false
-	}
-	slot := uint64(int64(instruction.Address+uint64(len(strings.Fields(instruction.Bytes)))) + disp)
 	for _, relocation := range artifact.Image.Relocations {
 		if relocation.Address != slot {
 			continue
@@ -289,7 +361,19 @@ func isHex(value string) bool {
 }
 
 func parseRIPDisplacement(raw string) (int64, error) {
-	value, err := strconv.ParseUint(strings.TrimPrefix(raw, "+"), 0, 64)
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, fmt.Errorf("empty displacement")
+	}
+	trimmed = strings.ReplaceAll(trimmed, " ", "")
+	if strings.HasPrefix(trimmed, "-") {
+		value, err := strconv.ParseInt(trimmed, 0, 64)
+		if err != nil {
+			return 0, err
+		}
+		return value, nil
+	}
+	value, err := strconv.ParseUint(strings.TrimPrefix(trimmed, "+"), 0, 64)
 	if err != nil {
 		return 0, err
 	}

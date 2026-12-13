@@ -132,7 +132,7 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 		selectedName = displayName(class.GetClassName())
 	default:
 		report.Format = "jar"
-		if err := analyzeArchive(ctx, path, o, result, &selectedBytes, &selectedName); err != nil {
+		if err := analyzeArchive(ctx, path, o, report, result, &selectedBytes, &selectedName); err != nil {
 			return report, err
 		}
 	}
@@ -157,7 +157,7 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 	return report, nil
 }
 
-func analyzeArchive(ctx context.Context, path string, o Options, result *schema.JavaResult, selectedBytes *[]byte, selectedName *string) error {
+func analyzeArchive(ctx context.Context, path string, o Options, report *schema.Report, result *schema.JavaResult, selectedBytes *[]byte, selectedName *string) error {
 	reader, err := zip.OpenReader(path)
 	if err != nil {
 		return err
@@ -179,8 +179,11 @@ func analyzeArchive(ctx context.Context, path string, o Options, result *schema.
 		return fmt.Errorf("%s contains no .class entries", path)
 	}
 
+	const maxSkippedDiagnostics = 10
 	limit := o.maxClasses()
 	matched := 0
+	skipped := 0
+	var firstSkipErr error
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -197,7 +200,25 @@ func analyzeArchive(ctx context.Context, path string, o Options, result *schema.
 		}
 		class, err := parseClassBytes(data)
 		if err != nil {
-			return fmt.Errorf("parse %s: %w", entry.Name, err)
+			// When a specific class was requested, fail directly with the parse error.
+			// When listing an archive, skip malformed/obfuscated entries (such as
+			// non-standard type_path metadata) and record warning diagnostics so
+			// valid classes in the archive remain inspectable.
+			if o.Class != "" {
+				return fmt.Errorf("parse %s: %w", entry.Name, err)
+			}
+			skipped++
+			if firstSkipErr == nil {
+				firstSkipErr = fmt.Errorf("parse %s: %w", entry.Name, err)
+			}
+			if report != nil {
+				report.Partial = true
+				if skipped <= maxSkippedDiagnostics {
+					report.AddDiagnostic("warning", "java_class_parse_skipped",
+						fmt.Sprintf("skipped %s: %v", entry.Name, err))
+				}
+			}
+			continue
 		}
 		result.Classes = append(result.Classes, convertClass(class))
 		if o.Class != "" {
@@ -209,8 +230,15 @@ func analyzeArchive(ctx context.Context, path string, o Options, result *schema.
 			}
 		}
 	}
+	if skipped > maxSkippedDiagnostics && report != nil {
+		report.AddDiagnostic("warning", "java_class_parse_skipped_summary",
+			fmt.Sprintf("skipped %d additional malformed .class entries (%d total skipped)", skipped-maxSkippedDiagnostics, skipped))
+	}
 	if o.Class != "" && matched == 0 {
 		return fmt.Errorf("class %q not found in %s", o.Class, path)
+	}
+	if o.Class == "" && len(result.Classes) == 0 && firstSkipErr != nil {
+		return firstSkipErr
 	}
 	return nil
 }
