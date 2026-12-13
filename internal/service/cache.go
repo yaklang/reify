@@ -55,14 +55,38 @@ func LoaderVersion() string {
 	return "reify-loader/" + buildIdentity()
 }
 
-// buildIdentity combines the module version, VCS commit, yaklang engine
-// dependency version, and Go toolchain. A rebuild after a commit or yaklang
-// update changes the key, so an old derived layer is never reused by new code.
+// buildIdentity combines the module version, VCS commit, yaklang and javajive
+// engine dependency versions, and Go toolchain. A rebuild after a commit or
+// engine update changes the key, so an old derived layer is never reused.
 func buildIdentity() string {
-	identity := "unknown+" + runtime.Version()
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		return identity
+		return "unknown+" + runtime.Version()
+	}
+	return buildIdentityFromInfo(info)
+}
+
+func depVersionTag(dep *debug.Module) (tag string, replaced bool) {
+	if dep == nil {
+		return "", false
+	}
+	if dep.Replace != nil {
+		v := dep.Replace.Path + "@" + dep.Replace.Version
+		if dep.Replace.Sum != "" {
+			v += "#" + dep.Replace.Sum
+		}
+		return v, true
+	}
+	v := dep.Version
+	if dep.Sum != "" {
+		v += "#" + dep.Sum
+	}
+	return v, false
+}
+
+func buildIdentityFromInfo(info *debug.BuildInfo) string {
+	if info == nil {
+		return "unknown+" + runtime.Version()
 	}
 	commit := "unknown"
 	modified := false
@@ -78,29 +102,26 @@ func buildIdentity() string {
 	if version == "" {
 		version = "devel"
 	}
-	var yakVer string
+	var yakVer, jjVer string
 	localReplace := false
 	for _, dep := range info.Deps {
-		if dep.Path != "github.com/yaklang/yaklang" {
-			continue
+		switch dep.Path {
+		case "github.com/yaklang/yaklang":
+			v, rep := depVersionTag(dep)
+			yakVer = v
+			localReplace = localReplace || rep
+		case "github.com/yaklang/javajive":
+			v, rep := depVersionTag(dep)
+			jjVer = v
+			localReplace = localReplace || rep
 		}
-		if dep.Replace != nil {
-			localReplace = true
-			yakVer = dep.Replace.Path + "@" + dep.Replace.Version
-			if dep.Replace.Sum != "" {
-				yakVer += "#" + dep.Replace.Sum
-			}
-		} else {
-			yakVer = dep.Version
-			if dep.Sum != "" {
-				yakVer += "#" + dep.Sum
-			}
-		}
-		break
 	}
-	identity = version + "+" + commit + "+" + runtime.Version()
+	identity := version + "+" + commit + "+" + runtime.Version()
 	if yakVer != "" {
 		identity += "+yak=" + yakVer
+	}
+	if jjVer != "" {
+		identity += "+jj=" + jjVer
 	}
 	if modified {
 		identity += "+dirty"

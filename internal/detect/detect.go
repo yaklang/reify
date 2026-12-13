@@ -72,6 +72,10 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 			return Info{Kind: schema.KindJava, Format: "class"}, nil
 		}
 		return Info{Kind: schema.KindNative, Format: "macho"}, nil
+	case len(head) >= 8 && string(head[:4]) == "dex\n" && head[7] == 0:
+		return Info{Kind: schema.KindJava, Format: "dex"}, nil
+	case len(head) >= 8 && head[0] == 'J' && head[1] == 'M' && head[2] == 0x01 && head[3] == 0x00 && head[4] == 'P' && head[5] == 'K':
+		return Info{Kind: schema.KindJava, Format: "jmod"}, nil
 	case len(head) >= 4 && head[0] == 'P' && head[1] == 'K':
 		return classifyZip(r, size)
 	case size >= 20 && isCOFF(r, size):
@@ -250,7 +254,9 @@ func classifyZip(r io.ReaderAt, size int64) (Info, error) {
 	case classes > 0:
 		return Info{Kind: schema.KindJava, Format: "jar", Note: note}, nil
 	case dex > 0:
-		return Info{Kind: schema.KindUnknown, Format: "apk", Note: "APK/DEX input is not supported"}, nil
+		return Info{Kind: schema.KindJava, Format: "apk", Note: note}, nil
+	case nested > 0:
+		return Info{Kind: schema.KindJava, Format: "jar", Note: note}, nil
 	default:
 		return Info{Kind: schema.KindUnknown, Format: "zip", Note: "zip archive without .class entries"}, nil
 	}

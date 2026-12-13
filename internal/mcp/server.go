@@ -16,6 +16,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yaklang/reify"
@@ -27,6 +29,13 @@ import (
 const (
 	protocolVersion = "2025-06-18"
 	serverName      = "reify"
+
+	maxMCPContentLength   = 16 << 20 // 16 MiB framed payload cap
+	maxMCPLineBytes       = 16 << 20 // 16 MiB NDJSON / header line cap
+	maxMCPHeaderLines     = 32       // maximum header lines per LSP frame
+	maxMCPAddrsFileBytes  = 4 << 20  // 4 MiB cap on reify_xref addrs_file
+	maxMCPPrettyBytes     = 256 << 10
+	maxMCPConcurrentCalls = 16
 )
 
 // Server is one stdio session.
@@ -38,26 +47,47 @@ type Server struct {
 	writer io.Writer
 	// initialized becomes true after notifications/initialized. Tools still
 	// work before it, because some clients call immediately.
-	initialized bool
+	initialized atomic.Bool
+
+	writeMu    sync.Mutex
+	inFlightMu sync.Mutex
+	inFlight   map[string]*inFlightCall
+	callSem    chan struct{}
+	wg         sync.WaitGroup
+}
+
+type inFlightCall struct {
+	cancel   context.CancelFunc
+	canceled atomic.Bool
 }
 
 // NewServer builds a session over the given streams.
 func NewServer(in io.Reader, out, errOut io.Writer) *Server {
 	return &Server{
-		in:     in,
-		out:    out,
-		errOut: errOut,
-		reader: bufio.NewReaderSize(in, 64<<10),
-		writer: out,
+		in:       in,
+		out:      out,
+		errOut:   errOut,
+		reader:   bufio.NewReaderSize(in, 64<<10),
+		writer:   out,
+		inFlight: make(map[string]*inFlightCall),
+		callSem:  make(chan struct{}, maxMCPConcurrentCalls),
 	}
 }
 
 // Serve reads messages until EOF or ctx cancellation.
 func (s *Server) Serve(ctx context.Context) error {
-	ctx, releaseCache := service.WithArtifactCache(ctx)
-	defer releaseCache()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	serveCtx, cancelServe := context.WithCancel(ctx)
+	serveCtx, releaseCache := service.WithArtifactCache(serveCtx)
+	defer func() {
+		s.wg.Wait()
+		cancelServe()
+		releaseCache()
+	}()
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := serveCtx.Err(); err != nil {
 			return err
 		}
 		payload, err := s.readMessage()
@@ -65,18 +95,59 @@ func (s *Server) Serve(ctx context.Context) error {
 			if errors.Is(err, io.EOF) {
 				return io.EOF
 			}
+			cancelServe()
 			return err
 		}
 		if len(payload) == 0 {
 			continue
 		}
-		s.handle(ctx, payload)
+		s.handle(serveCtx, payload)
+	}
+}
+
+func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err == nil && info.Size() > maxBytes {
+		return nil, fmt.Errorf("file %s (%d bytes) exceeds safety limit of %d bytes", path, info.Size(), maxBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("file %s exceeds safety limit of %d bytes", path, maxBytes)
+	}
+	return data, nil
+}
+
+func readBoundedLine(r *bufio.Reader, maxBytes int) (string, error) {
+	var buf []byte
+	for {
+		frag, err := r.ReadSlice('\n')
+		if len(buf)+len(frag) > maxBytes {
+			return "", fmt.Errorf("MCP line exceeds maximum size of %d bytes", maxBytes)
+		}
+		buf = append(buf, frag...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil && len(buf) == 0 {
+			return "", err
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		return string(buf), nil
 	}
 }
 
 func (s *Server) readMessage() ([]byte, error) {
-	line, err := s.reader.ReadString('\n')
-	if err != nil && len(line) == 0 {
+	line, err := readBoundedLine(s.reader, maxMCPLineBytes)
+	if err != nil {
 		return nil, err
 	}
 	line = strings.TrimRight(line, "\r\n")
@@ -88,13 +159,21 @@ func (s *Server) readMessage() ([]byte, error) {
 		if err != nil || length < 0 {
 			return nil, fmt.Errorf("invalid Content-Length %q", line)
 		}
+		if length > maxMCPContentLength {
+			return nil, fmt.Errorf("Content-Length %d exceeds maximum frame size of %d bytes", length, maxMCPContentLength)
+		}
+		headerLines := 1
 		for {
-			header, err := s.reader.ReadString('\n')
+			header, err := readBoundedLine(s.reader, maxMCPLineBytes)
 			if err != nil {
 				return nil, err
 			}
 			if strings.TrimRight(header, "\r\n") == "" {
 				break
+			}
+			headerLines++
+			if headerLines > maxMCPHeaderLines {
+				return nil, fmt.Errorf("MCP frame exceeds maximum %d header lines", maxMCPHeaderLines)
 			}
 		}
 		payload := make([]byte, length)
@@ -148,17 +227,15 @@ func (s *Server) handle(ctx context.Context, payload []byte) {
 	case "initialize":
 		respond(s.initializeResult(request.Params), nil)
 	case "notifications/initialized":
-		s.initialized = true
+		s.initialized.Store(true)
 	case "notifications/cancelled":
-		// Request cancellation is advisory; the sequential loop already
-		// finished the call.
+		s.handleCancelled(request.Params)
 	case "ping":
 		respond(map[string]any{}, nil)
 	case "tools/list":
 		respond(map[string]any{"tools": tools()}, nil)
 	case "tools/call":
-		result, rpcErr := s.callTool(ctx, request.Params)
-		respond(result, rpcErr)
+		s.dispatchToolCall(ctx, request.ID, hasID, request.Params)
 	default:
 		if hasID {
 			s.writeResponse(rpcResponse{
@@ -168,6 +245,73 @@ func (s *Server) handle(ctx context.Context, payload []byte) {
 			})
 		}
 	}
+}
+
+func normalizeRequestID(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return ""
+	}
+	return string(trimmed)
+}
+
+func (s *Server) handleCancelled(params json.RawMessage) {
+	var input struct {
+		RequestID json.RawMessage `json:"requestId"`
+	}
+	if err := json.Unmarshal(params, &input); err != nil {
+		return
+	}
+	key := normalizeRequestID(input.RequestID)
+	if key == "" {
+		return
+	}
+	s.inFlightMu.Lock()
+	call := s.inFlight[key]
+	s.inFlightMu.Unlock()
+	if call != nil {
+		call.canceled.Store(true)
+		call.cancel()
+	}
+}
+
+func (s *Server) dispatchToolCall(ctx context.Context, id json.RawMessage, hasID bool, params json.RawMessage) {
+	reqCtx, cancel := context.WithCancel(ctx)
+	key := normalizeRequestID(id)
+	call := &inFlightCall{cancel: cancel}
+	if key != "" {
+		s.inFlightMu.Lock()
+		s.inFlight[key] = call
+		s.inFlightMu.Unlock()
+	}
+	idCopy := append(json.RawMessage(nil), id...)
+	paramsCopy := append(json.RawMessage(nil), params...)
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer func() {
+			cancel()
+			if key != "" {
+				s.inFlightMu.Lock()
+				if s.inFlight[key] == call {
+					delete(s.inFlight, key)
+				}
+				s.inFlightMu.Unlock()
+			}
+		}()
+		select {
+		case s.callSem <- struct{}{}:
+			defer func() { <-s.callSem }()
+		case <-reqCtx.Done():
+			return
+		}
+		result, rpcErr := s.callTool(reqCtx, paramsCopy)
+		if !hasID || call.canceled.Load() {
+			return
+		}
+		s.writeResponse(rpcResponse{JSONRPC: "2.0", ID: idCopy, Result: result, Error: rpcErr})
+	}()
 }
 
 func (s *Server) initializeResult(params json.RawMessage) map[string]any {
@@ -203,6 +347,8 @@ func (s *Server) initializeResult(params json.RawMessage) map[string]any {
 }
 
 func (s *Server) writeResponse(response rpcResponse) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	encoder := json.NewEncoder(s.writer)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(response); err != nil {
@@ -227,13 +373,20 @@ func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
-	text, err := json.MarshalIndent(value, "", "  ")
+	compact, err := json.Marshal(value)
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
 	}
+	textStr := string(compact)
+	if len(compact) <= maxMCPPrettyBytes {
+		var indented bytes.Buffer
+		if err := json.Indent(&indented, compact, "", "  "); err == nil {
+			textStr = indented.String()
+		}
+	}
 	result := map[string]any{
-		"content":           []map[string]any{{"type": "text", "text": string(text)}},
-		"structuredContent": value,
+		"content":           []map[string]any{{"type": "text", "text": textStr}},
+		"structuredContent": json.RawMessage(compact),
 	}
 	if value["ok"] == false {
 		result["isError"] = true
@@ -765,7 +918,7 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		}
 		addresses := args.Addresses
 		if args.AddrsFile != "" {
-			data, err := os.ReadFile(args.AddrsFile)
+			data, err := readBoundedFile(args.AddrsFile, maxMCPAddrsFileBytes)
 			if err != nil {
 				return nil, &rpcError{Code: -32602, Message: err.Error()}
 			}
@@ -812,7 +965,7 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		}
 		addressInputs := args.Addresses
 		if args.AddrsFile != "" {
-			data, err := os.ReadFile(args.AddrsFile)
+			data, err := readBoundedFile(args.AddrsFile, maxMCPAddrsFileBytes)
 			if err != nil {
 				return nil, &rpcError{Code: -32602, Message: err.Error()}
 			}

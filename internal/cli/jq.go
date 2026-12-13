@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -9,9 +10,11 @@ import (
 	"github.com/itchyny/gojq"
 )
 
+const maxJQOutputItems = 200_000
+
 // Register hex with the parser/compiler rather than rewriting the user's
 // filter: field names, quoted strings, function arguments and pipes stay jq.
-func compileJQ(expr string) (func(any) ([]any, error), error) {
+func compileJQ(expr string) (func(context.Context, any) ([]any, error), error) {
 	query, err := gojq.Parse(expr)
 	if err != nil {
 		if positioned, ok := err.(interface{ Token() (string, int) }); ok {
@@ -24,12 +27,18 @@ func compileJQ(expr string) (func(any) ([]any, error), error) {
 	if err != nil {
 		return nil, fmt.Errorf("jq: %w", err)
 	}
-	return func(input any) ([]any, error) {
-		iter := code.Run(input)
+	return func(ctx context.Context, input any) ([]any, error) {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		iter := code.RunWithContext(ctx, input)
 		var result []any
 		for value, ok := iter.Next(); ok; value, ok = iter.Next() {
 			if err, ok := value.(error); ok {
 				return nil, fmt.Errorf("jq: %w", err)
+			}
+			if len(result) >= maxJQOutputItems {
+				return nil, fmt.Errorf("jq: output exceeded safety limit of %d items", maxJQOutputItems)
 			}
 			result = append(result, value)
 		}

@@ -8,13 +8,19 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
 	"github.com/yaklang/yaklang/common/yak/reify/core/asm2lowir"
 )
 
-const defaultArtifactCacheSize = 8
+const (
+	defaultArtifactCacheSize     = 8
+	defaultArtifactCacheMaxBytes = 512 << 20 // 512 MiB resident weight budget
+	defaultArtifactCacheIdleTTL  = 2 * time.Minute
+	minArtifactEntryWeight       = 1 << 20 // 1 MiB floor per open file + metadata
+)
 
 type artifactCacheContextKey struct{}
 
@@ -31,9 +37,11 @@ type artifactCacheKey struct {
 type cachedArtifactEntry struct {
 	key      artifactCacheKey
 	artifact *core.Artifact
+	weight   int64
 	refs     int
 	evicted  bool
 	order    uint64
+	lastUsed time.Time
 
 	boundMu    sync.Mutex
 	boundDone  bool
@@ -48,23 +56,38 @@ type cachedArtifactEntry struct {
 // Callers must always call Close when the session ends so OS file handles are
 // released cleanly on all platforms (including Windows temporary directories).
 type ArtifactCache struct {
-	mu      sync.Mutex
-	max     int
-	clock   uint64
-	closed  bool
-	entries map[artifactCacheKey]*cachedArtifactEntry
-	byPtr   map[*core.Artifact]*cachedArtifactEntry
+	mu         sync.Mutex
+	max        int
+	maxBytes   int64
+	idleTTL    time.Duration
+	totalBytes int64
+	clock      uint64
+	closed     bool
+	idleTimer  *time.Timer
+	entries    map[artifactCacheKey]*cachedArtifactEntry
+	byPtr      map[*core.Artifact]*cachedArtifactEntry
 }
 
 // NewArtifactCache creates a bounded, concurrency-safe in-process artifact cache.
 func NewArtifactCache(maxEntries int) *ArtifactCache {
+	return NewArtifactCacheWithOptions(maxEntries, defaultArtifactCacheMaxBytes, defaultArtifactCacheIdleTTL)
+}
+
+// NewArtifactCacheWithOptions creates an artifact cache with explicit entry
+// count, resident byte weight budget, and idle handle TTL.
+func NewArtifactCacheWithOptions(maxEntries int, maxBytes int64, idleTTL time.Duration) *ArtifactCache {
 	if maxEntries <= 0 {
 		maxEntries = defaultArtifactCacheSize
 	}
+	if maxBytes <= 0 {
+		maxBytes = defaultArtifactCacheMaxBytes
+	}
 	return &ArtifactCache{
-		max:     maxEntries,
-		entries: make(map[artifactCacheKey]*cachedArtifactEntry, maxEntries),
-		byPtr:   make(map[*core.Artifact]*cachedArtifactEntry, maxEntries),
+		max:      maxEntries,
+		maxBytes: maxBytes,
+		idleTTL:  idleTTL,
+		entries:  make(map[artifactCacheKey]*cachedArtifactEntry, maxEntries),
+		byPtr:    make(map[*core.Artifact]*cachedArtifactEntry, maxEntries),
 	}
 }
 
@@ -103,15 +126,21 @@ func (c *ArtifactCache) Close() error {
 	}
 	c.mu.Lock()
 	c.closed = true
+	if c.idleTimer != nil {
+		c.idleTimer.Stop()
+		c.idleTimer = nil
+	}
 	toClose := make([]*core.Artifact, 0, len(c.entries))
 	for key, entry := range c.entries {
 		delete(c.entries, key)
 		delete(c.byPtr, entry.artifact)
+		c.totalBytes -= entry.weight
 		entry.evicted = true
 		if entry.refs == 0 && entry.artifact != nil {
 			toClose = append(toClose, entry.artifact)
 		}
 	}
+	c.totalBytes = 0
 	c.mu.Unlock()
 	var firstErr error
 	for _, artifact := range toClose {
@@ -146,11 +175,14 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 		c.mu.Unlock()
 		return inspectUncached(ctx, path, o, lite)
 	}
+	expired := c.evictExpiredLocked(time.Now())
 	if entry, ok := c.entries[key]; ok {
 		c.clock++
 		entry.order = c.clock
 		entry.refs++
+		entry.lastUsed = time.Now()
 		c.mu.Unlock()
+		closeArtifacts(expired)
 		return entry.artifact, c.releaseFunc(entry), nil
 	}
 	// A full (non-lite) artifact satisfies a lite request for the same image.
@@ -161,11 +193,14 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 			c.clock++
 			entry.order = c.clock
 			entry.refs++
+			entry.lastUsed = time.Now()
 			c.mu.Unlock()
+			closeArtifacts(expired)
 			return entry.artifact, c.releaseFunc(entry), nil
 		}
 	}
 	c.mu.Unlock()
+	closeArtifacts(expired)
 
 	opts := liftOptions(o)
 	if lite {
@@ -177,6 +212,9 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 	}
 	applyDebugFile(artifact, o)
 
+	weight := estimateArtifactWeight(key.size, artifact)
+	now := time.Now()
+
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -186,54 +224,167 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 		c.clock++
 		existing.order = c.clock
 		existing.refs++
+		existing.lastUsed = now
 		c.mu.Unlock()
 		_ = artifact.Close()
 		return existing.artifact, c.releaseFunc(existing), nil
+	}
+	var toClose []*core.Artifact
+	// Upgrading from lite to full replaces the same image's lite entry so we
+	// never retain duplicate parses and duplicate OS file handles.
+	if !lite {
+		liteKey := key
+		liteKey.lite = true
+		if liteEntry, ok := c.entries[liteKey]; ok {
+			delete(c.entries, liteKey)
+			delete(c.byPtr, liteEntry.artifact)
+			c.totalBytes -= liteEntry.weight
+			liteEntry.evicted = true
+			if liteEntry.refs == 0 && liteEntry.artifact != nil {
+				toClose = append(toClose, liteEntry.artifact)
+			}
+		}
 	}
 	c.clock++
 	entry := &cachedArtifactEntry{
 		key:      key,
 		artifact: artifact,
+		weight:   weight,
 		refs:     1,
 		order:    c.clock,
+		lastUsed: now,
 	}
 	c.entries[key] = entry
 	c.byPtr[artifact] = entry
-	evicted := c.evictLocked()
+	c.totalBytes += weight
+	toClose = append(toClose, c.evictLocked()...)
 	c.mu.Unlock()
 
-	for _, victim := range evicted {
-		_ = victim.Close()
-	}
+	closeArtifacts(toClose)
 	return entry.artifact, c.releaseFunc(entry), nil
+}
+
+func estimateArtifactWeight(fileSize int64, artifact *core.Artifact) int64 {
+	weight := fileSize
+	if artifact != nil && artifact.Image != nil {
+		weight += int64(len(artifact.Image.Symbols))*160 + int64(len(artifact.Image.Relocations))*48
+	}
+	if weight < minArtifactEntryWeight {
+		weight = minArtifactEntryWeight
+	}
+	return weight
+}
+
+func closeArtifacts(artifacts []*core.Artifact) {
+	for _, artifact := range artifacts {
+		if artifact != nil {
+			_ = artifact.Close()
+		}
+	}
 }
 
 func (c *ArtifactCache) releaseFunc(entry *cachedArtifactEntry) func() {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			var toClose *core.Artifact
+			var toClose []*core.Artifact
 			c.mu.Lock()
 			if entry.refs > 0 {
 				entry.refs--
 			}
+			entry.lastUsed = time.Now()
 			if entry.refs == 0 && entry.evicted {
-				toClose = entry.artifact
+				if entry.artifact != nil {
+					toClose = append(toClose, entry.artifact)
+				}
+			} else if !c.closed {
+				toClose = append(toClose, c.evictLocked()...)
+				c.scheduleIdleSweepLocked()
 			}
 			c.mu.Unlock()
-			if toClose != nil {
-				_ = toClose.Close()
-			}
+			closeArtifacts(toClose)
 		})
 	}
 }
 
-func (c *ArtifactCache) evictLocked() []*core.Artifact {
-	if len(c.entries) <= c.max {
+func (c *ArtifactCache) scheduleIdleSweepLocked() {
+	if c.closed || c.idleTTL <= 0 || c.idleTimer != nil {
+		return
+	}
+	hasIdle := false
+	for _, entry := range c.entries {
+		if entry.refs == 0 {
+			hasIdle = true
+			break
+		}
+	}
+	if !hasIdle {
+		return
+	}
+	c.idleTimer = time.AfterFunc(c.idleTTL, c.sweepIdle)
+}
+
+func (c *ArtifactCache) sweepIdle() {
+	c.mu.Lock()
+	c.idleTimer = nil
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	expired := c.evictExpiredLocked(time.Now())
+	// If idle entries remain that are not yet expired, reschedule for the soonest expiry.
+	var nextDelay time.Duration
+	now := time.Now()
+	for _, entry := range c.entries {
+		if entry.refs > 0 {
+			continue
+		}
+		rem := c.idleTTL - now.Sub(entry.lastUsed)
+		if rem < time.Millisecond {
+			rem = time.Millisecond
+		}
+		if nextDelay == 0 || rem < nextDelay {
+			nextDelay = rem
+		}
+	}
+	if nextDelay > 0 && c.idleTimer == nil {
+		c.idleTimer = time.AfterFunc(nextDelay, c.sweepIdle)
+	}
+	c.mu.Unlock()
+	closeArtifacts(expired)
+}
+
+func (c *ArtifactCache) evictExpiredLocked(now time.Time) []*core.Artifact {
+	if c.idleTTL <= 0 {
 		return nil
 	}
 	var toClose []*core.Artifact
-	for len(c.entries) > c.max {
+	for key, entry := range c.entries {
+		if entry.refs > 0 {
+			continue
+		}
+		if !entry.lastUsed.IsZero() && now.Sub(entry.lastUsed) >= c.idleTTL {
+			delete(c.entries, key)
+			delete(c.byPtr, entry.artifact)
+			c.totalBytes -= entry.weight
+			entry.evicted = true
+			if entry.artifact != nil {
+				toClose = append(toClose, entry.artifact)
+			}
+		}
+	}
+	if c.totalBytes < 0 {
+		c.totalBytes = 0
+	}
+	return toClose
+}
+
+func (c *ArtifactCache) evictLocked() []*core.Artifact {
+	if len(c.entries) <= c.max && (c.maxBytes <= 0 || c.totalBytes <= c.maxBytes) {
+		return nil
+	}
+	var toClose []*core.Artifact
+	for len(c.entries) > c.max || (c.maxBytes > 0 && c.totalBytes > c.maxBytes) {
 		var victim *cachedArtifactEntry
 		for _, entry := range c.entries {
 			if entry.refs > 0 {
@@ -249,10 +400,14 @@ func (c *ArtifactCache) evictLocked() []*core.Artifact {
 		}
 		delete(c.entries, victim.key)
 		delete(c.byPtr, victim.artifact)
+		c.totalBytes -= victim.weight
 		victim.evicted = true
 		if victim.artifact != nil {
 			toClose = append(toClose, victim.artifact)
 		}
+	}
+	if c.totalBytes < 0 {
+		c.totalBytes = 0
 	}
 	return toClose
 }

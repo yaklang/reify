@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"math/bits"
 	"strconv"
 	"strings"
 
@@ -12,17 +13,16 @@ import (
 	"github.com/yaklang/reify/schema"
 )
 
+const (
+	maxTableRows  = 100_000
+	maxTableBytes = 64 << 20
+)
+
 // Table decodes a fixed-stride array into named fields. Relocations are
 // applied when requested; .relr.dyn entries are already in Image.Relocations.
 func Table(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report := schema.New("table")
 	report.Backend = schema.BackendYaklangReify
-	artifact, release, err := inspectArtifact(ctx, path, o, false)
-	if err != nil {
-		return report, mapBackendError(err)
-	}
-	defer release()
-	fillArtifactMeta(report, artifact)
 	fieldSpecs := o.TableFields
 	if len(fieldSpecs) == 0 && o.TableDerefString {
 		fieldSpecs = []string{"value:ptr:cstr@0"}
@@ -31,9 +31,58 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		report.Fail(schema.CodeUsage, "table requires --stride, --count and at least one --field (or --deref-string)")
 		return report, nil
 	}
+	if o.TableCount > maxTableRows {
+		report.Fail(schema.CodeUsage, fmt.Sprintf("table --count %d exceeds safety limit %d", o.TableCount, maxTableRows))
+		return report, nil
+	}
+	if o.TableStride > maxTableBytes {
+		report.Fail(schema.CodeUsage, fmt.Sprintf("table --stride %d exceeds safety limit %d bytes", o.TableStride, maxTableBytes))
+		return report, nil
+	}
+	hi, requestedBytes := bits.Mul64(o.TableStride, uint64(o.TableCount))
+	if hi != 0 || requestedBytes > maxTableBytes {
+		report.Fail(schema.CodeUsage, fmt.Sprintf("table stride %d * count %d exceeds safety limit %d bytes", o.TableStride, o.TableCount, maxTableBytes))
+		return report, nil
+	}
+	// Pre-validate field specs (syntax and offset bounds) before loading the
+	// binary so malformed/out-of-stride requests fail cheaply without I/O.
+	for _, spec := range fieldSpecs {
+		field, parseErr := parseTableFieldWithPtrSize(spec, 4)
+		if parseErr != nil {
+			report.Fail(schema.CodeUsage, parseErr.Error())
+			return report, nil
+		}
+		if field.Offset >= o.TableStride || field.Size > o.TableStride-field.Offset {
+			report.Fail(schema.CodeUsage, fmt.Sprintf("field %q (offset=%d, size=%d) exceeds row stride %d", field.Name, field.Offset, field.Size, o.TableStride))
+			return report, nil
+		}
+	}
+	artifact, release, err := inspectArtifact(ctx, path, o, false)
+	if err != nil {
+		return report, mapBackendError(err)
+	}
+	defer release()
+	fillArtifactMeta(report, artifact)
 	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
 		report.Fail(schema.CodeAddrUnmapped, "table needs a section-backed image")
 		return report, nil
+	}
+	ptrSize := uint64(8)
+	if artifact.Target.Bits == 32 {
+		ptrSize = 4
+	}
+	fields := make([]schema.TableField, 0, len(fieldSpecs))
+	for _, spec := range fieldSpecs {
+		field, parseErr := parseTableFieldWithPtrSize(spec, ptrSize)
+		if parseErr != nil {
+			report.Fail(schema.CodeUsage, parseErr.Error())
+			return report, nil
+		}
+		if field.Offset >= o.TableStride || field.Size > o.TableStride-field.Offset {
+			report.Fail(schema.CodeUsage, fmt.Sprintf("field %q (offset=%d, size=%d) exceeds row stride %d", field.Name, field.Offset, field.Size, o.TableStride))
+			return report, nil
+		}
+		fields = append(fields, field)
 	}
 	section, ok := artifact.Image.SectionAt(o.TableAddress)
 	if !ok {
@@ -46,7 +95,6 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		available = section.FileSize - (o.TableAddress - section.VirtualAddress)
 	}
 	requestedCount := o.TableCount
-	requestedBytes := o.TableStride * uint64(requestedCount)
 	effectiveBytes := requestedBytes
 	if effectiveBytes > available {
 		effectiveBytes = available
@@ -64,19 +112,6 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	for _, relocation := range artifact.Image.Relocations {
 		relocs[relocation.Address] = relocation.Value
 	}
-	ptrSize := uint64(8)
-	if artifact.Target.Bits == 32 {
-		ptrSize = 4
-	}
-	fields := make([]schema.TableField, 0, len(fieldSpecs))
-	for _, spec := range fieldSpecs {
-		field, parseErr := parseTableFieldWithPtrSize(spec, ptrSize)
-		if parseErr != nil {
-			report.Fail(schema.CodeUsage, parseErr.Error())
-			return report, nil
-		}
-		fields = append(fields, field)
-	}
 	result := &schema.TableResult{
 		Address: o.TableAddress, Stride: o.TableStride, Count: 0,
 		RequestedCount: requestedCount, AvailableBytes: available, Fields: fields,
@@ -86,22 +121,27 @@ func Table(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		report.MarkTruncated("table_rows")
 	}
 	for row := 0; row < effectiveCount; row++ {
-		base := row * int(o.TableStride)
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return report, mapBackendError(err)
+			}
+		}
+		base := uint64(row) * o.TableStride
 		result.RowsScanned++
-		if !o.TableAllowZeroRows && allZeroBytes(data[base:base+int(o.TableStride)]) {
+		if !o.TableAllowZeroRows && allZeroBytes(data[base:base+o.TableStride]) {
 			result.Terminated = true
-			result.Terminator = &schema.TableTerminator{Row: row, Address: o.TableAddress + uint64(base)}
+			result.Terminator = &schema.TableTerminator{Row: row, Address: o.TableAddress + base}
 			break
 		}
 		values := map[string]any{}
 		for _, field := range fields {
-			offset := base + int(field.Offset)
-			if offset < 0 || offset+int(field.Size) > len(data) {
+			offset := base + field.Offset
+			if offset > uint64(len(data)) || field.Size > uint64(len(data))-offset {
 				values[field.Name] = nil
 				continue
 			}
-			raw := data[offset : offset+int(field.Size)]
-			address := o.TableAddress + uint64(offset)
+			raw := data[offset : offset+field.Size]
+			address := o.TableAddress + offset
 			switch field.Type {
 			case "string", "cstr", "ptr:cstr":
 				pointer := readTableUint(raw, artifact.Target.ByteOrder)

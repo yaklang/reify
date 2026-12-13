@@ -18,7 +18,12 @@ import (
 
 // maxBatchRequests bounds one batch. A larger list is a usage error rather
 // than a slow run that is hard to interrupt.
-const maxBatchRequests = 1000
+const (
+	maxBatchRequests   = 1000
+	maxBatchInputBytes = 16 << 20 // 16 MiB cap on batch stdin/file payload
+)
+
+type inBatchContextKey struct{}
 
 // BatchOptions controls one batch run.
 type BatchOptions struct {
@@ -131,10 +136,18 @@ func ParseBatchRequests(data []byte) ([]batchRequest, error) {
 // a single command uses, so a batch item is byte-identical to that command.
 func ExecuteBatch(ctx context.Context, requests []batchRequest, options BatchOptions) *schema.Report {
 	started := time.Now()
-	ctx, releaseCache := service.WithArtifactCache(ctx)
-	defer releaseCache()
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	report := schema.New("batch")
 	report.Backend = schema.BackendYaklangReify
+	if ctx.Value(inBatchContextKey{}) != nil {
+		report.Fail(schema.CodeUsage, "nested batch is not supported")
+		return report
+	}
+	ctx = context.WithValue(ctx, inBatchContextKey{}, true)
+	ctx, releaseCache := service.WithArtifactCache(ctx)
+	defer releaseCache()
 	limit := options.MaxRequests
 	if limit <= 0 || limit > maxBatchRequests {
 		limit = maxBatchRequests
@@ -145,6 +158,21 @@ func ExecuteBatch(ctx context.Context, requests []batchRequest, options BatchOpt
 	}
 	failed := false
 	for _, request := range requests {
+		if err := ctx.Err(); err != nil {
+			item := schema.BatchItem{
+				ID:       request.ID,
+				Command:  commandName(request.Args),
+				Error:    err.Error(),
+				ExitCode: ExitTimeout,
+			}
+			report.Results = append(report.Results, item)
+			report.Stats.BatchFailed++
+			failed = true
+			report.Stats.Limit = len(requests)
+			report.Stats.ElapsedMS = time.Since(started).Milliseconds()
+			report.Fail(schema.CodeTimeout, "batch canceled: "+err.Error())
+			return report
+		}
 		item := schema.BatchItem{ID: request.ID, Command: commandName(request.Args)}
 		if failed && options.FailFast {
 			item.Skipped = true
@@ -221,6 +249,10 @@ func commandName(args []string) string {
 		arg := args[index]
 		switch {
 		case arg == "--json" || arg == "--hex" || strings.HasPrefix(arg, "--hex="):
+		case arg == "--no-cache" || arg == "--refresh" || arg == "--cache-status":
+		case strings.HasPrefix(arg, "--store="):
+		case arg == "--store" && index+1 < len(args):
+			index++
 		case strings.HasPrefix(arg, "--timeout="):
 		case arg == "--timeout" && index+1 < len(args):
 			index++
@@ -241,6 +273,9 @@ func runBatch(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("batch", env, *jsonOut, err)
 	}
+	if ctx != nil && ctx.Value(inBatchContextKey{}) != nil {
+		return usageFail("batch", env, *jsonOut, errors.New("nested batch is not supported"))
+	}
 	path := ""
 	if len(positionals) > 0 || (f.file != nil && strings.TrimSpace(*f.file) != "") {
 		path, err = f.Input(positionals)
@@ -250,8 +285,18 @@ func runBatch(ctx context.Context, args []string, env Env) int {
 	}
 	var data []byte
 	if path == "" || path == "-" {
-		data, err = io.ReadAll(env.Stdin)
+		data, err = io.ReadAll(io.LimitReader(env.Stdin, maxBatchInputBytes+1))
+		if err == nil && len(data) > maxBatchInputBytes {
+			return usageFail("batch", env, *jsonOut, fmt.Errorf("batch input exceeds %d-byte safety limit", maxBatchInputBytes))
+		}
 	} else {
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			return usageFail("batch", env, *jsonOut, fmt.Errorf("read batch requests: %w", statErr))
+		}
+		if info.Size() > maxBatchInputBytes {
+			return usageFail("batch", env, *jsonOut, fmt.Errorf("batch file %s (%d bytes) exceeds %d-byte safety limit", path, info.Size(), maxBatchInputBytes))
+		}
 		data, err = os.ReadFile(path)
 	}
 	if err != nil {

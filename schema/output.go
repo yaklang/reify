@@ -26,10 +26,13 @@ func OutputValue(report *Report) (any, error) {
 // PageInstructions slices structured rows, not the assembly text. The CLI
 // calls it after filtering and sorting; MCP uses the same normalized envelope.
 func PageInstructions(object map[string]any, limit, offset int) {
-	if object["ok"] != true {
+	if object == nil || object["ok"] != true {
 		return
 	}
-	rows := object["instructions"].([]any)
+	rows, ok := object["instructions"].([]any)
+	if !ok {
+		return
+	}
 	total := len(rows)
 	page := rows[min(max(offset, 0), total):]
 	if limit > 0 {
@@ -38,11 +41,14 @@ func PageInstructions(object map[string]any, limit, offset int) {
 		limit = -1 // 0 means the disassembly default: no cap.
 	}
 	object["instructions"] = page
-	stats := object["stats"].(map[string]any)
-	stats["limit"], stats["returned"], stats["total"] = limit, len(page), total
+	if stats, ok := object["stats"].(map[string]any); ok && stats != nil {
+		stats["limit"], stats["returned"], stats["total"] = limit, len(page), total
+	}
 	if len(page) < total {
-		object["truncated"] = append(object["truncated"].([]any), "instructions")
-		object["diagnostics"] = append(object["diagnostics"].([]any), map[string]any{
+		trunc, _ := object["truncated"].([]any)
+		object["truncated"] = append(trunc, "instructions")
+		diags, _ := object["diagnostics"].([]any)
+		object["diagnostics"] = append(diags, map[string]any{
 			"severity": "info", "code": "instructions_paged",
 			"message": fmt.Sprintf("limit=%d offset=%d returned=%d total=%d", limit, offset, len(page), total),
 		})

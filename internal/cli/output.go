@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -59,6 +60,13 @@ func splitList(value string) []string {
 // transformReport applies filter, projection, sort, paging and jq in the order
 // documented in the plan. It returns a JSON-shaped value.
 func transformReport(report *schema.Report, options *outputOptions) (any, error) {
+	return transformReportContext(context.Background(), report, options)
+}
+
+func transformReportContext(ctx context.Context, report *schema.Report, options *outputOptions) (any, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	root, err := schema.OutputValue(report)
 	if err != nil {
 		return nil, err
@@ -92,16 +100,16 @@ func transformReport(report *schema.Report, options *outputOptions) (any, error)
 				input = primary
 			}
 		}
-		values, err := apply(input)
-		if err != nil && options.Primary == "strings" {
+		values, err := apply(ctx, input)
+		if err != nil && ctx.Err() == nil && options.Primary == "strings" {
 			// The direct array scope is the strings contract. Envelope paths
 			// such as .strings[] remain accepted, so retry once on the full report.
-			values, err = apply(root)
-		} else if err != nil {
+			values, err = apply(ctx, root)
+		} else if err != nil && ctx.Err() == nil {
 			// A list command is most often queried as ".[] | .field". If the whole
 			// envelope does not support the expression, retry on its primary list.
 			if primary, ok := primaryArrayFor(root, options.Primary); ok {
-				if retried, retryErr := apply(primary); retryErr == nil {
+				if retried, retryErr := apply(ctx, primary); retryErr == nil {
 					values, err = retried, nil
 				}
 			}

@@ -376,6 +376,9 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--func and --address are mutually exclusive"))
 	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 10*time.Minute)
+	defer cancel()
+
 	boundarySynthesized := false
 	var synthesizedAddress, synthesizedSize uint64
 	if o.Address != "" && o.Size == "" {
@@ -386,7 +389,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		if inputErr != nil {
 			return fail(report, schema.CodeInputNotFound, inputErr)
 		}
-		address, size, ownerName, err := native.ResolveFunctionAt(ctx, path, native.Options{
+		address, size, ownerName, err := native.ResolveFunctionAt(runCtx, path, native.Options{
 			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
 		})
 		if err != nil {
@@ -427,9 +430,6 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("lift needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
 	}
-
-	runCtx, cancel := withTimeout(ctx, o.Timeout, 10*time.Minute)
-	defer cancel()
 
 	output, backendErr := native.Lift(runCtx, path, o.Mode, native.Options{
 		Format:             o.Format,
@@ -489,6 +489,9 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--func and --address are mutually exclusive"))
 	}
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 10*time.Minute)
+	defer cancel()
+
 	boundarySynthesized := false
 	var synthesizedAddress, synthesizedSize uint64
 	if o.Address != "" && o.Size == "" {
@@ -498,7 +501,7 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		if inputErr != nil {
 			return fail(report, schema.CodeInputNotFound, inputErr)
 		}
-		address, size, ownerName, err := native.ResolveFunctionAt(ctx, path, native.Options{
+		address, size, ownerName, err := native.ResolveFunctionAt(runCtx, path, native.Options{
 			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
 		})
 		if err != nil {
@@ -533,9 +536,6 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("disasm needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
 	}
-
-	runCtx, cancel := withTimeout(ctx, o.Timeout, 10*time.Minute)
-	defer cancel()
 
 	output, backendErr := native.Disasm(runCtx, path, native.Options{
 		Format:             o.Format,
@@ -1359,6 +1359,9 @@ func describe(path string) (schema.Input, error) {
 }
 
 func withTimeout(ctx context.Context, configured, fallback time.Duration) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	duration := configured
 	if duration <= 0 {
 		duration = fallback
@@ -1399,6 +1402,8 @@ func fail(report *schema.Report, code string, err error) *schema.Report {
 
 // Entry recovers the entry-to-main chain and its call-site arguments.
 func EntryUncached(ctx context.Context, path string, o Options) *schema.Report {
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
 	report := schema.New("entry")
 	input, err := describe(path)
 	report.Input = input
@@ -1406,7 +1411,7 @@ func EntryUncached(ctx context.Context, path string, o Options) *schema.Report {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
 	if info, cerr := detect.Classify(path); cerr == nil && info.Kind == schema.KindDotNet {
-		output, backendErr := dotnet.Entry(ctx, path, dotnet.Options{})
+		output, backendErr := dotnet.Entry(runCtx, path, dotnet.Options{})
 		if output != nil {
 			output.Input = input
 			output.Kind, output.Format = info.Kind, info.Format
@@ -1417,7 +1422,7 @@ func EntryUncached(ctx context.Context, path string, o Options) *schema.Report {
 		}
 		return deterministic(report, o)
 	}
-	output, backendErr := native.Entry(ctx, path, native.Options{
+	output, backendErr := native.Entry(runCtx, path, native.Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		DebugFile: o.DebugFile, Debuglink: o.Debuglink,
 	})
@@ -1433,13 +1438,15 @@ func EntryUncached(ctx context.Context, path string, o Options) *schema.Report {
 
 // Calls lists direct callers and callees around one function.
 func CallsUncached(ctx context.Context, path string, o Options) *schema.Report {
+	runCtx, cancel := withTimeout(ctx, o.Timeout, 5*time.Minute)
+	defer cancel()
 	report := schema.New("calls")
 	input, err := describe(path)
 	report.Input = input
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	output, backendErr := native.Calls(ctx, path, native.Options{
+	output, backendErr := native.Calls(runCtx, path, native.Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		Function: o.Func, Address: o.Address, DebugFile: o.DebugFile, Debuglink: o.Debuglink,
 		CallDirection: o.CallDirection, CallDepth: o.CallDepth,
@@ -1457,6 +1464,8 @@ func CallsUncached(ctx context.Context, path string, o Options) *schema.Report {
 
 // Verify samples one address through independent artifact and line paths.
 func VerifyUncached(ctx context.Context, path string, o Options) *schema.Report {
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
 	report := schema.New("verify")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -1464,7 +1473,7 @@ func VerifyUncached(ctx context.Context, path string, o Options) *schema.Report 
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	output, backendErr := native.Verify(ctx, path, native.Options{
+	output, backendErr := native.Verify(runCtx, path, native.Options{
 		Format: o.Format, LineAddress: o.LineAddress, DebugFile: o.DebugFile,
 	})
 	if output != nil {
@@ -1479,6 +1488,8 @@ func VerifyUncached(ctx context.Context, path string, o Options) *schema.Report 
 
 // Table decodes a fixed-stride array into named fields.
 func TableUncached(ctx context.Context, path string, o Options) *schema.Report {
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
 	report := schema.New("table")
 	report.Backend = schema.BackendYaklangReify
 	input, err := describe(path)
@@ -1486,7 +1497,7 @@ func TableUncached(ctx context.Context, path string, o Options) *schema.Report {
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	output, backendErr := native.Table(ctx, path, native.Options{
+	output, backendErr := native.Table(runCtx, path, native.Options{
 		Format: o.Format, TableAddress: o.TableAddress, TableStride: o.TableStride,
 		TableCount: o.TableCount, TableFields: o.TableFields,
 		TableResolveRelocations: o.TableResolveRelocations, TableDerefString: o.TableDerefString,

@@ -35,10 +35,15 @@ type Env struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+	ctx    context.Context
 }
 
 // Run executes one command and returns the process exit code.
 func Run(ctx context.Context, args []string, env Env) int {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	env.ctx = ctx
 	if env.Stdin == nil {
 		env.Stdin = strings.NewReader("")
 	}
