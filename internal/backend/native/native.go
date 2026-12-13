@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yaklang/reify/schema"
 )
@@ -1798,18 +1799,39 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 		}
 		for _, encoding := range encodings {
 			items, _ := reify.StringsFromArtifactContext(ctx, artifact, reify.StringOptions{Encoding: encoding})
-			for _, item := range items {
-				if !item.Mapped || !pattern.MatchString(item.Value) {
-					continue
-				}
-				resolvedStrings++
-				target := item.Address
-				if encoding == "ascii" {
-					target = referenceTarget(artifact, item.Address)
+			addTarget := func(addr uint64, normalize bool) {
+				target := addr
+				if normalize && encoding == "ascii" {
+					target = referenceTarget(artifact, addr)
 				}
 				if !seen[target] {
 					seen[target] = true
 					o.Targets = append(o.Targets, target)
+				}
+			}
+			for _, item := range items {
+				if !item.Mapped {
+					continue
+				}
+				locs := pattern.FindAllStringIndex(item.Value, -1)
+				if len(locs) == 0 {
+					continue
+				}
+				resolvedStrings++
+				addTarget(item.Address, true)
+				// Also add exact match start offsets inside the scanned string
+				// run without walking backwards to the preceding NUL byte: Go
+				// concatenates .rodata strings into NUL-free blobs, and C rodata
+				// constants can abut a string with printable bytes.
+				for _, loc := range locs {
+					if loc[0] <= 0 {
+						continue
+					}
+					byteOff := uint64(loc[0])
+					if encoding == "utf16le" {
+						byteOff = utf16ByteOffset(item.Value, loc[0])
+					}
+					addTarget(item.Address+byteOff, false)
 				}
 			}
 		}
@@ -3329,4 +3351,16 @@ func Explain(ctx context.Context, path string, o Options) (*schema.Report, error
 	}
 	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
 	return report, nil
+}
+
+// utf16ByteOffset computes the byte distance in UTF-16LE from the start of s
+// to UTF-8 byte index byteIdx.
+func utf16ByteOffset(s string, byteIdx int) uint64 {
+	if byteIdx <= 0 {
+		return 0
+	}
+	if byteIdx > len(s) {
+		byteIdx = len(s)
+	}
+	return uint64(len(utf16.Encode([]rune(s[:byteIdx])))) * 2
 }

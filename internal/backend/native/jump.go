@@ -13,12 +13,12 @@ import (
 
 var (
 	attRIPPattern      = regexp.MustCompile(`(?i)([+-]?(?:0x[0-9a-f]+|\d+))\(%rip\)`)
-	intelRegJump       = regexp.MustCompile(`(?i)^jmp\s+(?:(?:qword|dword)\s+ptr\s+)?(r[a-z0-9]{1,2}|e[a-z]{2})$`)
-	intelMemJump       = regexp.MustCompile(`(?i)^jmp\s+(?:(?:qword|dword)\s+ptr\s+)?\[(.+)\]$`)
-	intelLEARIP        = regexp.MustCompile(`(?i)^lea\s+([a-z0-9]+),\s*(?:(?:qword|dword)\s+ptr\s+)?\[rip\s*([+-]\s*(?:0x[0-9a-f]+|\d+))\]`)
+	intelRegJump       = regexp.MustCompile(`(?i)^jmp\s+(?:(?:(?:qword|dword)\s+)?ptr\s+)?(r[a-z0-9]{1,2}|e[a-z]{2})$`)
+	intelMemJump       = regexp.MustCompile(`(?i)^jmp\s+(?:(?:(?:qword|dword)\s+)?ptr\s+)?\[(.+)\]$`)
+	intelLEARIP        = regexp.MustCompile(`(?i)^lea\s+([a-z0-9]+),\s*(?:(?:(?:qword|dword)\s+)?ptr\s+)?\[rip\s*([+-]\s*(?:0x[0-9a-f]+|\d+))\]`)
 	attLEARIP          = regexp.MustCompile(`(?i)^leaq?\s+([+-]?(?:0x[0-9a-f]+|\d+))\(%rip\),\s*%([a-z0-9]+)`)
-	intelRelLoad       = regexp.MustCompile(`(?i)^movsx[dq]?\s+[a-z0-9]+,\s*(?:dword\s+ptr\s+)?\[([^\]]+)\]`)
-	intelAbsLoad32     = regexp.MustCompile(`(?i)^mov\s+(e[a-z]{2}),\s*(?:dword\s+ptr\s+)?\[([^\]]+)\]`)
+	intelRelLoad       = regexp.MustCompile(`(?i)^movsx[dq]?\s+[a-z0-9]+,\s*(?:(?:dword\s+)?ptr\s+)?\[([^\]]+)\]`)
+	intelAbsLoad32     = regexp.MustCompile(`(?i)^mov\s+(e[a-z]{2}),\s*(?:(?:dword\s+)?ptr\s+)?\[([^\]]+)\]`)
 	attRelLoad         = regexp.MustCompile(`(?i)^movslq\s+\(([^)]+)\)`)
 	cmpImmPattern      = regexp.MustCompile(`(?i)^cmp[bwlq]?\s+(.+)$`)
 	movRegImmPattern   = regexp.MustCompile(`(?i)^mov\s+([a-z0-9]+),\s*(0x[0-9a-f]+|\d+)$`)
@@ -97,7 +97,7 @@ func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 		inclusiveBound := true
 		regImms := map[string]uint64{}
 		var pendingCmpRegs []string
-		// Pre-collect immediate loads in the window so `mov edx, 0xb; cmp edx, ecx` resolves.
+		// Pre-collect immediate loads in the local window so `mov edx, 0xb; cmp edx, ecx` resolves.
 		windowStart := index - 20
 		if windowStart < 0 {
 			windowStart = 0
@@ -117,6 +117,9 @@ func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 					table.EntrySize = 4
 					decode.relative = true
 					decode.signed = true
+					if reg := extractBaseRegFromIndexedMem(match[1]); reg != "" && baseReg == "" {
+						baseReg = reg
+					}
 				}
 				if addr, ok := extractTableAddressFromMem(instructions[back], prev, match[1]); ok && table.TableAddress == 0 {
 					table.TableAddress = addr
@@ -126,6 +129,9 @@ func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 					table.EntrySize = 4
 					decode.relative = true
 					decode.signed = true
+					if reg := extractBaseRegFromATTMem(match[1]); reg != "" && baseReg == "" {
+						baseReg = reg
+					}
 				}
 			} else if is32 && table.TableAddress == 0 {
 				if match := intelAbsLoad32.FindStringSubmatch(prev); match != nil && strings.Contains(match[2], "*4") {
@@ -191,6 +197,30 @@ func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 				}
 			}
 		}
+		// Compilers hoist `lea baseReg, [rip+disp]` before interpreter/VM loops
+		// (20..128 instructions before the indirect jump). If we identified the
+		// table base register from `[base+idx*4]` but didn't see its `lea` inside
+		// the 20-instruction local window, scan backwards up to 128 instructions.
+		if table.TableAddress == 0 && baseReg != "" {
+			hoistStart := index - 128
+			if hoistStart < 0 {
+				hoistStart = 0
+			}
+			for back := windowStart - 1; back >= hoistStart; back-- {
+				prev := strings.TrimSpace(instructions[back].Text)
+				if match := intelLEARIP.FindStringSubmatch(prev); match != nil && strings.EqualFold(baseReg, match[1]) {
+					if addr, ok := ripTargetAddress(instructions[back], prev); ok {
+						table.TableAddress = addr
+						break
+					}
+				} else if match := attLEARIP.FindStringSubmatch(prev); match != nil && strings.EqualFold(baseReg, match[2]) {
+					if addr, ok := attRIPTargetAddress(instructions[back], prev); ok {
+						table.TableAddress = addr
+						break
+					}
+				}
+			}
+		}
 		_ = pendingCmpRegs
 		if table.TableAddress == 0 {
 			continue
@@ -225,10 +255,15 @@ func fillARM64JumpTables(report *schema.Report, artifact *core.Artifact) {
 		if windowStart < 0 {
 			windowStart = 0
 		}
-
-		// Track register values defined via ADRP / ADRP+ADD / ADR in forward order.
+		// Track register values defined via ADRP / ADRP+ADD / ADR in forward
+		// order over a wider 128-instruction window so hoisted loop-invariant
+		// jump-table bases (e.g. VM interpreters) are captured.
+		regWindowStart := index - 128
+		if regWindowStart < 0 {
+			regWindowStart = 0
+		}
 		regAddr := make(map[string]uint64, 8)
-		for i := windowStart; i < index; i++ {
+		for i := regWindowStart; i < index; i++ {
 			cur := instructions[i]
 			curText := strings.TrimSpace(cur.Text)
 			if m := arm64ADRP.FindStringSubmatch(curText); m != nil {
@@ -249,8 +284,17 @@ func fillARM64JumpTables(report *schema.Report, artifact *core.Artifact) {
 				if base, ok := regAddr[src]; ok {
 					if imm, okImm := parseUintAuto(m[3]); okImm {
 						regAddr[dst] = base + imm
+						continue
 					}
 				}
+			}
+			// Clear tracked address if another instruction overwrites the register,
+			// except the final `add jumpReg, jumpReg, offset, lsl #N` dispatch itself.
+			if m := arm64AddShift.FindStringSubmatch(curText); m != nil && strings.EqualFold(m[1], jumpReg) && strings.EqualFold(m[2], jumpReg) {
+				continue
+			}
+			if dst := arm64WrittenReg(curText); dst != "" {
+				delete(regAddr, dst)
 			}
 		}
 
@@ -376,6 +420,52 @@ func arm64CanonicalReg(reg string) string {
 	return lower
 }
 
+func arm64WrittenReg(text string) string {
+	fields := strings.Fields(text)
+	if len(fields) < 2 {
+		return ""
+	}
+	op := strings.ToLower(fields[0])
+	switch op {
+	case "b", "bl", "br", "blr", "ret", "cmp", "cmn", "tst", "cbz", "cbnz", "tbz", "tbnz",
+		"str", "strb", "strh", "stp", "stur", "nop":
+		return ""
+	}
+	if strings.HasPrefix(op, "b.") {
+		return ""
+	}
+	dst := strings.TrimRight(fields[1], ",")
+	canon := arm64CanonicalReg(dst)
+	if strings.HasPrefix(canon, "x") && len(canon) >= 2 && canon[1] >= '0' && canon[1] <= '9' {
+		return canon
+	}
+	return ""
+}
+
+func extractBaseRegFromIndexedMem(memExpr string) string {
+	// Parse `base+idx*4` or `idx*4+base` -> return `base`.
+	for _, part := range strings.Split(memExpr, "+") {
+		p := strings.TrimSpace(part)
+		if p == "" || strings.Contains(p, "*") || strings.HasPrefix(strings.ToLower(p), "0x") || (p[0] >= '0' && p[0] <= '9') {
+			continue
+		}
+		return strings.ToLower(p)
+	}
+	return ""
+}
+
+func extractBaseRegFromATTMem(memExpr string) string {
+	parts := strings.Split(memExpr, ",")
+	if len(parts) < 2 {
+		return ""
+	}
+	base := strings.TrimPrefix(strings.TrimSpace(parts[0]), "%")
+	if base == "" {
+		return ""
+	}
+	return strings.ToLower(base)
+}
+
 func parseARM64PCAddr(pc uint64, expr string, pageAligned bool) (uint64, bool) {
 	expr = strings.TrimSpace(expr)
 	base := pc
@@ -392,7 +482,12 @@ func parseARM64PCAddr(pc uint64, expr string, pageAligned bool) (uint64, bool) {
 		if !ok {
 			return 0, false
 		}
-		return uint64(int64(base) + sign*int64(mag)), true
+		delta := int64(mag)
+		// Some ARM64 disassemblers print negative 32-bit offsets as 8 hex digits.
+		if strings.HasPrefix(strings.ToLower(rest), "0x") && len(rest) == 10 && mag >= 0x80000000 && mag <= 0xffffffff {
+			delta = int64(int32(mag))
+		}
+		return uint64(int64(base) + sign*delta), true
 	}
 	if expr == "." {
 		return base, true

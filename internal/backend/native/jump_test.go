@@ -115,3 +115,81 @@ func TestFillJumpTablesARM64ByteRelativeAndAbsolute64(t *testing.T) {
 		t.Fatalf("unexpected arm64 abs64 targets: %x", report2.JumpTables[0].Targets)
 	}
 }
+
+func TestFillJumpTablesX64HoistedBarePtrAndARM64NegativeADR(t *testing.T) {
+	// x86-64: hoisted `lea r11, ptr [rip+...]` (bare `ptr` from x86asm) > 30 insns before jmp.
+	buf := make([]byte, 0x100)
+	// Relative 32-bit offsets relative to table base 0x140004000.
+	off0, off1, off2 := int32(-0x2f00), int32(-0x2ee0), int32(-0x2ec0)
+	binary.LittleEndian.PutUint32(buf[0x00:], uint32(off0)) // 0x140001100
+	binary.LittleEndian.PutUint32(buf[0x04:], uint32(off1)) // 0x140001120
+	binary.LittleEndian.PutUint32(buf[0x08:], uint32(off2)) // 0x140001140
+	reader, err := core.NewByteReader("hoisted.exe", bytes.NewReader(buf), int64(len(buf)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := &core.Artifact{
+		Target: core.Target{Architecture: core.ArchAMD64, Bits: 64, ByteOrder: core.LittleEndian},
+		Image: &core.Image{
+			Sections: []core.Section{{Name: ".rdata", VirtualAddress: 0x140004000, FileOffset: 0, FileSize: 0x100, MemorySize: 0x100}},
+		},
+		Reader: reader,
+	}
+	insns := []schema.Instruction{
+		// 0x140001000 + len(7) + 0x2ff9 = 0x140004000
+		{Address: 0x140001000, Bytes: "4c 8d 1d f9 2f 00 00", Text: "lea r11, ptr [rip+0x2ff9]"},
+	}
+	for i := 0; i < 32; i++ {
+		insns = append(insns, schema.Instruction{Address: 0x140001010 + uint64(i*2), Bytes: "90 90", Text: "nop"})
+	}
+	insns = append(insns,
+		schema.Instruction{Address: 0x140001060, Text: "cmp eax, 0x2"},
+		schema.Instruction{Address: 0x140001063, Text: "ja 0x140001200"},
+		schema.Instruction{Address: 0x140001069, Text: "movsxd rax, dword ptr [r11+rax*4]"},
+		schema.Instruction{Address: 0x14000106d, Text: "add rax, r11"},
+		schema.Instruction{Address: 0x140001070, Text: "jmp rax"},
+	)
+	report := &schema.Report{Instructions: insns}
+	fillJumpTables(report, artifact)
+	if len(report.JumpTables) != 1 || !report.JumpTables[0].Resolved || report.JumpTables[0].Count != 3 {
+		t.Fatalf("hoisted x64 bare-ptr jump table failed: %+v", report.JumpTables)
+	}
+	if report.JumpTables[0].Targets[0] != 0x140001100 || report.JumpTables[0].Targets[2] != 0x140001140 {
+		t.Fatalf("unexpected hoisted x64 targets: %x", report.JumpTables[0].Targets)
+	}
+
+	// ARM64: hoisted adrp+add and negative adr offset `adr x9, .-0x20`.
+	armBuf := make([]byte, 0x100)
+	armBuf[0x10] = 0 // base 0x140001838 + 0*4
+	armBuf[0x11] = 4 // base 0x140001838 + 4*4 = 0x140001848
+	armReader, err := core.NewByteReader("arm64_neg.exe", bytes.NewReader(armBuf), int64(len(armBuf)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	armArtifact := &core.Artifact{
+		Target: core.Target{Architecture: core.ArchARM64, Bits: 64, ByteOrder: core.LittleEndian},
+		Image: &core.Image{
+			Sections: []core.Section{{Name: ".rdata", VirtualAddress: 0x140004000, FileOffset: 0, FileSize: 0x100, MemorySize: 0x100}},
+		},
+		Reader: armReader,
+	}
+	armReport := &schema.Report{
+		Instructions: []schema.Instruction{
+			{Address: 0x140001800, Text: "adrp x8, .+0x3000"},
+			{Address: 0x140001804, Text: "add x8, x8, #0x10"},
+			{Address: 0x140001850, Text: "cmp x0, #0x1"},
+			{Address: 0x140001854, Text: "b.hi .+0x40"},
+			{Address: 0x140001858, Text: "adr x9, .-0x20"},
+			{Address: 0x14000185c, Text: "ldrb w10, [x8,x0]"},
+			{Address: 0x140001860, Text: "add x9, x9, x10, lsl #2"},
+			{Address: 0x140001864, Text: "br x9"},
+		},
+	}
+	fillJumpTables(armReport, armArtifact)
+	if len(armReport.JumpTables) != 1 || !armReport.JumpTables[0].Resolved || armReport.JumpTables[0].Count != 2 {
+		t.Fatalf("arm64 negative-adr jump table failed: %+v", armReport.JumpTables)
+	}
+	if armReport.JumpTables[0].Targets[0] != 0x140001838 || armReport.JumpTables[0].Targets[1] != 0x140001848 {
+		t.Fatalf("unexpected arm64 negative-adr targets: %x", armReport.JumpTables[0].Targets)
+	}
+}

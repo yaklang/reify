@@ -131,6 +131,20 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 			Symbol: mainName == "main",
 		}
 	}
+	if report.EntryReport.Main == nil && meta.Format == "pe" {
+		if candidate := resolveEntryMainFallback(meta, dis); candidate != nil {
+			report.EntryReport.Main = candidate
+			report.EntryReport.Confidence = candidate.Confidence
+			report.EntryReport.Note = "main resolved from image metadata/symbols"
+			return report, nil
+		}
+		if candidate, note := resolvePECRTMain(ctx, path, meta, dis, o); candidate != nil {
+			report.EntryReport.Main = candidate
+			report.EntryReport.Confidence = candidate.Confidence
+			report.EntryReport.Note = note
+			return report, nil
+		}
+	}
 	report.EntryReport.Confidence = "exact"
 	report.EntryReport.Note = "entry stub call resolved from the annotated disassembly"
 	return report, nil
@@ -281,7 +295,8 @@ func resolvePECRTMain(ctx context.Context, path string, meta, entryDis *schema.R
 	for i := range crtDis.Instructions {
 		ins := &crtDis.Instructions[i]
 		text := strings.ToLower(strings.TrimSpace(ins.Text))
-		if !strings.HasPrefix(text, "call ") {
+		isCall := strings.HasPrefix(text, "call ") || strings.HasPrefix(text, "bl ")
+		if !isCall {
 			continue
 		}
 		imp := resolvePECallImportName(artifact, ins)
@@ -294,7 +309,7 @@ func resolvePECRTMain(ctx context.Context, path string, meta, entryDis *schema.R
 		}
 		target := ins.TargetAddress
 		if target == 0 {
-			target = parseDirectBranchTarget(text)
+			target = parsePEBranchTarget(ins, text)
 		}
 		if target != 0 {
 			calls = append(calls, callSite{idx: i, target: target})
@@ -353,13 +368,27 @@ func findPETailJump(insns []schema.Instruction) uint64 {
 	}
 	for i := 0; i < limit; i++ {
 		text := strings.ToLower(strings.TrimSpace(insns[i].Text))
-		if !strings.HasPrefix(text, "jmp ") || strings.Contains(text, "[") {
+		isTail := (strings.HasPrefix(text, "jmp ") && !strings.Contains(text, "[")) || strings.HasPrefix(text, "b ")
+		if !isTail {
 			continue
 		}
 		if insns[i].TargetAddress != 0 {
 			return insns[i].TargetAddress
 		}
-		if addr := parseDirectBranchTarget(text); addr != 0 {
+		if addr := parsePEBranchTarget(&insns[i], text); addr != 0 {
+			return addr
+		}
+	}
+	return 0
+}
+
+func parsePEBranchTarget(ins *schema.Instruction, text string) uint64 {
+	if addr := parseDirectBranchTarget(text); addr != 0 {
+		return addr
+	}
+	fields := strings.Fields(text)
+	if len(fields) >= 2 && ins != nil {
+		if addr, ok := parseARM64PCAddr(ins.Address, fields[1], false); ok && addr != 0 {
 			return addr
 		}
 	}
@@ -390,7 +419,9 @@ func resolvePECallImportName(artifact *core.Artifact, ins *schema.Instruction) s
 	if artifact == nil || artifact.Image == nil || len(artifact.Image.IATSlots) == 0 {
 		return ""
 	}
-	// Indirect call through IAT slot: call qword ptr [rip+disp]
+	// Indirect call through IAT slot:
+	//   x64: call qword ptr [rip+disp]
+	//   x86: call dword ptr [0xabs32] (ff 15 <abs32>)
 	text := strings.ToLower(strings.TrimSpace(ins.Text))
 	if strings.Contains(text, "[rip") {
 		if m := ripOperand.FindStringSubmatch(text); m != nil {
@@ -406,10 +437,24 @@ func resolvePECallImportName(artifact *core.Artifact, ins *schema.Instruction) s
 			}
 		}
 	}
-	// Direct call to an IAT jmp thunk: ff 25 <disp32>
+	if artifact.Target.Bits == 32 && strings.Contains(text, "[0x") {
+		if start := strings.Index(text, "[0x"); start >= 0 {
+			rest := text[start+1:]
+			if end := strings.IndexByte(rest, ']'); end > 0 {
+				if slot, err := strconv.ParseUint(rest[:end], 0, 64); err == nil {
+					if name := artifact.Image.IATSlots[slot]; name != "" {
+						return name
+					}
+				}
+			}
+		}
+	}
+	// Direct call to an IAT thunk:
+	//   x86/x64: ff 25 <disp32>
+	//   ARM64:   adrp x16/x17, #page; ldr x16/x17, [x16/x17, #off]; br x16/x17
 	target := ins.TargetAddress
 	if target == 0 {
-		target = parseDirectBranchTarget(text)
+		target = parsePEBranchTarget(ins, text)
 	}
 	if target == 0 || artifact.Reader == nil {
 		return ""
@@ -418,9 +463,35 @@ func resolvePECallImportName(artifact *core.Artifact, ins *schema.Instruction) s
 	if !ok || target < sec.VirtualAddress || target-sec.VirtualAddress+6 > sec.FileSize {
 		return ""
 	}
-	var buf [6]byte
-	if n, err := artifact.Reader.ReadAt(buf[:], int64(sec.FileOffset+(target-sec.VirtualAddress))); err != nil || n != 6 {
+	avail := sec.FileSize - (target - sec.VirtualAddress)
+	if avail > 12 {
+		avail = 12
+	}
+	buf := make([]byte, avail)
+	if n, err := artifact.Reader.ReadAt(buf, int64(sec.FileOffset+(target-sec.VirtualAddress))); err != nil || n < 6 {
 		return ""
+	}
+	if artifact.Target.Architecture == core.ArchARM64 && len(buf) >= 12 {
+		i0 := binary.LittleEndian.Uint32(buf[0:4])
+		i1 := binary.LittleEndian.Uint32(buf[4:8])
+		i2 := binary.LittleEndian.Uint32(buf[8:12])
+		if (i0 & 0x9f000000) == 0x90000000 {
+			rd := i0 & 0x1f
+			if (i1&0xffc00000) == 0xf9400000 && ((i1>>5)&0x1f) == rd && (i1&0x1f) == rd &&
+				i2 == (0xd61f0000|(rd<<5)) {
+				immlo := (i0 >> 29) & 0x3
+				immhi := (i0 >> 5) & 0x7ffff
+				imm21 := int64((immhi << 2) | immlo)
+				if (imm21 & (1 << 20)) != 0 {
+					imm21 |= ^int64((1 << 21) - 1)
+				}
+				page := uint64(int64(target&^uint64(0xfff)) + imm21*4096)
+				off := uint64(((i1 >> 10) & 0xfff) * 8)
+				if name := artifact.Image.IATSlots[page+off]; name != "" {
+					return name
+				}
+			}
+		}
 	}
 	if buf[0] == 0xff && buf[1] == 0x25 {
 		disp := binary.LittleEndian.Uint32(buf[2:6])
@@ -447,7 +518,8 @@ func isPEPreMainAnchor(name string) bool {
 	switch normalizeUCRTName(name) {
 	case "_get_wide_winmain_command_line", "_get_narrow_winmain_command_line",
 		"_get_initial_wide_environment", "_get_initial_narrow_environment",
-		"__p___argv", "__p___wargv", "__p___initenv":
+		"__p___argv", "__p___wargv", "__p___argc", "__p___initenv",
+		"__getmainargs", "__wgetmainargs":
 		return true
 	}
 	return false

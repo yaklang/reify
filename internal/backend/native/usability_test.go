@@ -96,3 +96,65 @@ func TestResolvePECallImportNameAndUCRTAnchors(t *testing.T) {
 		t.Fatalf("findPETailJump = 0x%x, want 0x140001840", tail)
 	}
 }
+
+func TestResolvePE32AndARM64CallImport(t *testing.T) {
+	// 1. x86-32 direct IAT indirect call: `call dword ptr [0x405000]`
+	x86Artifact := &core.Artifact{
+		Target: core.Target{Architecture: core.Arch386, Bits: 32, ByteOrder: core.LittleEndian},
+		Image: &core.Image{
+			IATSlots: map[uint64]string{
+				0x405000: "__getmainargs",
+			},
+		},
+	}
+	got32 := resolvePECallImportName(x86Artifact, &schema.Instruction{
+		Address: 0x401000,
+		Text:    "call dword ptr [0x405000]",
+	})
+	if got32 != "__getmainargs" {
+		t.Fatalf("x86 IAT indirect call = %q, want __getmainargs", got32)
+	}
+
+	// 2. ARM64 PE IAT thunk: adrp x16, .+0x4000; ldr x16, [x16, #0x20]; br x16
+	const (
+		textVA  = uint64(0x140001000)
+		thunkVA = uint64(0x140001040)
+		iatSlot = uint64(0x140005020)
+	)
+	raw := make([]byte, 0x100)
+	off := int(thunkVA - textVA)
+	// adrp x16, +4 pages (immhi=1, immlo=0 -> +0x4000): 0x90000030
+	binary.LittleEndian.PutUint32(raw[off:], 0x90000030)
+	// ldr x16, [x16, #0x20] (imm12=4): 0xf9401210
+	binary.LittleEndian.PutUint32(raw[off+4:], 0xf9401210)
+	// br x16: 0xd61f0200
+	binary.LittleEndian.PutUint32(raw[off+8:], 0xd61f0200)
+	reader, err := core.NewByteReader("arm64_pe.text", bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	armArtifact := &core.Artifact{
+		Target: core.Target{Architecture: core.ArchARM64, Bits: 64, ByteOrder: core.LittleEndian},
+		Image: &core.Image{
+			Sections: []core.Section{{
+				Name:           ".text",
+				VirtualAddress: textVA,
+				FileOffset:     0,
+				FileSize:       uint64(len(raw)),
+				MemorySize:     uint64(len(raw)),
+			}},
+			IATSlots: map[uint64]string{
+				iatSlot: "_cexit",
+			},
+		},
+		Reader: reader,
+	}
+	gotARM := resolvePECallImportName(armArtifact, &schema.Instruction{
+		Address:       0x140001010,
+		Text:          "bl .+0x30",
+		TargetAddress: thunkVA,
+	})
+	if gotARM != "_cexit" {
+		t.Fatalf("ARM64 IAT thunk = %q, want _cexit", gotARM)
+	}
+}

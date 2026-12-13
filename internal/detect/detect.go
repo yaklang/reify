@@ -71,8 +71,65 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 		return Info{Kind: schema.KindNative, Format: "macho"}, nil
 	case len(head) >= 4 && head[0] == 'P' && head[1] == 'K':
 		return classifyZip(r, size)
+	case size >= 20 && isCOFF(r, size):
+		return Info{Kind: schema.KindNative, Format: "coff"}, nil
 	}
 	return Info{Kind: schema.KindUnknown, Format: "unknown"}, nil
+}
+
+// isCOFF reports whether r begins with a valid COFF relocatable object header
+// (no optional header, valid machine constant, section table and optional
+// symbol table within file bounds).
+func isCOFF(r io.ReaderAt, size int64) bool {
+	if size < 60 {
+		return false
+	}
+	var hdr [60]byte
+	if _, err := r.ReadAt(hdr[:], 0); err != nil {
+		return false
+	}
+	machine := binary.LittleEndian.Uint16(hdr[0:2])
+	switch machine {
+	case 0x014c, // IMAGE_FILE_MACHINE_I386
+		0x8664, // IMAGE_FILE_MACHINE_AMD64
+		0xaa64, // IMAGE_FILE_MACHINE_ARM64
+		0x01c0, // IMAGE_FILE_MACHINE_ARM
+		0x01c4, // IMAGE_FILE_MACHINE_ARMNT
+		0x5032, // IMAGE_FILE_MACHINE_RISCV32
+		0x5064: // IMAGE_FILE_MACHINE_RISCV64
+	default:
+		return false
+	}
+	numSections := binary.LittleEndian.Uint16(hdr[2:4])
+	if numSections == 0 || numSections > 4096 {
+		return false
+	}
+	symTabOff := binary.LittleEndian.Uint32(hdr[8:12])
+	numSyms := binary.LittleEndian.Uint32(hdr[12:16])
+	optHdrSize := binary.LittleEndian.Uint16(hdr[16:18])
+	if optHdrSize != 0 {
+		return false
+	}
+	if int64(20)+int64(numSections)*40 > size {
+		return false
+	}
+	if symTabOff != 0 {
+		if int64(symTabOff)+int64(numSyms)*18 > size {
+			return false
+		}
+	}
+	// Sanity-check the first section header: printable ASCII name (or '/N'
+	// string-table offset) and file-backed raw data range within file bounds.
+	secName := hdr[20:28]
+	if secName[0] < 0x20 || secName[0] > 0x7e {
+		return false
+	}
+	rawSize := binary.LittleEndian.Uint32(hdr[36:40])
+	rawPtr := binary.LittleEndian.Uint32(hdr[40:44])
+	if rawSize > 0 && rawPtr > 0 && int64(rawPtr)+int64(rawSize) > size {
+		return false
+	}
+	return true
 }
 
 func isPE(r io.ReaderAt) bool {
