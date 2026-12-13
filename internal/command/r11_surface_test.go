@@ -3,6 +3,7 @@ package command_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -37,15 +38,23 @@ func TestBatchJQFlagsTakeSeparateExpressions(t *testing.T) {
 }
 
 func TestJQHexAcceptsHexString(t *testing.T) {
-	code, raw, stderr := runCommandRaw(t, "sections", "/bin/ls", "--hex", "--json", "--jq", "hex(.sections[0].address)")
+	path := "/bin/ls"
+	if _, err := os.Stat(path); err != nil {
+		exe, exeErr := os.Executable()
+		if exeErr != nil {
+			t.Skipf("no host binary: %v", exeErr)
+		}
+		path = exe
+	}
+	code, raw, stderr := runCommandRaw(t, "sections", path, "--hex", "--json", "--jq", "hex(.sections[0].address)")
 	if code != 0 || !strings.HasPrefix(strings.TrimSpace(string(raw)), `"0x`) {
 		t.Fatalf("hex string rc=%d out=%q stderr=%s", code, raw, stderr)
 	}
-	code, raw, stderr = runCommandRaw(t, "sections", "/bin/ls", "--json", "--jq", "hex(.sections[0].address)")
+	code, raw, stderr = runCommandRaw(t, "sections", path, "--json", "--jq", "hex(.sections[0].address)")
 	if code != 0 || !strings.HasPrefix(strings.TrimSpace(string(raw)), `"0x`) {
 		t.Fatalf("hex number rc=%d out=%q stderr=%s", code, raw, stderr)
 	}
-	code, _, stderr = runCommandRaw(t, "sections", "/bin/ls", "--json", "--jq", `hex("nope")`)
+	code, _, stderr = runCommandRaw(t, "sections", path, "--json", "--jq", `hex("nope")`)
 	if code != 2 || !strings.Contains(stderr, "0x-prefixed") {
 		t.Fatalf("bad hex rc=%d stderr=%s", code, stderr)
 	}

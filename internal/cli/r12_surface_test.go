@@ -1,11 +1,24 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/yaklang/reify/schema"
 )
+
+func r12Binary(t *testing.T) string {
+	t.Helper()
+	if _, err := os.Stat("/bin/ls"); err == nil {
+		return "/bin/ls"
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Skipf("no test binary: %v", err)
+	}
+	return exe
+}
 
 func TestR12EmptyMatchAndFilterExpressions(t *testing.T) {
 	if testing.Short() {
@@ -48,9 +61,10 @@ func TestR12UnknownFlagAfterValueFlagIsNotSwallowed(t *testing.T) {
 
 func TestR12ImportsModuleAlias(t *testing.T) {
 	if testing.Short() {
-		t.Skip("uses /bin/ls")
+		t.Skip("uses host binary")
 	}
-	code, report, stderr := runCLI(t, "imports", "/bin/ls", "--json", "--limit", "5",
+	path := r12Binary(t)
+	code, report, stderr := runCLI(t, "imports", path, "--json", "--limit", "5",
 		"--fields", "imports,name,library,module,address")
 	if code != ExitOK || !report.OK {
 		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
@@ -69,9 +83,10 @@ func TestR12ImportsModuleAlias(t *testing.T) {
 
 func TestR12FilterExclusionSpellings(t *testing.T) {
 	if testing.Short() {
-		t.Skip("uses /bin/ls")
+		t.Skip("uses host binary")
 	}
-	baseCode, base, stderr := runCLI(t, "sections", "/bin/ls", "--json", "--limit", "-1")
+	path := r12Binary(t)
+	baseCode, base, stderr := runCLI(t, "sections", path, "--json", "--limit", "-1")
 	if baseCode != ExitOK || !base.OK {
 		t.Fatalf("base code=%d stderr=%s", baseCode, stderr)
 	}
@@ -86,7 +101,7 @@ func TestR12FilterExclusionSpellings(t *testing.T) {
 		t.Fatal("base report has no .text section")
 	}
 	for _, filter := range []string{"name=!.text", "name!=.text"} {
-		code, report, stderr := runCLI(t, "sections", "/bin/ls", "--json", "--limit", "-1", "--filter", filter)
+		code, report, stderr := runCLI(t, "sections", path, "--json", "--limit", "-1", "--filter", filter)
 		if code != ExitOK || !report.OK {
 			t.Fatalf("filter %q: code=%d stderr=%s", filter, code, stderr)
 		}
@@ -103,9 +118,10 @@ func TestR12FilterExclusionSpellings(t *testing.T) {
 
 func TestR12StringsCoverageNoteDoesNotImplySymbolTable(t *testing.T) {
 	if testing.Short() {
-		t.Skip("uses /bin/ls")
+		t.Skip("uses host binary")
 	}
-	code, report, stderr := runCLI(t, "strings", "/bin/ls", "--json", "--section", ".text", "--min-len", "1", "--limit", "1")
+	path := r12Binary(t)
+	code, report, stderr := runCLI(t, "strings", path, "--json", "--section", ".text", "--min-len", "1", "--limit", "1")
 	if code != ExitOK || !report.OK || report.Coverage == nil {
 		t.Fatalf("code=%d stderr=%s report=%+v", code, stderr, report)
 	}

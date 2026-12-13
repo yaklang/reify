@@ -244,7 +244,7 @@ func TestProjectReadMissingView(t *testing.T) {
 
 func TestProjectCreateRejectsMissingBinary(t *testing.T) {
 	code, _, stderr := runCommandRaw(t, "project", "create", fmt.Sprintf("%s/missing", t.TempDir()), "--store", t.TempDir(), "--json")
-	if code != 3 || !strings.Contains(stderr, "no such file") {
+	if code != 3 || (!strings.Contains(stderr, "input_not_found") && !strings.Contains(stderr, "no such file")) {
 		t.Fatalf("missing binary: rc=%d stderr=%s", code, stderr)
 	}
 }

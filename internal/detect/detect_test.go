@@ -45,6 +45,13 @@ func TestClassifyMagic(t *testing.T) {
 	if info, err := Classify(writeFile(t, "fat", fat)); err != nil || info.Kind != schema.KindNative || info.Format != "macho" {
 		t.Fatalf("fat macho: %+v %v", info, err)
 	}
+
+	fat64 := make([]byte, 16)
+	binary.BigEndian.PutUint32(fat64[0:4], 0xcafebabf)
+	binary.BigEndian.PutUint32(fat64[4:8], 50)
+	if info, err := Classify(writeFile(t, "fat64", fat64)); err != nil || info.Kind != schema.KindNative || info.Format != "macho" {
+		t.Fatalf("fat64 macho: %+v %v", info, err)
+	}
 }
 
 func TestClassifyPE(t *testing.T) {
