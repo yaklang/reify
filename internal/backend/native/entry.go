@@ -2,12 +2,14 @@ package native
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yaklang/reify/schema"
+	"github.com/yaklang/yaklang/common/yak/reify/core"
 )
 
 var ripOperand = regexp.MustCompile(`(?i)\[rip\s*([+-])\s*(0x[0-9a-f]+|\d+)\]`)
@@ -78,6 +80,15 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 			report.EntryReport.Confidence = candidate.Confidence
 			report.EntryReport.Note = "main resolved from image metadata/symbols (no __libc_start_main stub)"
 			return report, nil
+		}
+		if meta.Format == "pe" {
+			if candidate, note := resolvePECRTMain(ctx, path, meta, dis, o); candidate != nil {
+				report.EntryReport.Main = candidate
+				report.EntryReport.Args = regs
+				report.EntryReport.Confidence = candidate.Confidence
+				report.EntryReport.Note = note
+				return report, nil
+			}
 		}
 		report.EntryReport.Confidence = "partial"
 		report.EntryReport.Note = "no __libc_start_main call found in the entry stub"
@@ -230,4 +241,225 @@ func simpleRegisterMove(text string) (string, string, bool) {
 		}
 	}
 	return "", "", false
+}
+
+// resolvePECRTMain follows stripped Windows PE CRT entry wrappers
+// (MSVC _mainCRTStartup -> __scrt_common_main_seh and MinGW mainCRTStartup ->
+// __tmainCRTStartup) and locates the user main/wmain/WinMain/wWinMain call
+// using IAT thunk anchors.
+func resolvePECRTMain(ctx context.Context, path string, meta, entryDis *schema.Report, o Options) (*schema.MainCandidate, string) {
+	if entryDis == nil || len(entryDis.Instructions) == 0 {
+		return nil, ""
+	}
+	crtDis := entryDis
+	if tailAddr := findPETailJump(entryDis.Instructions); tailAddr != 0 {
+		if followed, err := Disasm(ctx, path, Options{
+			Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
+			DebugFile: o.DebugFile, Debuglink: o.Debuglink,
+			Address: fmt.Sprintf("0x%x", tailAddr), Size: "0x400",
+			Annotate: "calls,imports", IncludeCallTargets: true,
+		}); err == nil && followed != nil && len(followed.Instructions) > 0 {
+			crtDis = followed
+		}
+	}
+	artifact, release, err := inspectArtifact(ctx, path, o, true)
+	if err != nil || artifact == nil || artifact.Image == nil || len(artifact.Image.IATSlots) == 0 {
+		if release != nil {
+			release()
+		}
+		return nil, ""
+	}
+	defer release()
+
+	type callSite struct {
+		idx        int
+		target     uint64
+		importName string
+	}
+	var calls []callSite
+	hasCRTInit := false
+	for i := range crtDis.Instructions {
+		ins := &crtDis.Instructions[i]
+		text := strings.ToLower(strings.TrimSpace(ins.Text))
+		if !strings.HasPrefix(text, "call ") {
+			continue
+		}
+		imp := resolvePECallImportName(artifact, ins)
+		if imp != "" {
+			if isPECRTInitImport(imp) {
+				hasCRTInit = true
+			}
+			calls = append(calls, callSite{idx: i, target: ins.TargetAddress, importName: imp})
+			continue
+		}
+		target := ins.TargetAddress
+		if target == 0 {
+			target = parseDirectBranchTarget(text)
+		}
+		if target != 0 {
+			calls = append(calls, callSite{idx: i, target: target})
+		}
+	}
+
+	makeCandidate := func(addr uint64, note string) (*schema.MainCandidate, string) {
+		name := ""
+		if crtDis.CallTargets != nil {
+			name = crtDis.CallTargets[fmt.Sprintf("0x%x", addr)]
+		}
+		if name == "" {
+			name = fmt.Sprintf("sub_0x%x", addr)
+		}
+		return &schema.MainCandidate{
+			Address: addr, Name: name, Source: "crt_entry", Confidence: "heuristic",
+		}, note
+	}
+
+	// Rule 1: MSVC / UCRT WinMain/main anchor (the very next non-import local
+	// call after fetching the command line / argv / initial environment).
+	for k, c := range calls {
+		if !isPEPreMainAnchor(c.importName) {
+			continue
+		}
+		for m := k + 1; m < len(calls); m++ {
+			if calls[m].idx-c.idx > 15 {
+				break
+			}
+			if calls[m].importName == "" && calls[m].target != 0 {
+				return makeCandidate(calls[m].target, fmt.Sprintf("main resolved from PE CRT startup call after %s", c.importName))
+			}
+		}
+	}
+
+	// Rule 2: MinGW / MSVC _cexit / exit anchor inside a confirmed CRT startup
+	// function: the direct local call immediately preceding _cexit / exit.
+	if hasCRTInit {
+		for k, c := range calls {
+			norm := normalizeUCRTName(c.importName)
+			if norm != "_cexit" && norm != "exit" && norm != "_c_exit" {
+				continue
+			}
+			if k > 0 && calls[k-1].importName == "" && calls[k-1].target != 0 && c.idx-calls[k-1].idx <= 12 {
+				return makeCandidate(calls[k-1].target, fmt.Sprintf("main resolved from PE CRT startup call preceding %s", c.importName))
+			}
+		}
+	}
+	return nil, ""
+}
+
+func findPETailJump(insns []schema.Instruction) uint64 {
+	limit := len(insns)
+	if limit > 12 {
+		limit = 12
+	}
+	for i := 0; i < limit; i++ {
+		text := strings.ToLower(strings.TrimSpace(insns[i].Text))
+		if !strings.HasPrefix(text, "jmp ") || strings.Contains(text, "[") {
+			continue
+		}
+		if insns[i].TargetAddress != 0 {
+			return insns[i].TargetAddress
+		}
+		if addr := parseDirectBranchTarget(text); addr != 0 {
+			return addr
+		}
+	}
+	return 0
+}
+
+func parseDirectBranchTarget(text string) uint64 {
+	fields := strings.Fields(text)
+	if len(fields) < 2 {
+		return 0
+	}
+	raw := strings.TrimPrefix(fields[1], "sub_")
+	raw = strings.TrimRight(raw, ",;")
+	if !strings.HasPrefix(raw, "0x") {
+		return 0
+	}
+	v, err := strconv.ParseUint(raw, 0, 64)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+func resolvePECallImportName(artifact *core.Artifact, ins *schema.Instruction) string {
+	if ins.TargetKind == "import" && ins.Target != "" {
+		return ins.Target
+	}
+	if artifact == nil || artifact.Image == nil || len(artifact.Image.IATSlots) == 0 {
+		return ""
+	}
+	// Indirect call through IAT slot: call qword ptr [rip+disp]
+	text := strings.ToLower(strings.TrimSpace(ins.Text))
+	if strings.Contains(text, "[rip") {
+		if m := ripOperand.FindStringSubmatch(text); m != nil {
+			if disp, err := parseRIPDisplacement(m[2]); err == nil {
+				if m[1] == "-" {
+					disp = -disp
+				}
+				insLen := uint64(len(strings.ReplaceAll(ins.Bytes, " ", "")) / 2)
+				slot := uint64(int64(ins.Address+insLen) + disp)
+				if name := artifact.Image.IATSlots[slot]; name != "" {
+					return name
+				}
+			}
+		}
+	}
+	// Direct call to an IAT jmp thunk: ff 25 <disp32>
+	target := ins.TargetAddress
+	if target == 0 {
+		target = parseDirectBranchTarget(text)
+	}
+	if target == 0 || artifact.Reader == nil {
+		return ""
+	}
+	sec, ok := artifact.Image.SectionAt(target)
+	if !ok || target < sec.VirtualAddress || target-sec.VirtualAddress+6 > sec.FileSize {
+		return ""
+	}
+	var buf [6]byte
+	if n, err := artifact.Reader.ReadAt(buf[:], int64(sec.FileOffset+(target-sec.VirtualAddress))); err != nil || n != 6 {
+		return ""
+	}
+	if buf[0] == 0xff && buf[1] == 0x25 {
+		disp := binary.LittleEndian.Uint32(buf[2:6])
+		var slot uint64
+		if artifact.Target.Bits == 64 {
+			slot = uint64(int64(target+6) + int64(int32(disp)))
+		} else {
+			slot = uint64(disp)
+		}
+		if name := artifact.Image.IATSlots[slot]; name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+func normalizeUCRTName(name string) string {
+	// Windows OS inbox binaries link against private UCRT `_o_`-prefixed
+	// exports (e.g. `_o__get_wide_winmain_command_line`, `_o__cexit`).
+	return strings.TrimPrefix(name, "_o_")
+}
+
+func isPEPreMainAnchor(name string) bool {
+	switch normalizeUCRTName(name) {
+	case "_get_wide_winmain_command_line", "_get_narrow_winmain_command_line",
+		"_get_initial_wide_environment", "_get_initial_narrow_environment",
+		"__p___argv", "__p___wargv", "__p___initenv":
+		return true
+	}
+	return false
+}
+
+func isPECRTInitImport(name string) bool {
+	switch normalizeUCRTName(name) {
+	case "_initterm", "_initterm_e", "__getmainargs", "__wgetmainargs",
+		"_configure_narrow_argv", "_configure_wide_argv", "__set_app_type",
+		"__p__environ", "__p___initenv", "_get_wide_winmain_command_line",
+		"_get_narrow_winmain_command_line":
+		return true
+	}
+	return false
 }

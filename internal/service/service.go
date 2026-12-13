@@ -358,9 +358,35 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--func and --address are mutually exclusive"))
 	}
-	if (o.Address == "") != (o.Size == "") {
+	boundarySynthesized := false
+	var synthesizedAddress, synthesizedSize uint64
+	if o.Address != "" && o.Size == "" {
+		// --addr alone lifts the whole function that contains the address,
+		// matching `reify disasm --addr`.
+		input, inputErr := describe(path)
+		report.Input = input
+		if inputErr != nil {
+			return fail(report, schema.CodeInputNotFound, inputErr)
+		}
+		address, size, ownerName, err := native.ResolveFunctionAt(ctx, path, native.Options{
+			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
+		})
+		if err != nil {
+			report.Input, _ = describe(path)
+			if errors.Is(err, native.ErrAddressNotInFunction) {
+				return fail(report, schema.CodeAddrUnmapped, err)
+			}
+			return fail(report, classify(err), err)
+		}
+		if ownerName == "" {
+			boundarySynthesized = true
+			synthesizedAddress, synthesizedSize = address, size
+		}
+		o.Address = fmt.Sprintf("0x%x", address)
+		o.Size = fmt.Sprintf("0x%x", size)
+	} else if o.Size != "" && o.Address == "" {
 		report.Input, _ = describe(path)
-		return fail(report, schema.CodeUsage, fmt.Errorf("--address and --size must be given together"))
+		return fail(report, schema.CodeUsage, fmt.Errorf("--size requires --addr"))
 	}
 	switch o.Mode {
 	case "asm", "lowir", "ssair", "source", "all":
@@ -423,6 +449,10 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
 		report = output
+	}
+	if boundarySynthesized {
+		report.AddDiagnostic("warning", "boundary-synthesized",
+			fmt.Sprintf("0x%x is not a recovered function start; lifted from the address with a heuristic %d-byte extent", synthesizedAddress, synthesizedSize))
 	}
 	if backendErr != nil {
 		return fail(report, classify(backendErr), backendErr)

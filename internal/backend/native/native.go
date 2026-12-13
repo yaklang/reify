@@ -396,6 +396,17 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
+		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
+			o.Function = alias
+			retryOpts := append(liftOptions(o),
+				reify.WithMode(reify.ModeSSAIR),
+				reify.WithSkipText(),
+				reify.WithProgramName("reify-structs"),
+			)
+			result, err = reify.Lift(ctx, path, retryOpts...)
+		}
+	}
+	if err != nil {
 		return report, err
 	}
 	defer result.Close()
@@ -479,6 +490,18 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 		options = append(options, reify.WithAsmSyntax(syntax))
 	}
 	result, err := reify.Lift(ctx, path, options...)
+	if err != nil {
+		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
+			o.Function = alias
+			retryOpts := append(liftOptions(o), reify.WithMode(parsed))
+			if o.AsmSyntax != "" {
+				if syntax, parseErr := reify.ParseAsmSyntax(o.AsmSyntax); parseErr == nil {
+					retryOpts = append(retryOpts, reify.WithAsmSyntax(syntax))
+				}
+			}
+			result, err = reify.Lift(ctx, path, retryOpts...)
+		}
+	}
 	if err != nil {
 		return report, mapBackendError(err)
 	}
@@ -654,6 +677,18 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
+		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
+			o.Function = alias
+			retryOpts := append(liftOptions(o), reify.WithMode(reify.ModeASM))
+			if o.AsmSyntax != "" {
+				if syntax, parseErr := reify.ParseAsmSyntax(o.AsmSyntax); parseErr == nil {
+					retryOpts = append(retryOpts, reify.WithAsmSyntax(syntax))
+				}
+			}
+			result, err = reify.Lift(ctx, path, retryOpts...)
+		}
+	}
+	if err != nil {
 		return report, mapBackendError(err)
 	}
 	defer result.Close()
@@ -680,6 +715,54 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	addCoreDiagnostics(report, result.Diagnostics)
 	fillIncomplete(report, result.Incomplete)
 	return report, nil
+}
+
+// retryWithLeadingUnderscore handles 32-bit PE/COFF and Mach-O C-ABI symbols
+// whose object-file names carry a leading underscore (e.g. _main, _he_gcd) or
+// unique stdcall suffix (_foo@8) when a caller passes the C source spelling.
+func retryWithLeadingUnderscore(ctx context.Context, path string, o Options, err error) (string, bool) {
+	if err == nil || o.Function == "" || strings.HasPrefix(o.Function, "_") ||
+		strings.HasPrefix(o.Function, "sub_0x") || strings.HasPrefix(o.Function, "0x") {
+		return "", false
+	}
+	if !strings.Contains(err.Error(), "does not exist") {
+		return "", false
+	}
+	artifact, release, inspectErr := inspectArtifact(ctx, path, o, true)
+	if inspectErr != nil || artifact == nil || artifact.Image == nil {
+		return "", false
+	}
+	defer release()
+	prefixed := "_" + o.Function
+	if sym, ok := artifact.Image.SymbolByName(prefixed); ok && sym.Name != "" {
+		return sym.Name, true
+	}
+	prefixAt := prefixed + "@"
+	var matched string
+	var matchedAddr uint64
+	for _, entry := range artifact.Image.Symbols {
+		if !isStdcallDecoration(entry.Name, prefixAt) {
+			continue
+		}
+		if matched != "" && entry.Address != matchedAddr {
+			return "", false
+		}
+		matched = entry.Name
+		matchedAddr = entry.Address
+	}
+	return matched, matched != ""
+}
+
+func isStdcallDecoration(candidate, prefix string) bool {
+	if !strings.HasPrefix(candidate, prefix) || len(candidate) <= len(prefix) {
+		return false
+	}
+	for k := len(prefix); k < len(candidate); k++ {
+		if candidate[k] < '0' || candidate[k] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func rangeEnd(o Options) uint64 {

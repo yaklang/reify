@@ -210,6 +210,30 @@ func resolveCallFocus(boundaries []core.FunctionBoundary, focus string) (uint64,
 			return boundary.Address, false, nil
 		}
 	}
+	// PE32/COFF and Mach-O C symbols carry a leading underscore (_main,
+	// _he_gcd) or stdcall decoration (_func@8). Fall back when exact match fails.
+	if !strings.HasPrefix(focus, "_") && !strings.HasPrefix(focus, "0x") && !strings.HasPrefix(focus, "sub_0x") {
+		prefixed := "_" + focus
+		for _, boundary := range boundaries {
+			if boundary.Name == prefixed {
+				return boundary.Address, false, nil
+			}
+		}
+		prefixAt := prefixed + "@"
+		var stdcallAddr uint64
+		stdcallMatches := 0
+		for _, boundary := range boundaries {
+			if isStdcallDecoration(boundary.Name, prefixAt) {
+				if stdcallMatches == 0 || boundary.Address != stdcallAddr {
+					stdcallMatches++
+					stdcallAddr = boundary.Address
+				}
+			}
+		}
+		if stdcallMatches == 1 {
+			return stdcallAddr, false, nil
+		}
+	}
 	raw := strings.TrimPrefix(focus, "@")
 	raw = strings.TrimPrefix(raw, "sub_")
 	value, err := strconv.ParseUint(raw, 0, 64)
