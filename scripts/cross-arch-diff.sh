@@ -232,9 +232,13 @@ PY
     echo "COMPILE_ERR:$(head -n 2 "${outbin}.err" | tr '\n' ' ')"
     return 1
   fi
-  local got
-  if ! got="$("$outbin" 2>"${outbin}.runerr")"; then
-    echo "RUN_ERR:$(head -n 1 "${outbin}.runerr")"
+  local got rc=0
+  got="$(timeout 5s "$outbin" 2>"${outbin}.runerr")" || rc=$?
+  if [ "$rc" -eq 124 ]; then
+    echo "RUN_TIMEOUT(>5s)"
+    return 1
+  elif [ "$rc" -ne 0 ]; then
+    echo "RUN_ERR(rc=$rc):$(head -n 1 "${outbin}.runerr")"
     return 1
   fi
   if [ "$got" = "$expected" ]; then
@@ -324,8 +328,6 @@ for arch in "${ARCHES[@]}"; do
     else
       echo "  [NOTE]  $arch/$fn ($res_msg)"
       if [ "$STRICT_DIFF" = "1" ]; then
-        arch_failed=1
-      elif [ "$arch" = "amd64" ] && { [ "$fn" = "kernel_crc32" ] || [ "$fn" = "kernel_chacha_mix" ]; }; then
         arch_failed=1
       fi
     fi

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   qemu-diff:
     name: qemu-user differential regression (${{ matrix.arch }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -54,7 +54,7 @@ jobs:
         if: matrix.pkgs != ''
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ${{ matrix.pkgs }}
+          sudo apt-get install -y ${{ matrix.pkgs }}
 
       - name: Build reify
         run: go build -trimpath -o bin/reify ./cmd/reify
