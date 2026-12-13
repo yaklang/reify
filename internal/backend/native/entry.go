@@ -298,10 +298,18 @@ func resolvePECRTMain(ctx context.Context, path string, meta, entryDis *schema.R
 	}
 
 	// Follow entry trampoline: either an unconditional tail jump
-	// (MSVC jmp __scrt_common_main_seh) or a direct wrapper call before ret
-	// (MinGW64 call __tmainCRTStartup; add rsp, 0x28; ret). When no wrapper is
-	// present (e.g. inline MSVC static WinMainCRTStartup), widen the entry
-	// disassembly window from 0x100 to 0x600 so the entire startup body is visible.
+	// (MSVC jmp __scrt_common_main_seh, including 2-hop incremental-link ILT
+	// thunks like `jmp _mainCRTStartup -> jmp __scrt_common_main_seh`) or a
+	// direct wrapper call before ret (MinGW64 `call __tmainCRTStartup` or
+	// `/GS` `call __security_init_cookie; call __tmainCRTStartup; ret`). When
+	// no wrapper is present (e.g. inline MSVC static WinMainCRTStartup), widen
+	// the entry disassembly window from 0x100 to 0x600 so the entire startup
+	// body is visible.
+	isILTThunk := false
+	if len(entryDis.Instructions) > 0 {
+		t0 := strings.ToLower(strings.TrimSpace(entryDis.Instructions[0].Text))
+		isILTThunk = (strings.HasPrefix(t0, "jmp ") && !strings.Contains(t0, "[")) || strings.HasPrefix(t0, "b ")
+	}
 	crtAddr := findPETailJump(entryDis.Instructions)
 	if crtAddr == 0 {
 		crtAddr = findPECRTWrapperCall(artifact, entryDis.Instructions)
@@ -311,24 +319,46 @@ func resolvePECRTMain(ctx context.Context, path string, meta, entryDis *schema.R
 	}
 	crtDis := entryDis
 	if crtAddr != 0 {
-		crtSize := uint64(0x600)
-		// If .pdata or symbol boundaries give an exact size for the CRT function,
-		// clamp the disassembly window so we never spill into adjacent functions.
-		if meta != nil {
-			for _, fn := range meta.Functions {
-				if fn.Address == crtAddr && fn.Size >= 0x40 && fn.Size < crtSize {
-					crtSize = fn.Size
-					break
+		maxHops := 1
+		if isILTThunk {
+			maxHops = 2
+		}
+		for hop := 0; hop < maxHops; hop++ {
+			crtSize := uint64(0x600)
+			// If .pdata or symbol boundaries give an exact size for the CRT function,
+			// clamp the disassembly window so we never spill into adjacent functions.
+			if meta != nil {
+				for _, fn := range meta.Functions {
+					if fn.Address == crtAddr && fn.Size >= 0x40 && fn.Size < crtSize {
+						crtSize = fn.Size
+						break
+					}
 				}
 			}
-		}
-		if followed, err := Disasm(ctx, path, Options{
-			Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
-			DebugFile: o.DebugFile, Debuglink: o.Debuglink,
-			Address: fmt.Sprintf("0x%x", crtAddr), Size: fmt.Sprintf("0x%x", crtSize),
-			Annotate: "calls,imports", IncludeCallTargets: true,
-		}); err == nil && followed != nil && len(followed.Instructions) > 0 {
+			followed, err := Disasm(ctx, path, Options{
+				Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
+				DebugFile: o.DebugFile, Debuglink: o.Debuglink,
+				Address: fmt.Sprintf("0x%x", crtAddr), Size: fmt.Sprintf("0x%x", crtSize),
+				Annotate: "calls,imports", IncludeCallTargets: true,
+			})
+			if err != nil || followed == nil || len(followed.Instructions) == 0 {
+				break
+			}
 			crtDis = followed
+			// Follow one additional trampoline hop only when entry itself was a
+			// 1-instruction incremental-link ILT thunk (`jmp _mainCRTStartup` ->
+			// `jmp __scrt_common_main_seh`).
+			if hop+1 < maxHops {
+				nextAddr := findPETailJump(followed.Instructions)
+				if nextAddr == 0 {
+					nextAddr = findPECRTWrapperCall(artifact, followed.Instructions)
+				}
+				if nextAddr != 0 && nextAddr != crtAddr && isExecutablePEAddress(artifact, nextAddr) {
+					crtAddr = nextAddr
+					continue
+				}
+			}
+			break
 		}
 	}
 
@@ -481,11 +511,33 @@ func resolvePECRTMain(ctx context.Context, path string, meta, entryDis *schema.R
 	return nil, ""
 }
 
+func hasCygwinMSYSImport(artifact *core.Artifact) bool {
+	if artifact == nil || artifact.Image == nil {
+		return false
+	}
+	for _, name := range artifact.Image.IATSlots {
+		if isCygwinMSYSCRTImport(name) {
+			return true
+		}
+	}
+	for _, sym := range artifact.Image.Symbols {
+		if sym.Imported && isCygwinMSYSCRTImport(sym.Name) {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveCygwinMSYSMain recognizes Cygwin and MSYS2 CRT entry stubs where
 // mainCRTStartup passes &main as arg0 (rcx on x64, stack arg0 on x86) into
 // cygwin_crt0/msys_crt0, which invokes the imported _dll_crt0 / cygwin_crt0.
 func resolveCygwinMSYSMain(ctx context.Context, path string, artifact *core.Artifact, entryDis *schema.Report, o Options) (uint64, string) {
 	if artifact == nil || artifact.Image == nil || entryDis == nil {
+		return 0, ""
+	}
+	// Fast O(1) gate: skip instruction scanning and wrapper Disasm calls on
+	// non-Cygwin/MSYS2 PE binaries that do not import dll_crt0/cygwin_crt0.
+	if !hasCygwinMSYSImport(artifact) {
 		return 0, ""
 	}
 	var arg0Addr uint64
@@ -605,7 +657,7 @@ func findPECRTWrapperCall(artifact *core.Artifact, insns []schema.Instruction) u
 			}
 		}
 		if text == "ret" || strings.HasPrefix(text, "ret ") {
-			if callCount == 1 {
+			if callCount == 1 || callCount == 2 {
 				return lastCall
 			}
 			return 0
@@ -756,6 +808,14 @@ func findPETailJump(insns []schema.Instruction) uint64 {
 	}
 	for i := 0; i < limit; i++ {
 		text := strings.ToLower(strings.TrimSpace(insns[i].Text))
+		if text == "ret" || strings.HasPrefix(text, "ret ") {
+			return 0
+		}
+		// Stop at conditional branches so an internal `if/else` jump is never
+		// mistaken for a straight-line CRT trampoline.
+		if strings.HasPrefix(text, "j") && !strings.HasPrefix(text, "jmp ") {
+			return 0
+		}
 		isTail := (strings.HasPrefix(text, "jmp ") && !strings.Contains(text, "[")) || strings.HasPrefix(text, "b ")
 		if !isTail {
 			continue

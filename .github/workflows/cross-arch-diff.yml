@@ -31,17 +31,17 @@ jobs:
           - arch: "386"
             pkgs: "gcc-multilib"
           - arch: arm64
-            pkgs: "gcc-aarch64-linux-gnu qemu-user-static"
+            pkgs: "gcc-aarch64-linux-gnu qemu-user"
           - arch: arm
-            pkgs: "gcc-arm-linux-gnueabihf qemu-user-static"
+            pkgs: "gcc-arm-linux-gnueabihf qemu-user"
           - arch: riscv64
-            pkgs: "gcc-riscv64-linux-gnu qemu-user-static"
+            pkgs: "gcc-riscv64-linux-gnu qemu-user"
           - arch: mips64el
-            pkgs: "gcc-mips64el-linux-gnuabi64 qemu-user-static"
+            pkgs: "gcc-mips64el-linux-gnuabi64 qemu-user"
           - arch: ppc64le
-            pkgs: "gcc-powerpc64le-linux-gnu qemu-user-static"
+            pkgs: "gcc-powerpc64le-linux-gnu qemu-user"
           - arch: s390x
-            pkgs: "gcc-s390x-linux-gnu qemu-user-static"
+            pkgs: "gcc-s390x-linux-gnu qemu-user"
     steps:
       - uses: actions/checkout@v4
 
@@ -50,7 +50,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Install cross-compiler and qemu-user-static
+      - name: Install cross-compiler and qemu-user
         if: matrix.pkgs != ''
         run: |
           sudo apt-get update
