@@ -10,8 +10,8 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 // Pin the last commit of PR #5704 (feat/reify/binary-decompiler) until it lands.
 require (
 	github.com/itchyny/gojq v0.12.8
-	github.com/yaklang/javajive v1.4.1-0.20261214040730-c7652efe3c31
-	github.com/yaklang/yaklang v1.4.9-beta9.0.20261214041817-0ee23bed7af0
+	github.com/yaklang/javajive v1.4.1-0.20261214051750-a7fd6fffc1f5
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261214051837-e804854d04b9
 )
 
 require (
