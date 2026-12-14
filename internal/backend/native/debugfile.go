@@ -564,3 +564,84 @@ func externalLine(path string, address uint64) (string, int, string, bool) {
 	}
 	return name, entry.Line, function, name != ""
 }
+
+// resolveFunctionViaBuildIDDebug locates an external ELF debuginfo file whose
+// .note.gnu.build-id matches path (checking sibling .debug files, debuglink
+// hints, and standard build-id paths) and returns the symbol address and size for
+// funcName when present in its symtab or dynsym.
+func resolveFunctionViaBuildIDDebug(path, funcName string) (uint64, uint64, bool) {
+	if funcName == "" || strings.HasPrefix(funcName, "sub_0x") || strings.HasPrefix(funcName, "0x") {
+		return 0, 0, false
+	}
+	mainFile, err := elf.Open(path)
+	if err != nil {
+		return 0, 0, false
+	}
+	buildID := readBuildIDFromELF(mainFile)
+	debugName, _ := readDebuglinkFromELF(mainFile)
+	_ = mainFile.Close()
+	if buildID == "" {
+		return 0, 0, false
+	}
+
+	candidates := make([]string, 0, 6)
+	seen := map[string]bool{filepath.Clean(path): true}
+	addCandidate := func(cand string) {
+		if cand == "" {
+			return
+		}
+		cleaned := filepath.Clean(cand)
+		if seen[cleaned] {
+			return
+		}
+		seen[cleaned] = true
+		candidates = append(candidates, cand)
+	}
+	if ext := filepath.Ext(path); ext != "" && !strings.EqualFold(ext, ".debug") {
+		addCandidate(strings.TrimSuffix(path, ext) + ".debug")
+	}
+	addCandidate(path + ".debug")
+	if debugName != "" {
+		dir := filepath.Dir(path)
+		addCandidate(filepath.Join(dir, debugName))
+		addCandidate(filepath.Join(dir, ".debug", debugName))
+	}
+	if len(buildID) > 2 {
+		addCandidate(filepath.Join("/usr/lib/debug/.build-id", buildID[:2], buildID[2:]+".debug"))
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			addCandidate(filepath.Join(home, ".cache/debuginfod_client", buildID, "debuginfo"))
+		}
+	}
+
+	lookupSymbol := func(dbg *elf.File) (uint64, uint64, bool) {
+		for _, syms := range [][]elf.Symbol{func() []elf.Symbol { s, _ := dbg.Symbols(); return s }(), func() []elf.Symbol { s, _ := dbg.DynamicSymbols(); return s }()} {
+			for _, item := range syms {
+				if item.Name == funcName && item.Section != elf.SHN_UNDEF && item.Value != 0 {
+					return item.Value, item.Size, true
+				}
+			}
+		}
+		return 0, 0, false
+	}
+
+	for _, cand := range candidates {
+		info, err := os.Stat(cand)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			continue
+		}
+		dbg, err := elf.Open(cand)
+		if err != nil {
+			continue
+		}
+		if readBuildIDFromELF(dbg) != buildID {
+			_ = dbg.Close()
+			continue
+		}
+		addr, size, found := lookupSymbol(dbg)
+		_ = dbg.Close()
+		if found {
+			return addr, size, true
+		}
+	}
+	return 0, 0, false
+}

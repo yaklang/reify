@@ -3,6 +3,8 @@ package native
 import (
 	"bytes"
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -92,5 +94,161 @@ func TestWS3RawFDEsBigEndianAndIATThunkFilter(t *testing.T) {
 	fillJumpTables(rep, peArt)
 	if len(rep.JumpTables) != 0 {
 		t.Fatalf("expected bare IAT thunk to be ignored, got %+v", rep.JumpTables)
+	}
+}
+
+func buildMinimalELF64WithBuildIDAndSym(buildID []byte, symName string, symAddr, symSize uint64) []byte {
+	const (
+		ehdrSize = 64
+		shdrSize = 64
+	)
+	note := make([]byte, 12+4+len(buildID))
+	binary.LittleEndian.PutUint32(note[0:], 4)
+	binary.LittleEndian.PutUint32(note[4:], uint32(len(buildID)))
+	binary.LittleEndian.PutUint32(note[8:], 3) // NT_GNU_BUILD_ID
+	copy(note[12:16], "GNU\x00")
+	copy(note[16:], buildID)
+
+	shstrtab := []byte("\x00.note.gnu.build-id\x00.strtab\x00.symtab\x00.shstrtab\x00")
+	var strtab []byte
+	if symName != "" {
+		strtab = append([]byte{0}, []byte(symName)...)
+		strtab = append(strtab, 0)
+	} else {
+		strtab = []byte{0}
+	}
+
+	const symSizeEnt = 24
+	var symtab []byte
+	if symName != "" {
+		symtab = make([]byte, symSizeEnt*2)
+		binary.LittleEndian.PutUint32(symtab[symSizeEnt+0:], 1)
+		symtab[symSizeEnt+4] = (1 << 4) | 2 // STB_GLOBAL | STT_FUNC
+		binary.LittleEndian.PutUint16(symtab[symSizeEnt+6:], 1)
+		binary.LittleEndian.PutUint64(symtab[symSizeEnt+8:], symAddr)
+		binary.LittleEndian.PutUint64(symtab[symSizeEnt+16:], symSize)
+	}
+
+	numSecs := 3
+	if symName != "" {
+		numSecs = 5
+	}
+	noteOff := uint64(ehdrSize)
+	strOff := noteOff + uint64(len(note))
+	symOff := strOff + uint64(len(strtab))
+	shstrOff := symOff + uint64(len(symtab))
+	shoff := (shstrOff + uint64(len(shstrtab)) + 7) &^ 7
+
+	totalSize := int(shoff) + numSecs*shdrSize
+	buf := make([]byte, totalSize)
+
+	copy(buf[0:4], "\x7fELF")
+	buf[4] = 2                                  // ELFCLASS64
+	buf[5] = 1                                  // ELFDATA2LSB
+	buf[6] = 1                                  // EV_CURRENT
+	binary.LittleEndian.PutUint16(buf[16:], 3)  // ET_DYN
+	binary.LittleEndian.PutUint16(buf[18:], 62) // EM_X86_64
+	binary.LittleEndian.PutUint32(buf[20:], 1)  // EV_CURRENT
+	binary.LittleEndian.PutUint64(buf[40:], shoff)
+	binary.LittleEndian.PutUint16(buf[52:], ehdrSize)
+	binary.LittleEndian.PutUint16(buf[58:], shdrSize)
+	binary.LittleEndian.PutUint16(buf[60:], uint16(numSecs))
+	binary.LittleEndian.PutUint16(buf[62:], uint16(numSecs-1))
+
+	copy(buf[noteOff:], note)
+	copy(buf[strOff:], strtab)
+	copy(buf[symOff:], symtab)
+	copy(buf[shstrOff:], shstrtab)
+
+	writeShdr := func(idx int, nameIdx, typ, flags uint32, off, sz, link, entsize uint64, info uint32) {
+		base := int(shoff) + idx*shdrSize
+		binary.LittleEndian.PutUint32(buf[base+0:], nameIdx)
+		binary.LittleEndian.PutUint32(buf[base+4:], typ)
+		binary.LittleEndian.PutUint64(buf[base+8:], uint64(flags))
+		binary.LittleEndian.PutUint64(buf[base+24:], off)
+		binary.LittleEndian.PutUint64(buf[base+32:], sz)
+		binary.LittleEndian.PutUint32(buf[base+40:], uint32(link))
+		binary.LittleEndian.PutUint32(buf[base+44:], info)
+		binary.LittleEndian.PutUint64(buf[base+48:], 8)
+		binary.LittleEndian.PutUint64(buf[base+56:], entsize)
+	}
+	shstrIdx := strings.Index(string(shstrtab), ".shstrtab")
+	strIdx := strings.Index(string(shstrtab), ".strtab")
+	symIdx := strings.Index(string(shstrtab), ".symtab")
+	writeShdr(1, 1, 7 /* SHT_NOTE */, 2, noteOff, uint64(len(note)), 0, 0, 0)
+	if symName == "" {
+		writeShdr(2, uint32(shstrIdx), 3 /* SHT_STRTAB */, 0, shstrOff, uint64(len(shstrtab)), 0, 0, 0)
+	} else {
+		writeShdr(2, uint32(strIdx), 3 /* SHT_STRTAB */, 0, strOff, uint64(len(strtab)), 0, 0, 0)
+		writeShdr(3, uint32(symIdx), 2 /* SHT_SYMTAB */, 0, symOff, uint64(len(symtab)), 2, symSizeEnt, 1)
+		writeShdr(4, uint32(shstrIdx), 3 /* SHT_STRTAB */, 0, shstrOff, uint64(len(shstrtab)), 0, 0, 0)
+	}
+	return buf
+}
+
+func TestResolveFunctionViaBuildIDDebug(t *testing.T) {
+	dir := t.TempDir()
+	goodID := []byte{0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04}
+	badID := []byte{0xfe, 0xed, 0xfa, 0xce, 0x01, 0x02, 0x03, 0x04}
+
+	binPath := filepath.Join(dir, "libsample.so")
+	dbgPath := filepath.Join(dir, "libsample.debug")
+
+	if err := os.WriteFile(binPath, buildMinimalELF64WithBuildIDAndSym(goodID, "", 0, 0), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dbgPath, buildMinimalELF64WithBuildIDAndSym(badID, "sqlite3_libversion_number", 0x1234, 0x20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if addr, size, ok := resolveFunctionViaBuildIDDebug(binPath, "sqlite3_libversion_number"); ok {
+		t.Fatalf("mismatched Build-ID unexpectedly resolved symbol: (0x%x, 0x%x)", addr, size)
+	}
+
+	if err := os.WriteFile(dbgPath, buildMinimalELF64WithBuildIDAndSym(goodID, "sqlite3_libversion_number", 0x1234, 0x20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	addr, size, ok := resolveFunctionViaBuildIDDebug(binPath, "sqlite3_libversion_number")
+	if !ok || addr != 0x1234 || size != 0x20 {
+		t.Fatalf("matching Build-ID resolveFunctionViaBuildIDDebug = (0x%x, 0x%x, %v), want (0x1234, 0x20, true)", addr, size, ok)
+	}
+}
+
+func TestFillRelocationsRespectsUnlimitedLimit(t *testing.T) {
+	relocs := make([]core.Relocation, 5000)
+	for i := range relocs {
+		relocs[i] = core.Relocation{
+			Address: uint64(0x1000 + i*8),
+			Type:    "R_X86_64_RELATIVE",
+			Value:   uint64(0x2000 + i*8),
+		}
+	}
+	art := &core.Artifact{
+		Image: &core.Image{Relocations: relocs},
+	}
+
+	capped := schema.New("detect")
+	capped.Stats = &schema.Stats{}
+	fillRelocations(capped, art, Options{MaxSymbols: 200, FunctionLimit: 200})
+	if capped.Stats.RelocationsTotal != 5000 {
+		t.Fatalf("capped RelocationsTotal = %d, want 5000", capped.Stats.RelocationsTotal)
+	}
+	if len(capped.Relocations) != maxDetectRelocations {
+		t.Fatalf("capped len(Relocations) = %d, want %d", len(capped.Relocations), maxDetectRelocations)
+	}
+	if len(capped.Truncated) != 1 || capped.Truncated[0] != "relocations" {
+		t.Fatalf("capped Truncated = %v, want [relocations]", capped.Truncated)
+	}
+
+	unlimited := schema.New("detect")
+	unlimited.Stats = &schema.Stats{}
+	fillRelocations(unlimited, art, Options{MaxSymbols: -1, FunctionLimit: -1})
+	if unlimited.Stats.RelocationsTotal != 5000 {
+		t.Fatalf("unlimited RelocationsTotal = %d, want 5000", unlimited.Stats.RelocationsTotal)
+	}
+	if len(unlimited.Relocations) != 5000 {
+		t.Fatalf("unlimited len(Relocations) = %d, want 5000", len(unlimited.Relocations))
+	}
+	if len(unlimited.Truncated) != 0 {
+		t.Fatalf("unlimited Truncated = %v, want empty", unlimited.Truncated)
 	}
 }

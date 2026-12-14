@@ -557,6 +557,10 @@ func cachedReport(ctx context.Context, command, path string, o Options, run func
 					// A caller that asked for one must get a real rebuild, and the
 					// rebuild rewrites the same key with the map.
 					if !o.SourceMap || (cached.SourceMap != nil && cached.SourceMap.Available) {
+						if input, descErr := describe(path); descErr == nil {
+							cached.Input = input
+						}
+						cached = deterministic(cached, o)
 						if o.CacheStatus || o.SourceMap {
 							cached.Cache = &schema.CacheInfo{
 								Hit: true, Key: key, ProjectID: digest, ReportPath: reportPath,

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"runtime/pprof"
 	"syscall"
 
@@ -18,6 +19,9 @@ func main() {
 }
 
 func run() int {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(520 << 20)
+	}
 	if cpuPath := os.Getenv("REIFY_CPUPROFILE"); cpuPath != "" {
 		if f, err := os.Create(cpuPath); err == nil {
 			if err := pprof.StartCPUProfile(f); err == nil {
