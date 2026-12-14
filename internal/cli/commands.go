@@ -1,11 +1,11 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -177,12 +177,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	if *dataMode == "external" && *save == "" {
 		return usageFail("lift", env, *jsonOut, fmt.Errorf("--data external requires --save"))
 	}
-	dataExplicit := false
-	f.set.Visit(func(fl *flag.Flag) {
-		if fl.Name == "data" {
-			dataExplicit = true
-		}
-	})
+	dataExplicit := f.IsSet("data")
 	// --detail body keeps only the rendered body. An inline data initializer is
 	// not body: render it as the one-line note --code-only already produces.
 	renderCodeOnly := *codeOnly || (*mode == "source" && *detail == "body" && *dataMode == "inline")
@@ -1465,6 +1460,7 @@ func runJava(ctx context.Context, args []string, env Env) int {
 	class := f.Class()
 	source := f.Source()
 	maxClasses := f.MaxClasses()
+	jdkVersion := f.JDKVersion()
 	verbose := f.Verbose()
 	offset := f.Offset()
 	detail := f.Detail()
@@ -1486,6 +1482,7 @@ func runJava(ctx context.Context, args []string, env Env) int {
 		Class:         *class,
 		Source:        *source,
 		MaxClasses:    *maxClasses,
+		JDKVersion:    *jdkVersion,
 		Offset:        *offset,
 		Deterministic: *deterministic,
 	})
@@ -1634,6 +1631,31 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		fmt.Fprintf(env.Stderr, "reify: usage_error: unsupported --format %q for %s (want json, table, tsv or text)\n", format, report.Command)
 		return ExitUsage
 	}
+	// Fast path 1: plain text rendering without output transformations skips
+	// building a map[string]any DOM and double-marshaling the entire report.
+	if !jsonOut && format == "text" && report != nil && report.OK && render != nil &&
+		(options == nil || (!options.Summary && !options.JQLines && options.JQ == "" && len(options.Fields) == 0 && len(options.Filters) == 0)) {
+		render()
+		return ExitOK
+	}
+	// Fast path 2: untransformed JSON output writes the typed schema.Report
+	// directly, avoiding schema.OutputValue's full map[string]any DOM decode
+	// and triple marshal on large 70k-method .NET / mega-binary reports.
+	if report != nil && (jsonOut || format == "json") && canDirectJSONReport(report, options) {
+		if err := writeDirectJSONReport(env.Stdout, report, options); err != nil {
+			fmt.Fprintf(env.Stderr, "reify: encode json: %v\n", err)
+			return ExitInternal
+		}
+		if report.Error != nil {
+			if strings.HasPrefix(report.Error.Message, report.Error.Code+":") {
+				fmt.Fprintf(env.Stderr, "reify: %s\n", report.Error.Message)
+			} else {
+				fmt.Fprintf(env.Stderr, "reify: %s: %s\n", report.Error.Code, report.Error.Message)
+			}
+			return exitFor(report.Error.Code)
+		}
+		return ExitOK
+	}
 	jqCtx := env.ctx
 	if jqCtx == nil {
 		jqCtx = context.Background()
@@ -1710,12 +1732,16 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 }
 
 func writeAnyJSON(w io.Writer, value any, indent bool) error {
-	encoder := json.NewEncoder(w)
+	bw := bufio.NewWriterSize(w, 256<<10)
+	encoder := json.NewEncoder(bw)
 	encoder.SetEscapeHTML(false)
 	if indent {
 		encoder.SetIndent("", "  ")
 	}
-	return encoder.Encode(value)
+	if err := encoder.Encode(value); err != nil {
+		return err
+	}
+	return bw.Flush()
 }
 
 func exitFor(code string) int {
@@ -1736,10 +1762,92 @@ func exitFor(code string) int {
 }
 
 func writeJSON(w io.Writer, report *schema.Report) error {
-	encoder := json.NewEncoder(w)
+	bw := bufio.NewWriterSize(w, 256<<10)
+	encoder := json.NewEncoder(bw)
 	encoder.SetIndent("", "  ")
 	encoder.SetEscapeHTML(false)
-	return encoder.Encode(report)
+	if err := encoder.Encode(report); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
+type jsonCountingWriter struct {
+	n int
+}
+
+func (c *jsonCountingWriter) Write(p []byte) (int, error) {
+	c.n += len(p)
+	return len(p), nil
+}
+
+// canDirectJSONReport reports whether an untransformed huge .NET detect report
+// can be serialized straight from *schema.Report without the map[string]any
+// DOM decode/re-encode (saving ~250 MiB on 70k-method assemblies) while
+// preserving exact parity with schema.OutputValue + schema.MeasureOutput.
+func canDirectJSONReport(report *schema.Report, options *outputOptions) bool {
+	if report == nil || !report.OK || report.Kind != schema.KindDotNet {
+		return false
+	}
+	if options == nil {
+		return false
+	}
+	if options.Primary != "detect" || options.Limit > 0 || options.Offset > 0 {
+		return false
+	}
+	if options.JQ != "" || options.JQLines || len(options.Filters) > 0 || len(options.Fields) > 0 ||
+		options.Sort != "" || options.Hex || options.Summary {
+		return false
+	}
+	return true
+}
+
+func writeDirectJSONReport(w io.Writer, report *schema.Report, options *outputOptions) error {
+	// Shallow copy so we never mutate a caller's report slice or stats pointer.
+	cloned := *report
+	if report.Stats != nil {
+		st := *report.Stats
+		cloned.Stats = &st
+	}
+	if options != nil && options.Primary == "detect" && len(cloned.Symbols) > 0 {
+		limit := options.Limit
+		if limit == 0 {
+			limit = 200
+		}
+		available := len(cloned.Symbols)
+		alreadyPaged := cloned.Stats != nil && cloned.Stats.Returned == available && cloned.Stats.Limit == limit
+		if !alreadyPaged && limit > 0 && available > limit {
+			cloned.Symbols = cloned.Symbols[:limit]
+			if cloned.Stats == nil {
+				cloned.Stats = &schema.Stats{}
+			}
+			total := available
+			if cloned.Stats.SymbolsTotal > total {
+				total = cloned.Stats.SymbolsTotal
+			}
+			cloned.Stats.Limit = limit
+			cloned.Stats.Returned = len(cloned.Symbols)
+			cloned.Stats.Total = total
+			cloned.Stats.SymbolsTotal = total
+			if total > len(cloned.Symbols) {
+				cloned.MarkTruncated("symbols")
+				cloned.Stats.TruncatedSymbols = total - len(cloned.Symbols)
+			}
+		}
+	}
+	if cloned.Stats != nil {
+		// Measure compact JSON byte length matching schema.MeasureOutput's
+		// json.Marshal(object) (which uses default HTML escaping).
+		var counter jsonCountingWriter
+		enc := json.NewEncoder(&counter)
+		if err := enc.Encode(&cloned); err == nil && counter.n > 0 {
+			// json.Encoder.Encode appends a single trailing '\n'.
+			cloned.Stats.OutputBytes = int64(counter.n - 1)
+		}
+		clipped := len(cloned.Truncated) > 0 || cloned.Stats.Returned < cloned.Stats.Total
+		cloned.Stats.Clipped = clipped
+	}
+	return writeJSON(w, &cloned)
 }
 
 func runEntry(ctx context.Context, args []string, env Env) int {

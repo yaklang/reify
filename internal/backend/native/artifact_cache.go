@@ -431,7 +431,7 @@ func discoverBoundariesDirect(ctx context.Context, artifact *core.Artifact) ([]c
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, core.BoundaryStats{}, err
 			}
-			return asm2lowir.Discover(artifact, asm2lowir.WithAll())
+			return asm2lowir.DiscoverContext(ctx, artifact, asm2lowir.WithAll())
 		}
 		if len(res.Functions) > 0 {
 			clipLocalPLTOverlaps(res.Functions)
@@ -441,7 +441,7 @@ func discoverBoundariesDirect(ctx context.Context, artifact *core.Artifact) ([]c
 			return res.Functions, res.Stats, nil
 		}
 	}
-	return asm2lowir.Discover(artifact, asm2lowir.WithAll())
+	return asm2lowir.DiscoverContext(ctx, artifact, asm2lowir.WithAll())
 }
 
 func clipLocalPLTOverlaps(boundaries []core.FunctionBoundary) {

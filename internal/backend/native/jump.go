@@ -1,11 +1,13 @@
 package native
 
 import (
+	"context"
 	"encoding/binary"
 	"regexp"
 	"strconv"
 	"strings"
 
+	reify "github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
 
 	"github.com/yaklang/reify/schema"
@@ -100,8 +102,12 @@ func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 		if address, ok := ripTargetAnySyntax(instruction, text); ok {
 			table.TableAddress = address
 		}
+		isBareMemIndirect := false
 		if match := intelMemJump.FindStringSubmatch(text); match != nil {
 			expr := match[1]
+			if !strings.Contains(expr, "*") && !hasNonRIPRegister(expr) {
+				isBareMemIndirect = true
+			}
 			if addr, ok := extractTableAddressFromMem(instruction, text, expr); ok && table.TableAddress == 0 {
 				table.TableAddress = addr
 			}
@@ -256,6 +262,12 @@ func fillX86JumpTables(report *schema.Report, artifact *core.Artifact) {
 		}
 		_ = pendingCmpRegs
 		if table.TableAddress == 0 {
+			continue
+		}
+		// Skip bare non-indexed IAT/PLT indirect jump thunks such as
+		// `jmp dword ptr [0x4031ec]` or `jmp qword ptr [rip+0x2000]`:
+		// they jump through a single import/GOT slot, not a switch table.
+		if isBareMemIndirect && !decode.relative && table.Count == 0 {
 			continue
 		}
 		if decode.relative && decode.baseAddr == 0 {
@@ -666,4 +678,81 @@ func immediateOperand(text string) (uint64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// hasNonRIPRegister reports whether an Intel memory expression contains a
+// general-purpose base or index register other than RIP (e.g., [rax+rcx*4] or
+// [ebx+0x404000]), distinguishing jump-table lookups from bare IAT/GOT slots
+// like [0x4031ec] or [rip+0x2000].
+func hasNonRIPRegister(expr string) bool {
+	lower := strings.ToLower(expr)
+	for _, token := range strings.FieldsFunc(lower, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	}) {
+		if token == "" || token == "rip" || token == "eip" || strings.HasPrefix(token, "0x") {
+			continue
+		}
+		if token[0] >= 'a' && token[0] <= 'z' {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeLowIRJumpTables supplements assembly-pattern jump table recovery with
+// yaklang/reify's LowIR-level jump table resolver whenever the assembly scan
+// left a site unresolved or found no resolved tables.
+func mergeLowIRJumpTables(ctx context.Context, report *schema.Report, artifact *core.Artifact, o Options) {
+	if report == nil || artifact == nil || artifact.Parser == nil {
+		return
+	}
+	hasUnresolved := false
+	resolvedBySite := make(map[uint64]int, len(report.JumpTables))
+	for i, jt := range report.JumpTables {
+		if jt.Resolved && len(jt.Targets) >= 2 {
+			resolvedBySite[jt.Site] = i
+		} else {
+			hasUnresolved = true
+		}
+	}
+	if len(resolvedBySite) > 0 && !hasUnresolved {
+		return
+	}
+	var names []string
+	if o.Function != "" {
+		names = []string{o.Function}
+	}
+	lowTables, err := reify.JumpTables(ctx, artifact, names...)
+	if err != nil || len(lowTables) == 0 {
+		return
+	}
+	for _, lt := range lowTables {
+		if len(lt.Entries) < 2 {
+			continue
+		}
+		if _, already := resolvedBySite[lt.Site]; already {
+			continue
+		}
+		converted := schema.JumpTable{
+			Site:         lt.Site,
+			TableAddress: lt.Base,
+			EntrySize:    lt.EntrySize,
+			Count:        len(lt.Entries),
+			Targets:      lt.Entries,
+			Resolved:     true,
+			Note:         lt.Note,
+		}
+		replaced := false
+		for i := range report.JumpTables {
+			if report.JumpTables[i].Site == lt.Site {
+				report.JumpTables[i] = converted
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			report.JumpTables = append(report.JumpTables, converted)
+		}
+		resolvedBySite[lt.Site] = len(report.JumpTables) - 1
+	}
 }

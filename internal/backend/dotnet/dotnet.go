@@ -99,19 +99,22 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
-	asm, err := parseAssembly(path)
+	asm, err := parseAssemblyContext(ctx, path)
 	if err != nil {
 		return report, err
 	}
 	fillCommonMeta(report, asm)
 	report.Sections = asm.sections
 
-	funcs := asm.buildFunctions()
-	syms := asm.buildSymbols(funcs)
+	funcs, err := asm.buildFunctionsContext(ctx)
+	if err != nil {
+		return report, err
+	}
 	totalFuncs := len(funcs)
-	totalSyms := len(syms)
+	totalSyms := len(asm.types) + totalFuncs
+	symCap := defaultCap(o.MaxSymbols, 500)
+	syms := asm.buildSymbolsSliced(funcs, o.SymbolsOffset, symCap)
 	funcs = sliceList(funcs, o.FunctionOffset, defaultCap(o.FunctionLimit, 500))
-	syms = sliceList(syms, o.SymbolsOffset, defaultCap(o.MaxSymbols, 500))
 	report.Functions = funcs
 	report.Symbols = syms
 
@@ -464,54 +467,128 @@ func (m methodDefRow) qualifiedName() string {
 	return m.name
 }
 
+const cilHexDigits = "0123456789abcdef"
+
+func formatCILTokenID(token uint32, suffix string) string {
+	var buf [14]byte
+	buf[0], buf[1], buf[2], buf[3], buf[4], buf[5] = 'c', 'i', 'l', ':', '0', 'x'
+	buf[6] = cilHexDigits[(token>>28)&0xf]
+	buf[7] = cilHexDigits[(token>>24)&0xf]
+	buf[8] = cilHexDigits[(token>>20)&0xf]
+	buf[9] = cilHexDigits[(token>>16)&0xf]
+	buf[10] = cilHexDigits[(token>>12)&0xf]
+	buf[11] = cilHexDigits[(token>>8)&0xf]
+	buf[12] = cilHexDigits[(token>>4)&0xf]
+	buf[13] = cilHexDigits[token&0xf]
+	if suffix == "" {
+		return string(buf[:])
+	}
+	var out strings.Builder
+	out.Grow(15 + len(suffix))
+	out.Write(buf[:])
+	out.WriteByte(':')
+	out.WriteString(suffix)
+	return out.String()
+}
+
 func (a *assembly) buildFunctions() []schema.Function {
-	out := make([]schema.Function, 0, len(a.methods))
-	for _, m := range a.methods {
+	out, _ := a.buildFunctionsContext(context.Background())
+	return out
+}
+
+func (a *assembly) buildFunctionsContext(ctx context.Context) ([]schema.Function, error) {
+	out := make([]schema.Function, len(a.methods))
+	for i, m := range a.methods {
+		if i&4095 == 0 && ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		addr := uint64(0)
 		if m.rva != 0 {
 			addr = a.imageBase + uint64(m.rva)
 		}
 		name := m.qualifiedName()
-		out = append(out, schema.Function{
-			ID:         fmt.Sprintf("cil:0x%08x:%s", m.token, name),
+		out[i] = schema.Function{
+			ID:         formatCILTokenID(m.token, name),
 			Name:       name,
 			Address:    addr,
 			Source:     "cil_metadata",
 			Trusted:    true,
 			Confidence: "exact",
 			Mode:       "cil",
-		})
+		}
 	}
-	return out
+	return out, nil
 }
 
 func (a *assembly) buildSymbols(funcs []schema.Function) []schema.Symbol {
-	out := make([]schema.Symbol, 0, len(a.types)+len(funcs))
-	for i, td := range a.types {
-		name := td.name
-		if td.namespace != "" {
-			name = td.namespace + "." + td.name
-		}
-		out = append(out, schema.Symbol{
-			ID:     fmt.Sprintf("cil:0x02%06x", i+1),
-			Name:   name,
-			Kind:   "type",
-			Source: "cil_metadata",
-		})
+	return a.buildSymbolsSliced(funcs, 0, -1)
+}
+
+func (a *assembly) buildSymbolsSliced(funcs []schema.Function, offset, limit int) []schema.Symbol {
+	total := len(a.types) + len(funcs)
+	if offset < 0 {
+		offset = 0
 	}
-	for _, fn := range funcs {
-		out = append(out, schema.Symbol{
-			ID:      fn.ID,
-			Name:    fn.Name,
-			Address: fn.Address,
-			Kind:    "method",
-			Source:  "cil_metadata",
-		})
+	if offset >= total {
+		return nil
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	out := make([]schema.Symbol, 0, end-offset)
+	typeCount := len(a.types)
+	if offset < typeCount {
+		typeEnd := end
+		if typeEnd > typeCount {
+			typeEnd = typeCount
+		}
+		for i := offset; i < typeEnd; i++ {
+			td := a.types[i]
+			name := td.name
+			if td.namespace != "" {
+				name = td.namespace + "." + td.name
+			}
+			out = append(out, schema.Symbol{
+				ID:     formatCILTokenID(0x02000000|uint32(i+1), ""),
+				Name:   name,
+				Kind:   "type",
+				Source: "cil_metadata",
+			})
+		}
+	}
+	if end > typeCount {
+		fnStart := offset - typeCount
+		if fnStart < 0 {
+			fnStart = 0
+		}
+		fnEnd := end - typeCount
+		for i := fnStart; i < fnEnd; i++ {
+			fn := funcs[i]
+			out = append(out, schema.Symbol{
+				ID:      fn.ID,
+				Name:    fn.Name,
+				Address: fn.Address,
+				Kind:    "method",
+				Source:  "cil_metadata",
+			})
+		}
 	}
 	return out
 }
 
 func parseAssembly(path string) (*assembly, error) {
+	return parseAssemblyContext(context.Background(), path)
+}
+
+func parseAssemblyContext(ctx context.Context, path string) (*assembly, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -960,6 +1037,7 @@ func (a *assembly) parseTables(stream []byte) {
 	// Decode TypeRef (0x01)
 	if data := a.tables[0x01]; len(data) > 0 {
 		rs := a.rowSizes[0x01]
+		a.typeRefs = make([]typeRefRow, 0, int(a.rowCounts[0x01]))
 		for i := 0; i < int(a.rowCounts[0x01]); i++ {
 			row := data[i*rs:]
 			scopeVal := readIdx(row[0:], resScope)
@@ -988,37 +1066,41 @@ func (a *assembly) parseTables(stream []byte) {
 		fieldIdxSz := tblIdx(0x04)
 		methodIdxSz := tblIdx(0x06)
 		methodOff := 4 + strSz*2 + typeDefOrRef + fieldIdxSz
-		for i := 0; i < int(a.rowCounts[0x02]); i++ {
+		nTypes := int(a.rowCounts[0x02])
+		a.types = make([]typeDefRow, nTypes)
+		for i := 0; i < nTypes; i++ {
 			row := data[i*rs:]
 			flags := binary.LittleEndian.Uint32(row[0:4])
 			name := a.readString(readIdx(row[4:], strSz))
 			ns := a.readString(readIdx(row[4+strSz:], strSz))
 			mList := readIdx(row[methodOff:], methodIdxSz)
-			a.types = append(a.types, typeDefRow{
+			a.types[i] = typeDefRow{
 				flags:      flags,
 				name:       name,
 				namespace:  ns,
 				methodList: mList,
-			})
+			}
 		}
 	}
 
 	// Decode MethodDef (0x06)
 	if data := a.tables[0x06]; len(data) > 0 {
 		rs := a.rowSizes[0x06]
-		for i := 0; i < int(a.rowCounts[0x06]); i++ {
+		nMethods := int(a.rowCounts[0x06])
+		a.methods = make([]methodDefRow, nMethods)
+		for i := 0; i < nMethods; i++ {
 			row := data[i*rs:]
 			rva := binary.LittleEndian.Uint32(row[0:4])
 			implFlags := binary.LittleEndian.Uint16(row[4:6])
 			flags := binary.LittleEndian.Uint16(row[6:8])
 			name := a.readString(readIdx(row[8:], strSz))
-			a.methods = append(a.methods, methodDefRow{
+			a.methods[i] = methodDefRow{
 				rva:       rva,
 				implFlags: implFlags,
 				flags:     flags,
 				name:      name,
 				token:     0x06000000 | uint32(i+1),
-			})
+			}
 		}
 	}
 

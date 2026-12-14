@@ -397,7 +397,7 @@ func renderFunctions(report *schema.Report, w io.Writer) {
 	if report.Stats != nil {
 		fmt.Fprintf(w, "Functions: %d", report.Stats.FunctionsTotal)
 		if report.Stats.TruncatedFunctions > 0 {
-			fmt.Fprintf(w, " (%d shown)", len(report.Functions))
+			fmt.Fprintf(w, " (%d shown; pass --limit -1 for all %d)", len(report.Functions), report.Stats.FunctionsTotal)
 		}
 		fmt.Fprintln(w)
 		if report.Stats.Boundaries != nil {

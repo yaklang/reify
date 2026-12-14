@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/yaklang/reify/schema"
+	yakreify "github.com/yaklang/yaklang/common/yak/reify"
 	"github.com/yaklang/yaklang/common/yak/reify/core"
 )
 
@@ -89,6 +90,44 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 				report.EntryReport.Note = note
 				return report, nil
 			}
+		}
+		// Arch-agnostic LowIR entry->main resolver (covers ARM64, ARM/Thumb-2,
+		// RISC-V 32/64, MIPS/MIPS64, PPC/PPC64, LoongArch64, s390x, and x86).
+		if chain, cerr := yakreify.ResolveEntry(ctx, path); cerr == nil && chain != nil && chain.Main != nil && chain.Main.Address != 0 {
+			mname := chain.Main.Name
+			if mname == "" {
+				mname = fmt.Sprintf("sub_0x%x", chain.Main.Address)
+			}
+			src := string(chain.Main.Source)
+			if src == "" {
+				src = "entry"
+			}
+			conf := string(chain.Main.Confidence)
+			if conf == "" {
+				conf = chain.Confidence
+			}
+			if conf == "" {
+				conf = "heuristic"
+			}
+			report.EntryReport.Main = &schema.MainCandidate{
+				Address:    chain.Main.Address,
+				Name:       mname,
+				Source:     src,
+				Confidence: conf,
+				Symbol:     chain.Main.Symbol || mname == "main",
+			}
+			if chain.StartMainCall != nil {
+				report.EntryReport.StartMainCall = &schema.StartMainCall{
+					Address:        chain.StartMainCall.Address,
+					CallTarget:     chain.StartMainCall.CallTarget,
+					CallTargetName: chain.StartMainCall.CallTargetName,
+					Instruction:    chain.StartMainCall.Instruction,
+				}
+			}
+			report.EntryReport.Args = regs
+			report.EntryReport.Confidence = conf
+			report.EntryReport.Note = "main resolved via LowIR entry-chain analysis"
+			return report, nil
 		}
 		report.EntryReport.Confidence = "partial"
 		report.EntryReport.Note = "no __libc_start_main call found in the entry stub"
