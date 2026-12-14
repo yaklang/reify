@@ -212,3 +212,43 @@ func TestResolveFunctionViaBuildIDDebug(t *testing.T) {
 		t.Fatalf("matching Build-ID resolveFunctionViaBuildIDDebug = (0x%x, 0x%x, %v), want (0x1234, 0x20, true)", addr, size, ok)
 	}
 }
+
+func TestFillRelocationsRespectsUnlimitedLimit(t *testing.T) {
+	relocs := make([]core.Relocation, 5000)
+	for i := range relocs {
+		relocs[i] = core.Relocation{
+			Address: uint64(0x1000 + i*8),
+			Type:    "R_X86_64_RELATIVE",
+			Value:   uint64(0x2000 + i*8),
+		}
+	}
+	art := &core.Artifact{
+		Image: &core.Image{Relocations: relocs},
+	}
+
+	capped := schema.New("detect")
+	capped.Stats = &schema.Stats{}
+	fillRelocations(capped, art, Options{MaxSymbols: 200, FunctionLimit: 200})
+	if capped.Stats.RelocationsTotal != 5000 {
+		t.Fatalf("capped RelocationsTotal = %d, want 5000", capped.Stats.RelocationsTotal)
+	}
+	if len(capped.Relocations) != maxDetectRelocations {
+		t.Fatalf("capped len(Relocations) = %d, want %d", len(capped.Relocations), maxDetectRelocations)
+	}
+	if len(capped.Truncated) != 1 || capped.Truncated[0] != "relocations" {
+		t.Fatalf("capped Truncated = %v, want [relocations]", capped.Truncated)
+	}
+
+	unlimited := schema.New("detect")
+	unlimited.Stats = &schema.Stats{}
+	fillRelocations(unlimited, art, Options{MaxSymbols: -1, FunctionLimit: -1})
+	if unlimited.Stats.RelocationsTotal != 5000 {
+		t.Fatalf("unlimited RelocationsTotal = %d, want 5000", unlimited.Stats.RelocationsTotal)
+	}
+	if len(unlimited.Relocations) != 5000 {
+		t.Fatalf("unlimited len(Relocations) = %d, want 5000", len(unlimited.Relocations))
+	}
+	if len(unlimited.Truncated) != 0 {
+		t.Fatalf("unlimited Truncated = %v, want empty", unlimited.Truncated)
+	}
+}

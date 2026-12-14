@@ -370,7 +370,7 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 		return report, err
 	}
 	report.Stats.ImportsTotal = dynamicImportTotal(artifact)
-	fillRelocations(report, artifact)
+	fillRelocations(report, artifact, o)
 	if o.DebuglinkVerify && report.Debuglink != nil {
 		verifyDebuglink(report.Debuglink, path, artifact)
 	}
@@ -945,8 +945,9 @@ func fillCallTargetsWithContext(ctx context.Context, report *schema.Report, arti
 const maxDetectRelocations = 4096
 
 // fillRelocations copies loader relocations into the Detect report, capping the
-// inline slice at maxDetectRelocations while preserving the exact total count.
-func fillRelocations(report *schema.Report, artifact *core.Artifact) {
+// inline slice at maxDetectRelocations while preserving the exact total count,
+// unless an unlimited symbol/function window was explicitly requested.
+func fillRelocations(report *schema.Report, artifact *core.Artifact, o Options) {
 	if report == nil || artifact == nil {
 		return
 	}
@@ -954,7 +955,8 @@ func fillRelocations(report *schema.Report, artifact *core.Artifact) {
 	total := len(relocations)
 	report.Stats.RelocationsTotal = total
 	kept := relocations
-	if len(kept) > maxDetectRelocations {
+	unlimited := o.MaxSymbols < 0 || o.FunctionLimit < 0
+	if !unlimited && len(kept) > maxDetectRelocations {
 		kept = kept[:maxDetectRelocations]
 		report.MarkTruncated("relocations")
 	}
