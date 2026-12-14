@@ -455,6 +455,45 @@ p code, li code, td code, .note-bar code {
 .sw-cerulean { background: var(--cerulean); }
 .sw-ochre { background: var(--ochre); }
 
+/* =============================================================================
+   0x0200 Verification, Differential Testing & Credibility Proof
+   ============================================================================= */
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px; margin-bottom: 24px;
+}
+.kpi-card {
+  background: var(--paper-card);
+  border: 1px solid var(--rule-mid);
+  border-top: 3px solid var(--teal);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.kpi-card.is-cerulean { border-top-color: var(--cerulean); }
+.kpi-card.is-crimson  { border-top-color: var(--crimson); }
+.kpi-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.kpi-label {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.kpi-delta {
+  font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+  padding: 1px 6px; border-radius: 3px;
+  color: var(--teal); background: var(--teal-soft);
+  white-space: nowrap;
+}
+.kpi-value {
+  font-family: var(--font-display); font-size: clamp(22px, 2.2vw, 27px);
+  font-weight: 600; line-height: 1.18; letter-spacing: -0.02em; color: var(--ink);
+}
+.kpi-sub {
+  font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
+}
+.repro-strip { margin-top: 16px; }
+.delta-up { color: var(--teal); font-weight: 600; }
+
 /* Booktabs Table */
 .table-wrap {
   width: 100%; overflow-x: auto; background: var(--paper-card);
@@ -625,7 +664,7 @@ p code, li code, td code, .note-bar code {
 /* Responsive */
 @media (max-width: 1060px) {
   .hero-grid, .case-grid, .dual-grid, .tri-grid { grid-template-columns: minmax(0, 1fr); }
-  .fact-strip, .docs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fact-strip, .docs-grid, .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fact:nth-child(3) { border-left: 0; padding-left: 0; }
   .fact:nth-child(3)::before { left: 0; }
   .fact:nth-child(n+3) { border-top: 1px solid var(--rule-light); }
@@ -650,7 +689,7 @@ p code, li code, td code, .note-bar code {
   :root { --gutter: 16px; }
   .brand-badge { display: none; }
   .sec { padding: 40px 0 48px; }
-  .fact-strip, .docs-grid { grid-template-columns: minmax(0, 1fr); }
+  .fact-strip, .docs-grid, .kpi-grid { grid-template-columns: minmax(0, 1fr); }
   .fact:nth-child(n+2) { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule-light); }
   .fact:nth-child(n+2)::before { left: 0; }
 }

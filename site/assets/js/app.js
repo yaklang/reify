@@ -16,6 +16,7 @@
     "a11y.skip": "Skip to main content",
 
     "nav.results": "Results",
+    "nav.verification": "Verification",
     "nav.decompile": "Decompilation",
     "nav.capabilities": "Capabilities",
     "nav.install": "Install",
@@ -29,24 +30,24 @@
     "hero.kicker": "Single Static Binary · Zero External Deps · Native CLI / MCP / Skill",
     "hero.deck": "Binary Reverse-Engineering & Decompilation Framework for AI Agents",
     "hero.lead":
-      "Distributed as a single static binary with zero JDK or external disassembler dependencies. Dispatches directly to <code>yaklang/reify</code> (13 CPU architectures) and <code>javajive</code> (pure-Go JVM), returning deterministic JSON backed by raw bytes, provenance, and coverage proofs.",
+      "Distributed as a single static binary with zero JDK or external disassembler dependencies. Dispatches directly to <code>yaklang/reify</code> (13 CPU architectures), <code>javajive</code> (pure-Go JVM), and a <code>.NET</code> ECMA-335 backend — backed by 8-arch QEMU differential CI and UBSan/ASan end-to-end verification.",
     "hero.hint.cli": "One-line static binary install · DWARF 5 source build below",
     "hero.hint.mcp": "Universal add-mcp · configures Claude Code / Cursor / Codex (32 tools)",
     "hero.hint.skill": "npx skills installs the 813-line cookbook only · install binary first",
     "hero.cta1": "Full CLI / MCP / Skill Setup",
-    "hero.cta2": "Agent Field Results ↓",
+    "hero.cta2": "Verification & Test Proof ↓",
     "hero.plateFoot": "Every answer carries raw bytes, provenance, and coverage status",
 
     "fact.f1.k": "Distribution",
-    "fact.f1.v": "Single Static Binary",
-    "fact.f1.s": "~43 MiB · zero JDK · zero external disassemblers",
-    "fact.f2.k": "Native & JVM Coverage",
-    "fact.f2.s": "ELF / PE / Mach-O / COFF / ar · .class / .jar",
+    "fact.f1.v": "v0.2.0 Single Binary",
+    "fact.f1.s": "~43 MiB · zero JDK · DWARF 5 · 6 platform builds",
+    "fact.f2.k": "Multi-Backend Coverage",
+    "fact.f2.s": "ELF / PE / Mach-O / COFF / MZ · JAR / WAR / MR-JAR / APK",
     "fact.f3.k": "Agent Surfaces",
-    "fact.f3.s": "Single shared contract · 813-line Skill cookbook",
-    "fact.f4.k": "Bounds & Provenance",
-    "fact.f4.v": "Bounded · Fail-Closed",
-    "fact.f4.s": "512-func cap · packing entropy · sourcemap / trace",
+    "fact.f3.s": "CLI/MCP parity gate · async cancel · 813-line Skill",
+    "fact.f4.k": "End-to-End Verification",
+    "fact.f4.v": "66/66 CI · 8-Arch QEMU",
+    "fact.f4.s": "UBSan+ASan 19/19 · JVM 8/8 · 100% deterministic",
 
     "res.kicker": "AGENT FIELD RESULTS & SCALE TELEMETRY",
     "res.title": "Real-World Binaries & Autonomous Agent Results",
@@ -80,6 +81,95 @@
     "perf.r3": "19,682 functions (<code>.eh_frame</code> 18,964); <code>xref</code> scanned 20.1 MB with <code>coverage.complete</code>",
     "perf.r4": "Detected <code>runtime=bun</code> & 9,761 functions; extracted embedded <code>.bun</code> bundle bytes",
     "perf.r5": "1,606 / 4,710 classes enumerated, 5–120 ms per-class decompilation, pure Go with zero JDK",
+    "perf.r6": "70,000+ method 4-byte Coded Index assembly; direct typed JSON fast path cuts latency by 35.5%",
+    "perf.r7": "15,000-state flattened CFF function; csource render CPU cut by 65.0% (3.66 s → 1.28 s)",
+
+    "ver.kicker": "VERIFICATION · DIFFERENTIAL TESTING · CI PROOF",
+    "ver.title": "Verification, Differential Testing & Credibility Proof",
+    "ver.lede":
+      "A trustworthy decompiler must survive compilation, sanitizer execution, and cross-architecture differential checks. v0.2.0 ships 66 automated CI gates across all three repos, an 8-arch QEMU differential suite, UBSan/ASan recompilation proofs, and pprof baselines — all reproducible locally.",
+    "ver.k1.l": "8-Arch QEMU Diff CI",
+    "ver.k1.s":
+      "amd64 / 386 / arm64 / arm / riscv64 / mips64el / ppc64le / s390x: every PR cross-compiles -O2 kernels and diffs QEMU outputs.",
+    "ver.k2.l": "Stripped Native UBSan+ASan",
+    "ver.k2.s":
+      "Stripped binaries lifted via <code>source --self-contained</code> run cleanly under <code>clang -O1 -fsanitize=undefined,address</code> with exact SHA-256 I/O parity.",
+    "ver.k3.l": "JVM Recompile & Diagnostics",
+    "ver.k3.s":
+      "Nestmate, Lambda+<code>$SwitchMap$</code>, and Sealed+Record inline recompilation pass 3/3 in javac; crossing exception tables emit <code>crossing_exception_handlers</code> 100%.",
+    "ver.k4.l": "Cross-Repo CI · Determinism · SLA",
+    "ver.k4.s":
+      "javajive 5/5 · yaklang 51/51 · reify 10/10 green; 100% double-run SHA-256 determinism; CLI 100 ms cancel net P99 ~16.9 ms; MCP ping 0.41 ms.",
+
+    "ver.tab.diff": "01 Cross-Arch Diff & Semantic Regression",
+    "ver.tab.jvm": "02 JVM, .NET & Multi-Container Tests",
+    "ver.tab.perf": "03 pprof Hotspots & Daemon SLA",
+
+    "ver.t1.h1": "Test Suite / Dimension",
+    "ver.t1.h2": "Coverage & Verification Harness",
+    "ver.t1.h3": "Before → Verified Result",
+    "ver.t1.h4": "CI / Repro Entry",
+    "ver.d1.n": "8-Arch QEMU Differential Regression",
+    "ver.d1.s":
+      "Cross-compiles <code>-O2 -static</code> kernels (CRC32, Adler32, 32-case switch, ChaCha20), executes under QEMU, and diffs against <code>reify</code> lifted output.",
+    "ver.d2.n": "15-Target Cross-Platform Struct Recovery",
+    "ver.d2.s":
+      "ELF / PE / Mach-O × x86_64 / i386 / arm64 / armv7 / riscv64 / mips / mipsel / ppc64 / ppc64le / s390x / loong64 struct layouts validated with <code>clang -fsyntax-only</code>.",
+    "ver.d3.n": "Stripped Native Pseudo-C + UBSan/ASan",
+    "ver.d3.s":
+      "19 stripped C benchmarks (narrow stack slots, parallel swap, 24-case jump table, fnptr callbacks, varargs, ChaCha20, JSON, LZ4, XXHash64, 1,000-state CFF) lifted with <code>source --self-contained</code> and checked under <code>clang -O1 -fsanitize=undefined,address</code>.",
+    "ver.d4.n": "Jump-Table Recovery & CFG Materialization",
+    "ver.d4.s":
+      "Multi-arch LowIR jump tables materialized into SSA switch branches while filtering non-indexed IAT/PLT thunks (<code>k05_jumptable24</code> &amp; <code>k05_pe32</code>).",
+    "ver.d5.n": "CLI/MCP Parity & Race-Detector Gate",
+    "ver.d5.s":
+      "27 CLI vs MCP byte-identical JSON parity checks (including <code>disasm</code> paging and <code>output_bytes</code>) plus <code>go test -race</code> across all three repos.",
+
+    "ver.t2.h1": "Module / Sample Class",
+    "ver.t2.h2": "Test Coverage & Contract Assertions",
+    "ver.t2.h3": "Before → Verified Result",
+    "ver.t2.h4": "Regression Test File",
+    "ver.j1.n": "JVM Inner Class / Record / Lambda Inlining",
+    "ver.j1.s":
+      "Resolves binary <code>$</code> via <code>InnerClasses</code> / <code>NestMembers</code> to source <code>.</code> (keeping valid <code>$local</code> identifiers), folds <code>$SwitchMap$</code>, and inlines same-unit member classes.",
+    "ver.j2.n": "Crossing Exception-Table Diagnostics",
+    "ver.j2.s":
+      "Detects strictly crossing ranges <code>a.Start &lt; b.Start &lt; a.End &lt; b.End</code>, emits structured <code>crossing_exception_handlers</code>, degraded source comments, and <code>partial: true</code>.",
+    "ver.j3.n": "MR-JAR / Fat-JAR / WAR & Ambiguity Guard",
+    "ver.j3.s":
+      "JEP 238 <code>META-INF/versions/&lt;N&gt;</code> (<code>--jdk-version</code>), streaming in-memory <code>BOOT-INF/lib</code> &amp; <code>WEB-INF/lib</code> indexing, explicit ambiguous simple-name errors, and hard size caps.",
+    "ver.j4.n": "Cross-Arch Stripped Loaders & Attribution",
+    "ver.j4.s":
+      "Big-endian <code>.eh_frame</code>/build-id, <code>.ARM.exidx</code>, ELFv1 <code>.opd</code>, Mach-O 2-pass <code>__TEXT</code>, DOS16 MZ (<code>[None]→[None,39]</code>), COFF huge <code>.bss</code> (3/3), PE Rich Header (<code>GCC MinGW-W64</code>), and stripped Rust.",
+    "ver.j5.n": ".NET ECMA-335 70k+ Method Speedup",
+    "ver.j5.s":
+      "Preallocated 4-byte Coded Index slices, zero-<code>fmt</code> token formatting, and direct typed JSON output locked byte-identical by <code>TestWS4DirectJSONParity</code>.",
+
+    "ver.t3.h1": "Hotspot / Runtime Metric",
+    "ver.t3.h2": "Workload & Optimization Mechanism",
+    "ver.t3.h3": "Before",
+    "ver.t3.h4": "After / Measured",
+    "ver.p1.n": "15k-State Flattened C Render",
+    "ver.p1.s":
+      "<code>fla_cmptree_15000</code>: lock-free emitter caches, O(1) <code>nameToID</code> eliminating O(N²) <code>declaredType</code>, <code>WithSkipSourceMap</code>, and singleton <code>*CType</code>.",
+    "ver.p2.n": "15k-State Heap Allocation Drop",
+    "ver.p2.s":
+      "<code>buildSourceMap</code> + <code>markSource</code> (132.6 MB → 0 MB) and single-map negative-depth <code>recoveredID</code> (62.6 MB → &lt; 5.5 MB).",
+    "ver.p3.n": "Whole-Program Struct Recovery & Inference",
+    "ver.p3.s":
+      "<code>sqlite3_mega structs</code>: per-function <code>valByID</code> inference cache and non-mutating iterative path-compressing union-find.",
+    "ver.p4.n": "CLI 100 ms Cancel Convergence",
+    "ver.p4.s":
+      "<code>sqlite3_mega --no-cache --timeout 100ms</code> (20 trials, 100% <code>rc=6</code>) with <code>ctx.Err()</code> checkpoints across scan, SSA, and render.",
+    "ver.p5.n": "MCP 300-Call Soak & True Cancellation",
+    "ver.p5.s":
+      "Decoupled async stdio reader/worker, canonical numeric JSON-RPC IDs, live <code>notifications/cancelled</code>, and 6/6 double-run <code>--deterministic</code> SHA-256 match.",
+    "ver.repro.title": "Reproduce Core Verification Suites Locally",
+    "code.v1": "# 1. Full unit & race suite (including CLI/MCP parity and direct JSON parity gates)",
+    "code.v2": "# 2. Cross-architecture QEMU differential suite (8 arches: amd64 386 arm64 arm riscv64 mips64el ppc64le s390x)",
+    "code.v3": "# 3. MCP 32-tool stdio smoke + deterministic double-run SHA-256 verification",
+    "ver.note":
+      "Transparency note: all 66/66 CI gates and 8-arch QEMU differential checks come from public GitHub Actions runs (<code>javajive#46</code>, <code>yaklang#5715</code>, <code>reify#3</code>); 19/19 native UBSan+ASan, 8/8 JVM, and <code>pprof</code> metrics come from deterministic corpus benchmarks with zero hardcoded sample shortcuts. See <a href=\"https://github.com/yaklang/reify/blob/main/CHANGELOG.md\" target=\"_blank\" rel=\"noreferrer\">CHANGELOG.md</a> and <a href=\"https://github.com/yaklang/reify/blob/main/docs/VERIFICATION.md\" target=\"_blank\" rel=\"noreferrer\">docs/VERIFICATION.md</a>.",
 
     "dec.kicker": "MULTI-LAYER REPRESENTATION & PROVENANCE",
     "dec.title": "Multi-Layer Decompilation & Byte-Level Provenance",
@@ -98,7 +188,7 @@
     "wb.structs.foot":
       "Supports targeted <code>--func</code> / <code>--addr</code> / <code>--callees</code> recovery; whole-image runs cap at 512 functions / 512 KiB with explicit truncation diagnostics.",
     "wb.java.foot":
-      "Pure-Go parsing of <code>.class/.jar/.war/.zip</code> preserving generics and method signatures with zero JDK installed.",
+      "Pure-Go parsing of <code>.class/.jar/.war/.jmod/.apk/.dex</code> with inner-class/Record/Lambda inlining, JEP 238 <code>--jdk-version</code>, Spring Boot/WAR nested JARs, and <code>crossing_exception_handlers</code> diagnostics.",
 
     "code.sm1": "// source --sourcemap: map emitted lines back to LowIR and raw machine bytes",
     "code.sm2": "// trace --addr 0x341e: exact instruction bytes and owning function",
@@ -158,25 +248,29 @@
 
     "lang.c.ok": "Full triage, annotated disasm, call graph (with tail calls), struct recovery, pseudo-C, and byte provenance.",
     "lang.c.lim": "Pseudo-C fits small functions and string protocols; cross-check medium/large functions with <code>disasm</code> / <code>trace</code>.",
-    "lang.java.ok": "Pure-Go <code>javajive</code> engine with zero JDK; fast paginated class listing and per-class decompilation with generics.",
-    "lang.java.lim": "Kotlin/Scala emit Java form; heavily obfuscated or bleeding-edge bytecode may degrade.",
-    "lang.cpp.ok": "PE MSVC name cleanup, vtable slot comments <code>/* indirect [v31+0x70] */</code>, and indirect tail-call edges.",
+    "lang.java.ok":
+      "Pure-Go <code>javajive</code> v1.4+ with zero JDK: same-unit inner-class/Record/Lambda inlining, JEP 238 MR-JAR, <code>BOOT-INF/lib</code> &amp; <code>WEB-INF/lib</code> nested archives, APK/DEX/JMOD, and crossing-EH diagnostics.",
+    "lang.java.lim": "Kotlin/Scala emit Java form; heavily obfuscated or preview bytecode above Java 21 degrades or fails closed explicitly.",
+    "lang.dotnet.ok":
+      "Pure-Go CLI/.NET metadata table parsing (including 70k+ method 4-byte Coded Index assemblies, 502 ms on <code>detect --json</code>) and type/method symbol listing.",
+    "lang.dotnet.lim": "Covers metadata triage and symbol enumeration; CIL-to-C# source decompilation is not yet implemented.",
+    "lang.cpp.ok": "PE MSVC name cleanup, PE Rich Header / COFF / Mach-O compiler attribution, vtable slot comments <code>/* indirect [v31+0x70] */</code>, and indirect tail-call edges.",
     "lang.cpp.lim": "No full RTTI/exception semantics yet; large C++ methods rely primarily on <code>disasm</code> + <code>table</code> + <code>search</code>.",
-    "lang.gr.ok": "Go pclntab and Rust demangling supported; PE no longer misclassifies non-Rust symbols as Rust.",
-    "lang.gr.lim": "Large-binary end-to-end struct recovery is evolving; stripped Rust symbols fall back to scan.",
+    "lang.gr.ok": "Go pclntab, Rust demangling, and stripped Rust detection (runtime imports + bounded .rodata markers) without PE false positives.",
+    "lang.gr.lim": "Large-binary end-to-end struct recovery is evolving; stripped Rust function names fall back to scan.",
     "lang.pk.n": "Packed / High-Entropy Encrypted Images",
     "lang.pk.ok": "<code>detect</code> / <code>verify</code> flag <code>packed=true</code> with per-section entropy; sections, imports, strings, and container headers remain safely inspectable.",
     "lang.pk.lim": "No dynamic unpacking; <code>source</code> fails closed on ciphertext with <code>region-not-code</code> / <code>decode-error</code>.",
-    "lang.no.ok": "No backend reader yet (scripting languages like PHP/Python/JS are also out of scope).",
+    "lang.no.ok": "No backend reader yet for Windows PDB files or dynamic scripting languages (PHP / Python / JS).",
     "lang.no.lim": "Explicitly returns <code>unsupported_input</code> (exit code 4) without fabricating output.",
 
     "env.host.t": "Single-Binary Host Artifacts",
     "env.host.n": "Default builds enable <code>GOEXPERIMENT=dwarf5</code> to read modern external DWARF 5 debuginfo.",
-    "env.arch.t": "Target Architectures (13 CPU + JVM)",
-    "env.arch.n": "amd64 and JVM are end-to-end verified on large real-world binaries; the other 12 architectures carry dedicated decoders and upstream tests.",
+    "env.arch.t": "Target Architectures (13 CPU + JVM + .NET)",
+    "env.arch.n": "Highlighted architectures run in per-PR 8-arch QEMU differential CI or JVM/.NET regression gates; the remaining 5 carry dedicated decoders, boundary recovery, and upstream cross-platform tests.",
     "env.fmt.t": "Container Formats",
     "env.fmt.pk": "Packed / Encrypted Images",
-    "env.fmt.n": "PE uses native section flags rather than ELF enums; unsupported formats explicitly return <code>unsupported_input</code>.",
+    "env.fmt.n": "PE uses native section flags with lazy zero-fill for large COFF <code>.bss</code> sections; unsupported formats explicitly return <code>unsupported_input</code>.",
 
     "in.kicker": "QUICKSTART & DOCUMENTATION",
     "in.title": "Install, Integrate & Engineering Docs",
