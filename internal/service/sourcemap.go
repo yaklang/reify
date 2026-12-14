@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/yaklang/reify/internal/backend/native"
 	"github.com/yaklang/reify/schema"
@@ -53,9 +54,11 @@ func FinalizeSourceMap(report *schema.Report) {
 // TraceAddress answers `trace --addr A`: the instruction encoding, the owning
 // function and the containing section.
 func TraceAddress(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "trace", path, o, func() *schema.Report {
+	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
+	defer cancel()
+	return cachedReport(runCtx, "trace", path, o, func() *schema.Report {
 		input, _ := describe(path)
-		report, err := native.TraceAddress(ctx, path, native.Options{
+		report, err := native.TraceAddress(runCtx, path, native.Options{
 			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
 		})
 		if err != nil {

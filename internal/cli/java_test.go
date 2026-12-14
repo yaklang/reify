@@ -26,9 +26,13 @@ func buildJar(t *testing.T) string {
 	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	compile := exec.Command(javac, "-d", dir, src)
+	compile := exec.Command(javac, "--release", "21", "-d", dir, src)
 	if output, err := compile.CombinedOutput(); err != nil {
-		t.Skipf("javac failed: %v\n%s", err, output)
+		// Fall back when the host JDK is older than 21 (or predates --release).
+		compile = exec.Command(javac, "-d", dir, src)
+		if output2, err2 := compile.CombinedOutput(); err2 != nil {
+			t.Skipf("javac failed: %v\n%s\n%s", err2, output, output2)
+		}
 	}
 	jarPath := filepath.Join(dir, "hello.jar")
 	jar, err := os.Create(jarPath)

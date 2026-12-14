@@ -612,6 +612,9 @@ func parseAssembly(path string) (*assembly, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dotnet: read CLI header at RVA 0x%x: %w", cliDir.VirtualAddress, err)
 	}
+	if len(corHdr) < 72 {
+		return nil, fmt.Errorf("dotnet: truncated CLI header at RVA 0x%x: got %d bytes, want 72", cliDir.VirtualAddress, len(corHdr))
+	}
 	metaRVA := binary.LittleEndian.Uint32(corHdr[8:12])
 	metaSize := binary.LittleEndian.Uint32(corHdr[12:16])
 	asm.cliFlags = binary.LittleEndian.Uint32(corHdr[16:20])
@@ -634,21 +637,23 @@ func parseAssembly(path string) (*assembly, error) {
 }
 
 func readRVA(f *os.File, pf *pe.File, rva, size uint32) ([]byte, error) {
+	rva64 := uint64(rva)
 	for _, s := range pf.Sections {
-		secEnd := s.VirtualAddress + maxU32(s.VirtualSize, s.Size)
-		if rva >= s.VirtualAddress && rva < secEnd {
-			offInSec := rva - s.VirtualAddress
-			if offInSec >= s.Size {
+		secStart := uint64(s.VirtualAddress)
+		secEnd := secStart + uint64(maxU32(s.VirtualSize, s.Size))
+		if rva64 >= secStart && rva64 < secEnd {
+			offInSec := rva64 - secStart
+			if offInSec >= uint64(s.Size) {
 				return nil, fmt.Errorf("RVA 0x%x beyond file-backed section %s", rva, s.Name)
 			}
-			avail := s.Size - offInSec
-			want := size
+			avail := uint64(s.Size) - offInSec
+			want := uint64(size)
 			if want > avail {
 				want = avail
 			}
 			buf := make([]byte, want)
 			n, err := f.ReadAt(buf, int64(s.Offset)+int64(offInSec))
-			if err != nil && n < int(want) {
+			if err != nil && uint64(n) < want {
 				return nil, err
 			}
 			return buf[:n], nil
@@ -715,11 +720,11 @@ func (a *assembly) parseBSJB(meta []byte) error {
 }
 
 func (a *assembly) readString(idx uint32) string {
-	if int(idx) >= len(a.stringsHeap) {
+	if uint64(idx) >= uint64(len(a.stringsHeap)) {
 		return ""
 	}
-	end := int(idx)
-	for end < len(a.stringsHeap) && a.stringsHeap[end] != 0 {
+	end := uint64(idx)
+	for end < uint64(len(a.stringsHeap)) && a.stringsHeap[end] != 0 {
 		end++
 	}
 	return string(a.stringsHeap[idx:end])

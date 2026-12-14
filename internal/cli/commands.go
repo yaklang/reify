@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -1208,14 +1209,20 @@ func dumpFileOffset(path string, offset, size, maxBytes uint64) (*schema.Report,
 	if size == 0 {
 		size = 256
 	}
-	if maxBytes > 0 && size > maxBytes {
-		size = maxBytes
+	const defaultDumpFileMaxBytes uint64 = 1 << 20 // 1 MiB safety cap
+	if maxBytes == 0 {
+		maxBytes = defaultDumpFileMaxBytes
 	}
-	if offset >= uint64(info.Size()) {
+	if size > maxBytes {
+		return nil, fmt.Errorf("dump size %d exceeds maximum %d bytes", size, maxBytes)
+	}
+	fileSize := uint64(info.Size())
+	if offset >= fileSize {
 		return nil, fmt.Errorf("file offset 0x%x is past the end of %s (0x%x bytes)", offset, path, info.Size())
 	}
-	if offset+size > uint64(info.Size()) {
-		size = uint64(info.Size()) - offset
+	remaining := fileSize - offset
+	if size > remaining {
+		size = remaining
 	}
 	data := make([]byte, size)
 	if _, err := file.ReadAt(data, int64(offset)); err != nil {
@@ -1627,8 +1634,25 @@ func emit(report *schema.Report, jsonOut bool, f *flags, env Env, render func())
 		fmt.Fprintf(env.Stderr, "reify: usage_error: unsupported --format %q for %s (want json, table, tsv or text)\n", format, report.Command)
 		return ExitUsage
 	}
-	value, err := transformReport(report, options)
+	jqCtx := env.ctx
+	if jqCtx == nil {
+		jqCtx = context.Background()
+	}
+	if f != nil && f.set != nil {
+		if def := f.set.Lookup("timeout"); def != nil {
+			if dur, parseErr := time.ParseDuration(strings.TrimSpace(def.Value.String())); parseErr == nil && dur > 0 {
+				var cancel context.CancelFunc
+				jqCtx, cancel = context.WithTimeout(jqCtx, dur)
+				defer cancel()
+			}
+		}
+	}
+	value, err := transformReportContext(jqCtx, report, options)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			fmt.Fprintf(env.Stderr, "reify: timeout: %v\n", err)
+			return ExitTimeout
+		}
 		fmt.Fprintf(env.Stderr, "reify: usage_error: %v\n", err)
 		fmt.Fprintln(env.Stderr, `examples: --jq '.sections[] | .name' | --jq 'map(select(.size > 4096))' | --jq '[.[] | {addr, kind}]'`)
 		return ExitUsage
