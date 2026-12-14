@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,5 +137,42 @@ func TestParseClassEntryNameJMODOnlyStripsClassesPrefix(t *testing.T) {
 	}
 	if logical, _, ok := parseClassEntryName("classes/com/Foo.class", true); !ok || logical != "com/Foo" {
 		t.Fatalf("JMOD must strip classes/ prefix, got logical=%q ok=%v", logical, ok)
+	}
+}
+
+func TestNestedFatJARAnalyzeSumsTotalClassesAndDEXHeaderCount(t *testing.T) {
+	dir := t.TempDir()
+	nestedJar := makeZipBytes(t, map[string][]byte{
+		"com/nested/One.class": buildMinimalClassBytes("com/nested/One"),
+		"com/nested/Two.class": buildMinimalClassBytes("com/nested/Two"),
+	})
+	fatJarPath := filepath.Join(dir, "fat.jar")
+	fatJarBytes := makeZipBytes(t, map[string][]byte{
+		"META-INF/MANIFEST.MF":           []byte("Manifest-Version: 1.0\n"),
+		"com/outer/Root.class":           buildMinimalClassBytes("com/outer/Root"),
+		"BOOT-INF/lib/nested-sample.jar": nestedJar,
+	})
+	if err := os.WriteFile(fatJarPath, fatJarBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Analyze(context.Background(), fatJarPath, Options{Class: "com.nested.Two", Source: true})
+	if err != nil {
+		t.Fatalf("Analyze fat.jar with nested --class: %v", err)
+	}
+	if rep.Stats == nil || rep.Stats.ClassesTotal != 3 {
+		t.Fatalf("Stats.ClassesTotal = %+v, want 3 across outer + nested JARs", rep.Stats)
+	}
+	if rep.Java == nil || rep.Java.SourceClass != "com.nested.Two" || !strings.Contains(rep.Java.Source, "Two") {
+		t.Fatalf("expected nested class com.nested.Two to decompile, got %+v", rep.Java)
+	}
+
+	// Verify fastCountDEXHeader parses the little-endian class_defs_size @ 0x60.
+	var dexHdr [0x70]byte
+	copy(dexHdr[0:8], []byte{'d', 'e', 'x', '\n', '0', '3', '5', 0})
+	binary.LittleEndian.PutUint32(dexHdr[0x60:0x64], 42)
+	count, ok := fastCountDEXHeader(bytes.NewReader(dexHdr[:]))
+	if !ok || count != 42 {
+		t.Fatalf("fastCountDEXHeader = (%d, %v), want (42, true)", count, ok)
 	}
 }

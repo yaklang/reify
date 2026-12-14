@@ -452,7 +452,11 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 			return report, err
 		}
 	}
-	fillFunctionsFromIR(report, result.IR)
+	if result.IR != nil {
+		fillFunctionsFromIR(report, result.IR)
+	} else if len(result.FunctionHeaders) > 0 {
+		fillFunctionsFromIR(report, &core.LowIR{Functions: result.FunctionHeaders})
+	}
 	for _, related := range result.Related {
 		report.RelatedFunctions = append(report.RelatedFunctions, schema.RelatedFunction{
 			Address: related.Address, Name: related.Name, Relation: related.Relation,
@@ -521,6 +525,9 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 		}
 	}
 	options := append(liftOptions(o), reify.WithMode(parsed))
+	if parsed == reify.ModeSource {
+		options = append(options, reify.WithDiscardIR(), reify.WithSkipText())
+	}
 	if entryMainName != "" {
 		options = append(options, reify.WithEntryMain(entryMainName))
 	}
@@ -531,20 +538,49 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 		}
 		options = append(options, reify.WithAsmSyntax(syntax))
 	}
+	buildRetryOpts := func(opts Options, entryOverride string) []reify.Option {
+		retryOpts := append(liftOptions(opts), reify.WithMode(parsed))
+		if parsed == reify.ModeSource {
+			retryOpts = append(retryOpts, reify.WithDiscardIR(), reify.WithSkipText())
+		}
+		if entryMainName != "" && entryOverride != "" {
+			retryOpts = append(retryOpts, reify.WithEntryMain(entryOverride))
+		}
+		if opts.AsmSyntax != "" {
+			if syntax, parseErr := reify.ParseAsmSyntax(opts.AsmSyntax); parseErr == nil {
+				retryOpts = append(retryOpts, reify.WithAsmSyntax(syntax))
+			}
+		}
+		return retryOpts
+	}
 	result, err := reify.Lift(ctx, path, options...)
 	if err != nil {
 		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
 			o.Function = alias
-			retryOpts := append(liftOptions(o), reify.WithMode(parsed))
-			if entryMainName != "" {
-				retryOpts = append(retryOpts, reify.WithEntryMain(alias))
-			}
-			if o.AsmSyntax != "" {
-				if syntax, parseErr := reify.ParseAsmSyntax(o.AsmSyntax); parseErr == nil {
-					retryOpts = append(retryOpts, reify.WithAsmSyntax(syntax))
+			result, err = reify.Lift(ctx, path, buildRetryOpts(o, alias)...)
+		}
+	}
+	if err != nil && strings.Contains(err.Error(), "does not exist") {
+		if addr, size, ok := resolveFunctionViaBuildIDDebug(path, o.Function); ok {
+			oSub := o
+			oSub.Function = fmt.Sprintf("sub_0x%x", addr)
+			result, err = reify.Lift(ctx, path, buildRetryOpts(oSub, oSub.Function)...)
+			if err == nil {
+				o = oSub
+			} else if strings.Contains(err.Error(), "does not exist") {
+				oAddr := o
+				oAddr.Function = ""
+				oAddr.Address = fmt.Sprintf("0x%x", addr)
+				if size > 0 {
+					oAddr.Size = fmt.Sprintf("0x%x", size)
+				} else {
+					oAddr.Size = "0x40"
+				}
+				result, err = reify.Lift(ctx, path, buildRetryOpts(oAddr, "")...)
+				if err == nil {
+					o = oAddr
 				}
 			}
-			result, err = reify.Lift(ctx, path, retryOpts...)
 		}
 	}
 	if err != nil {
@@ -558,7 +594,11 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	if o.IncludeCallTargets {
 		fillCallTargets(report, result.Artifact)
 	}
-	fillFunctionsFromIR(report, result.IR)
+	if result.IR != nil {
+		fillFunctionsFromIR(report, result.IR)
+	} else if len(result.FunctionHeaders) > 0 {
+		fillFunctionsFromIR(report, &core.LowIR{Functions: result.FunctionHeaders})
+	}
 	for _, related := range result.Related {
 		report.RelatedFunctions = append(report.RelatedFunctions, schema.RelatedFunction{
 			Address: related.Address, Name: related.Name, Relation: related.Relation,
@@ -586,6 +626,11 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 				name = result.IR.Functions[0].Name
 			}
 			address = result.IR.Functions[0].Address
+		} else if len(result.FunctionHeaders) > 0 {
+			if result.FunctionHeaders[0].Name != "" {
+				name = result.FunctionHeaders[0].Name
+			}
+			address = result.FunctionHeaders[0].Address
 		}
 		report.SourceMap = sourceMapInfo(result.Artifact, result.SourceMap, name, address)
 	}
@@ -897,21 +942,29 @@ func fillCallTargetsWithContext(ctx context.Context, report *schema.Report, arti
 	return boundaries
 }
 
-// fillRelocations copies every loader relocation into the report. Detect uses
-// it so relocations and relocations_total agree with the relocs command.
+const maxDetectRelocations = 4096
+
+// fillRelocations copies loader relocations into the Detect report, capping the
+// inline slice at maxDetectRelocations while preserving the exact total count.
 func fillRelocations(report *schema.Report, artifact *core.Artifact) {
 	if report == nil || artifact == nil {
 		return
 	}
 	relocations := reify.RelocationsFromArtifact(artifact)
-	report.Relocations = make([]schema.Relocation, len(relocations))
-	for i, relocation := range relocations {
+	total := len(relocations)
+	report.Stats.RelocationsTotal = total
+	kept := relocations
+	if len(kept) > maxDetectRelocations {
+		kept = kept[:maxDetectRelocations]
+		report.MarkTruncated("relocations")
+	}
+	report.Relocations = make([]schema.Relocation, len(kept))
+	for i, relocation := range kept {
 		report.Relocations[i] = schema.Relocation{
 			Address: relocation.Address, FileOffset: relocation.FileOffset, Type: relocation.Type,
 			Symbol: relocation.Symbol, Value: relocation.Value, Section: relocation.Section,
 		}
 	}
-	report.Stats.RelocationsTotal = len(relocations)
 }
 
 // Relocations lists loader relocations.

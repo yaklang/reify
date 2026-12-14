@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,5 +82,80 @@ func TestBuildIdentityIncludesYaklangAndInlineDataCacheKeySeparation(t *testing.
 	}
 	if kDefault == kInline {
 		t.Fatalf("InlineData=true collided with InlineData=false cache key: %s", kDefault)
+	}
+}
+
+// TestCachedReportRefreshesSiblingInputAndDeterministicJSON guards G11:
+// when two identical-SHA256 sibling paths share a cached report, a cache hit
+// must refresh report.Input.Path/AbsPath to the requested sibling path and
+// zero timing fields under Deterministic=true.
+func TestCachedReportRefreshesSiblingInputAndDeterministicJSON(t *testing.T) {
+	dir := t.TempDir()
+	store := filepath.Join(dir, "store")
+	binA := filepath.Join(dir, "sibling-a.bin")
+	binB := filepath.Join(dir, "sibling-b.bin")
+	payload := []byte("\x7fELF\x02\x01\x01\x00sibling-cache-determinism-test")
+	if err := os.WriteFile(binA, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binB, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	makeRun := func(p string) func() *schema.Report {
+		return func() *schema.Report {
+			r := schema.New("detect")
+			r.Format = "elf"
+			input, err := describe(p)
+			if err != nil {
+				t.Fatalf("describe(%s): %v", p, err)
+			}
+			r.Input = input
+			r.Stats.ElapsedMS = 42
+			return r
+		}
+	}
+
+	// Prime cache with binA (non-deterministic ElapsedMS=42 written to disk).
+	optsA := Options{ProjectStore: store, Deterministic: true, CacheStatus: true}
+	rA1 := cachedReport(context.Background(), "detect", binA, optsA, func() *schema.Report {
+		return deterministic(makeRun(binA)(), optsA)
+	})
+	if rA1.Cache == nil || rA1.Cache.Hit {
+		t.Fatalf("expected initial miss on binA: %+v", rA1.Cache)
+	}
+
+	// First call on binB populates binB's locator; second call on binB hits shared cache.
+	optsB := Options{ProjectStore: store, Deterministic: true, CacheStatus: true}
+	rB1 := cachedReport(context.Background(), "detect", binB, optsB, func() *schema.Report {
+		return deterministic(makeRun(binB)(), optsB)
+	})
+	rB2 := cachedReport(context.Background(), "detect", binB, optsB, makeRun(binB))
+	if rB2.Cache == nil || !rB2.Cache.Hit {
+		t.Fatalf("expected cache hit on second call for binB: %+v", rB2.Cache)
+	}
+	if rB2.Cache.Key != rA1.Cache.Key || rB2.Cache.ProjectID != rA1.Cache.ProjectID {
+		t.Fatalf("sibling paths diverged on cache key: A=%+v B=%+v", rA1.Cache, rB2.Cache)
+	}
+	if rB2.Input.Path != binB || rB2.Input.AbsPath == rA1.Input.AbsPath {
+		t.Fatalf("cache hit leaked stale sibling path: got (%q, %q), want %q", rB2.Input.Path, rB2.Input.AbsPath, binB)
+	}
+	if rB2.Stats.ElapsedMS != 0 || rB2.Stats.LiftMS != 0 || rB2.Stats.RecoverMS != 0 {
+		t.Fatalf("deterministic cache hit retained non-zero timings: %+v", rB2.Stats)
+	}
+
+	// Verify byte-identical deterministic JSON for repeated binB runs.
+	rB1.Cache = nil
+	rB2.Cache = nil
+	b1, err := json.Marshal(rB1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := json.Marshal(rB2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b1, b2) {
+		t.Fatalf("deterministic sibling JSON mismatch:\n  run1=%s\n  run2=%s", b1, b2)
 	}
 }

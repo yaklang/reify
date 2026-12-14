@@ -238,7 +238,7 @@ type Symbol struct {
 	Name      string `json:"name"`
 	Mangled   string `json:"mangled,omitempty"`
 	Demangled string `json:"demangled,omitempty"`
-	Address   uint64 `json:"address,omitempty"`
+	Address   uint64 `json:"address"`
 	Size      uint64 `json:"size,omitempty"`
 	Kind      string `json:"kind,omitempty"`
 	Imported  bool   `json:"imported,omitempty"`
@@ -253,7 +253,7 @@ type Symbol struct {
 type Function struct {
 	ID              string `json:"id,omitempty"`
 	Name            string `json:"name"`
-	Address         uint64 `json:"address,omitempty"`
+	Address         uint64 `json:"address"`
 	Size            uint64 `json:"size,omitempty"`
 	Source          string `json:"source,omitempty"`
 	Trusted         bool   `json:"trusted"`
@@ -613,7 +613,7 @@ type InlineFrame struct {
 // RelatedFunction is a caller, callee or class method reported beside a
 // focused lift. It is metadata: the function body was not parsed.
 type RelatedFunction struct {
-	Address  uint64 `json:"address,omitempty"`
+	Address  uint64 `json:"address"`
 	Name     string `json:"name"`
 	Relation string `json:"relation"`
 }
