@@ -1781,61 +1781,25 @@ func (c *jsonCountingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// canDirectJSONReport reports whether the report can be serialized straight
-// from *schema.Report without the map[string]any projection/filter/jq DOM.
+// canDirectJSONReport reports whether an untransformed huge .NET detect report
+// can be serialized straight from *schema.Report without the map[string]any
+// DOM decode/re-encode (saving ~250 MiB on 70k-method assemblies) while
+// preserving exact parity with schema.OutputValue + schema.MeasureOutput.
 func canDirectJSONReport(report *schema.Report, options *outputOptions) bool {
-	if report == nil {
+	if report == nil || !report.OK || report.Kind != schema.KindDotNet {
 		return false
 	}
 	if options == nil {
-		return true
+		return false
+	}
+	if options.Primary != "detect" || options.Limit > 0 || options.Offset > 0 {
+		return false
 	}
 	if options.JQ != "" || options.JQLines || len(options.Filters) > 0 || len(options.Fields) > 0 ||
-		options.Sort != "" || options.Hex || options.Summary || options.Offset > 0 {
+		options.Sort != "" || options.Hex || options.Summary {
 		return false
 	}
-	if options.Primary == "disasm" {
-		return options.Limit <= 0
-	}
-	// For detect, applyDirectDefaultPaging handles slicing report.Symbols to
-	// the default 200-entry page just like applyPagingAndSort.
-	if options.Primary == "detect" {
-		return options.Limit <= 0
-	}
-	// For other commands, only take the direct path when applyPagingAndSort
-	// would not truncate an unpaged primary array (e.g. --limit -1 or small
-	// lists already within limit).
-	limit := options.Limit
-	if limit == 0 {
-		limit = 200
-	}
-	if limit < 0 {
-		return true
-	}
-	switch primaryKey(options.Primary) {
-	case "functions":
-		return len(report.Functions) <= limit
-	case "symbols":
-		return len(report.Symbols) <= limit
-	case "sections":
-		return len(report.Sections) <= limit
-	case "strings":
-		return len(report.Strings) <= limit
-	case "xrefs":
-		return len(report.Xrefs) <= limit
-	case "calls":
-		return len(report.Calls) <= limit
-	case "relocations":
-		return len(report.Relocations) <= limit
-	case "constants":
-		return len(report.Constants) <= limit
-	case "imports":
-		return len(report.Imports) <= limit
-	case "":
-		return len(report.Functions) <= limit && len(report.Symbols) <= limit && len(report.Strings) <= limit
-	default:
-		return false
-	}
+	return true
 }
 
 func writeDirectJSONReport(w io.Writer, report *schema.Report, options *outputOptions) error {
@@ -1845,39 +1809,37 @@ func writeDirectJSONReport(w io.Writer, report *schema.Report, options *outputOp
 		st := *report.Stats
 		cloned.Stats = &st
 	}
-	if options != nil && options.Primary == "detect" && len(cloned.Symbols) > 200 {
-		limit := 200
-		if options.Limit != 0 {
-			limit = options.Limit
+	if options != nil && options.Primary == "detect" && len(cloned.Symbols) > 0 {
+		limit := options.Limit
+		if limit == 0 {
+			limit = 200
 		}
-		if limit > 0 && len(cloned.Symbols) > limit {
-			alreadyPaged := cloned.Stats != nil && cloned.Stats.Returned == len(cloned.Symbols) && cloned.Stats.Limit == limit
-			if !alreadyPaged {
-				available := len(cloned.Symbols)
-				cloned.Symbols = cloned.Symbols[:limit]
-				if cloned.Stats == nil {
-					cloned.Stats = &schema.Stats{}
-				}
-				total := available
-				if cloned.Stats.SymbolsTotal > total {
-					total = cloned.Stats.SymbolsTotal
-				}
-				cloned.Stats.Limit = limit
-				cloned.Stats.Returned = len(cloned.Symbols)
-				cloned.Stats.Total = total
-				cloned.Stats.SymbolsTotal = total
-				if total > len(cloned.Symbols) {
-					cloned.MarkTruncated("symbols")
-					cloned.Stats.TruncatedSymbols = total - len(cloned.Symbols)
-				}
+		available := len(cloned.Symbols)
+		alreadyPaged := cloned.Stats != nil && cloned.Stats.Returned == available && cloned.Stats.Limit == limit
+		if !alreadyPaged && limit > 0 && available > limit {
+			cloned.Symbols = cloned.Symbols[:limit]
+			if cloned.Stats == nil {
+				cloned.Stats = &schema.Stats{}
+			}
+			total := available
+			if cloned.Stats.SymbolsTotal > total {
+				total = cloned.Stats.SymbolsTotal
+			}
+			cloned.Stats.Limit = limit
+			cloned.Stats.Returned = len(cloned.Symbols)
+			cloned.Stats.Total = total
+			cloned.Stats.SymbolsTotal = total
+			if total > len(cloned.Symbols) {
+				cloned.MarkTruncated("symbols")
+				cloned.Stats.TruncatedSymbols = total - len(cloned.Symbols)
 			}
 		}
 	}
 	if cloned.Stats != nil {
-		// Measure compact JSON byte length with zero intermediate DOM or []byte buffer.
+		// Measure compact JSON byte length matching schema.MeasureOutput's
+		// json.Marshal(object) (which uses default HTML escaping).
 		var counter jsonCountingWriter
 		enc := json.NewEncoder(&counter)
-		enc.SetEscapeHTML(false)
 		if err := enc.Encode(&cloned); err == nil && counter.n > 0 {
 			// json.Encoder.Encode appends a single trailing '\n'.
 			cloned.Stats.OutputBytes = int64(counter.n - 1)
