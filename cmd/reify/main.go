@@ -6,18 +6,44 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"runtime"
+	"runtime/pprof"
 	"syscall"
 
 	"github.com/yaklang/reify/internal/cli"
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	if cpuPath := os.Getenv("REIFY_CPUPROFILE"); cpuPath != "" {
+		if f, err := os.Create(cpuPath); err == nil {
+			if err := pprof.StartCPUProfile(f); err == nil {
+				defer func() {
+					pprof.StopCPUProfile()
+					_ = f.Close()
+				}()
+			} else {
+				_ = f.Close()
+			}
+		}
+	}
+	if memPath := os.Getenv("REIFY_MEMPROFILE"); memPath != "" {
+		defer func() {
+			if f, err := os.Create(memPath); err == nil {
+				runtime.GC()
+				_ = pprof.WriteHeapProfile(f)
+				_ = f.Close()
+			}
+		}()
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	code := cli.Run(ctx, os.Args[1:], cli.Env{
+	return cli.Run(ctx, os.Args[1:], cli.Env{
 		Stdin:  os.Stdin,
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
 	})
-	os.Exit(code)
 }

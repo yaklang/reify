@@ -82,26 +82,47 @@ func (s *Server) Serve(ctx context.Context) error {
 	serveCtx, cancelServe := context.WithCancel(ctx)
 	serveCtx, releaseCache := service.WithArtifactCache(serveCtx)
 	defer func() {
-		s.wg.Wait()
 		cancelServe()
+		s.wg.Wait()
 		releaseCache()
 	}()
-	for {
-		if err := serveCtx.Err(); err != nil {
-			return err
-		}
-		payload, err := s.readMessage()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return io.EOF
+	type readResult struct {
+		payload []byte
+		err     error
+	}
+	incoming := make(chan readResult, 1)
+	go func() {
+		for {
+			payload, err := s.readMessage()
+			select {
+			case incoming <- readResult{payload: payload, err: err}:
+			case <-serveCtx.Done():
+				return
 			}
-			cancelServe()
-			return err
+			if err != nil {
+				return
+			}
 		}
-		if len(payload) == 0 {
-			continue
+	}()
+	for {
+		select {
+		case <-serveCtx.Done():
+			return serveCtx.Err()
+		case msg := <-incoming:
+			if msg.err != nil {
+				if errors.Is(msg.err, io.EOF) {
+					// Drain in-flight requests cleanly before returning EOF.
+					s.wg.Wait()
+					return io.EOF
+				}
+				cancelServe()
+				return msg.err
+			}
+			if len(msg.payload) == 0 {
+				continue
+			}
+			s.handle(serveCtx, msg.payload)
 		}
-		s.handle(serveCtx, payload)
 	}
 }
 
@@ -252,6 +273,16 @@ func normalizeRequestID(raw json.RawMessage) string {
 	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return ""
 	}
+	// Canonicalize JSON numeric IDs so 1, 1.0, and 1e0 map to the same key ("1"),
+	// distinct from quoted JSON string IDs ("\"1\"").
+	if trimmed[0] != '"' {
+		if f, err := strconv.ParseFloat(string(trimmed), 64); err == nil {
+			if i := int64(f); float64(i) == f {
+				return strconv.FormatInt(i, 10)
+			}
+			return strconv.FormatFloat(f, 'g', -1, 64)
+		}
+	}
 	return string(trimmed)
 }
 
@@ -281,8 +312,13 @@ func (s *Server) dispatchToolCall(ctx context.Context, id json.RawMessage, hasID
 	call := &inFlightCall{cancel: cancel}
 	if key != "" {
 		s.inFlightMu.Lock()
+		prev := s.inFlight[key]
 		s.inFlight[key] = call
 		s.inFlightMu.Unlock()
+		if prev != nil {
+			prev.canceled.Store(true)
+			prev.cancel()
+		}
 	}
 	idCopy := append(json.RawMessage(nil), id...)
 	paramsCopy := append(json.RawMessage(nil), params...)
@@ -347,11 +383,18 @@ func (s *Server) initializeResult(params json.RawMessage) map[string]any {
 }
 
 func (s *Server) writeResponse(response rpcResponse) {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	encoder := json.NewEncoder(s.writer)
+	// Marshal outside writeMu so a large tool result never head-of-line blocks
+	// a concurrent ping or error reply on stdout.
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(response); err != nil {
+		fmt.Fprintf(s.errOut, "reify mcp: encode: %v\n", err)
+		return
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if _, err := s.writer.Write(buf.Bytes()); err != nil {
 		fmt.Fprintf(s.errOut, "reify mcp: write: %v\n", err)
 	}
 }
@@ -596,7 +639,7 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		}
 		report = service.Java(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Class: args.Class, Source: args.Source, MaxClasses: args.MaxClasses,
-			Offset: args.Offset, Deterministic: args.Deterministic,
+			JDKVersion: args.JDKVersion, Offset: args.Offset, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
 	case "reify_project_create":
@@ -1142,6 +1185,7 @@ type javaArgs struct {
 	Class          string  `json:"class"`
 	Source         bool    `json:"source"`
 	MaxClasses     int     `json:"max_classes"`
+	JDKVersion     int     `json:"jdk_version"`
 	Offset         int     `json:"offset"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -1658,6 +1702,7 @@ func tools() []map[string]any {
 				"class":           map[string]any{"type": "string", "description": "binary name (a.b.C) or internal name (a/b/C)"},
 				"source":          map[string]any{"type": "boolean", "description": "decompile the selected class"},
 				"max_classes":     map[string]any{"type": "integer", "description": "cap parsed classes; default 200, -1 removes the cap"},
+				"jdk_version":     map[string]any{"type": "integer", "minimum": 0, "description": "JEP 238 Multi-Release JAR target JDK version (0 = highest available)"},
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N classes"},
 				"timeout_seconds": timeout,
 				"detail":          detail,

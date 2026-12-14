@@ -125,10 +125,11 @@ type Options struct {
 	ClassScopeLimit int
 	Fast            bool
 	Workers         int
-	// Class, Source and MaxClasses control the Java backend.
+	// Class, Source, MaxClasses and JDKVersion control the Java backend.
 	Class      string
 	Source     bool
 	MaxClasses int
+	JDKVersion int
 	// Struct filters recovered structures by ID or name.
 	Struct string
 	// Offset skips the first N structures or classes.
@@ -1206,6 +1207,7 @@ func JavaUncached(ctx context.Context, path string, o Options) *schema.Report {
 		Class:      o.Class,
 		Source:     o.Source,
 		MaxClasses: maxClasses,
+		JDKVersion: o.JDKVersion,
 	})
 	if output != nil {
 		output.Input = input

@@ -51,6 +51,9 @@ type Options struct {
 	MaxClasses int
 	// MaxMembers caps fields and methods per class. 0 means no cap.
 	MaxMembers int
+	// JDKVersion selects the JEP 238 Multi-Release JAR target release (e.g. 11, 17).
+	// 0 defaults to the highest version present in META-INF/versions/<N>.
+	JDKVersion int
 }
 
 func (o Options) maxClasses() int {
@@ -100,6 +103,18 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 		}
 		report.Stats = &schema.Stats{ClassesTotal: 1, ElapsedMS: time.Since(started).Milliseconds()}
 		report.Java = &schema.JavaResult{Classes: []schema.JavaClass{convertClass(class)}, TotalClasses: 1}
+	case isJIMAGE(path):
+		report.Format = "jimage"
+		jarPath, cleanup, err := translateJImageToTempJar(ctx, path)
+		if err != nil {
+			return report, err
+		}
+		defer cleanup()
+		classes, err := countArchiveClasses(jarPath, o.JDKVersion)
+		if err != nil {
+			return report, err
+		}
+		report.Stats = &schema.Stats{ClassesTotal: classes, ElapsedMS: time.Since(started).Milliseconds()}
 	case isDEXOrAPK(path):
 		report.Format = detectAndroidFormat(path)
 		jarPath, cleanup, err := translateAndroidToTempJar(ctx, path)
@@ -107,21 +122,25 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 			return report, err
 		}
 		defer cleanup()
-		classes, err := countArchiveClasses(jarPath)
+		classes, err := countArchiveClasses(jarPath, o.JDKVersion)
 		if err != nil {
 			return report, err
 		}
 		report.Stats = &schema.Stats{ClassesTotal: classes, ElapsedMS: time.Since(started).Milliseconds()}
 	case isJMOD(path):
 		report.Format = "jmod"
-		classes, err := countArchiveClasses(path)
+		classes, err := countArchiveClasses(path, o.JDKVersion)
 		if err != nil {
 			return report, err
 		}
 		report.Stats = &schema.Stats{ClassesTotal: classes, ElapsedMS: time.Since(started).Milliseconds()}
 	default:
-		report.Format = "jar"
-		classes, err := countArchiveClasses(path)
+		if strings.HasSuffix(strings.ToLower(path), ".war") {
+			report.Format = "war"
+		} else {
+			report.Format = "jar"
+		}
+		classes, err := countArchiveClasses(path, o.JDKVersion)
 		if err != nil {
 			return report, err
 		}
@@ -182,6 +201,22 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 		selectedBytes = data
 		selectedName = displayName(class.GetClassName())
 		resolver = directoryResolver(filepath.Dir(path), &budget)
+	case isJIMAGE(path):
+		report.Format = "jimage"
+		jarPath, cleanupTemp, err := translateJImageToTempJar(ctx, path)
+		if err != nil {
+			return report, err
+		}
+		defer cleanupTemp()
+		idx, closer, err := openArchiveIndex(jarPath, o.JDKVersion)
+		if err != nil {
+			return report, err
+		}
+		cleanupArchive = closer
+		if err := analyzeArchiveIndex(ctx, path, idx, o, report, result, &selectedBytes, &selectedName, &budget); err != nil {
+			return report, err
+		}
+		resolver = idx.resolver(&budget)
 	case isDEXOrAPK(path):
 		report.Format = detectAndroidFormat(path)
 		jarPath, cleanupTemp, err := translateAndroidToTempJar(ctx, path)
@@ -189,7 +224,7 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 			return report, err
 		}
 		defer cleanupTemp()
-		idx, closer, err := openArchiveIndex(jarPath)
+		idx, closer, err := openArchiveIndex(jarPath, o.JDKVersion)
 		if err != nil {
 			return report, err
 		}
@@ -199,16 +234,20 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 		}
 		resolver = idx.resolver(&budget)
 	default:
-		if isJMOD(path) {
-			report.Format = "jmod"
-		} else {
-			report.Format = "jar"
-		}
-		idx, closer, err := openArchiveIndex(path)
+		jmod := isJMOD(path)
+		idx, closer, err := openArchiveIndex(path, o.JDKVersion)
 		if err != nil {
 			return report, err
 		}
 		cleanupArchive = closer
+		switch {
+		case jmod:
+			report.Format = "jmod"
+		case idx.isWAR || strings.HasSuffix(strings.ToLower(path), ".war"):
+			report.Format = "war"
+		default:
+			report.Format = "jar"
+		}
 		if err := analyzeArchiveIndex(ctx, path, idx, o, report, result, &selectedBytes, &selectedName, &budget); err != nil {
 			return report, err
 		}
@@ -223,8 +262,10 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 			return report, err
 		}
 		decompiled, err := javajive.DecompileWithOptions(selectedBytes, javajive.DecompileOptions{
-			Context: ctx,
-			Resolve: resolver,
+			Context:            ctx,
+			Resolve:            resolver,
+			TargetRelease:      o.JDKVersion,
+			InlineInnerClasses: true,
 			Limits: javajive.Limits{
 				MaxASTDepth:          maxJavaASTDepth,
 				MaxOutputBytes:       maxJavaOutputBytes,
@@ -237,6 +278,19 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 		}
 		result.Source = decompiled.Source
 		result.SourceClass = selectedName
+		for _, diag := range decompiled.Diagnostics {
+			if diag.Code == "legacy_source_recovery_disabled" {
+				continue
+			}
+			msg := diag.Message
+			if diag.Method != "" {
+				msg = diag.Method + ": " + msg
+			}
+			report.AddDiagnostic("warning", diag.Code, msg)
+		}
+		if decompiled.Status == "partial" || len(decompiled.StubMethods) > 0 {
+			report.Partial = true
+		}
 	}
 
 	report.Java = result
@@ -260,9 +314,13 @@ type archiveIndex struct {
 	classes    []archiveClassEntry
 	byInternal map[string]archiveClassEntry
 	nestedJars []*zip.File
+	jdkVersion int
+	isJMOD     bool
+	isWAR      bool
 
 	nestedOnce   sync.Once
 	nestedByName map[string][]byte
+	nestedNames  []string
 	nestedErr    error
 }
 
@@ -300,18 +358,28 @@ func openZipOrJMOD(path string) (*zip.Reader, func(), error) {
 	return zr, func() { _ = f.Close() }, nil
 }
 
-func openArchiveIndex(path string) (*archiveIndex, func(), error) {
+func openArchiveIndex(path string, jdkVersion int) (*archiveIndex, func(), error) {
+	jmod := isJMOD(path)
 	zr, closer, err := openZipOrJMOD(path)
 	if err != nil {
 		return nil, nil, err
 	}
 	idx := &archiveIndex{
 		byInternal: make(map[string]archiveClassEntry),
+		jdkVersion: jdkVersion,
+		isJMOD:     jmod,
 	}
 	for _, file := range zr.File {
-		if logical, release, ok := parseClassEntryName(file.Name); ok {
+		lower := strings.ToLower(file.Name)
+		if strings.HasPrefix(lower, "web-inf/") {
+			idx.isWAR = true
+		}
+		if logical, release, ok := parseClassEntryName(file.Name, jmod); ok {
+			if jdkVersion > 0 && release > jdkVersion {
+				continue
+			}
 			prev, exists := idx.byInternal[logical]
-			// Prefer the highest Multi-Release version (or base when release == 0).
+			// Prefer the highest eligible Multi-Release version (or base when release == 0).
 			if !exists || release > prev.release {
 				idx.byInternal[logical] = archiveClassEntry{
 					logicalName: logical,
@@ -321,7 +389,6 @@ func openArchiveIndex(path string) (*archiveIndex, func(), error) {
 			}
 			continue
 		}
-		lower := strings.ToLower(file.Name)
 		if strings.HasSuffix(lower, ".jar") && !file.FileInfo().IsDir() {
 			idx.nestedJars = append(idx.nestedJars, file)
 		}
@@ -355,8 +422,11 @@ func (idx *archiveIndex) loadNestedJars(budget *int64) {
 			}
 			picked := make(map[string]nestedMeta)
 			for _, inner := range nz.File {
-				logical, release, ok := parseClassEntryName(inner.Name)
+				logical, release, ok := parseClassEntryName(inner.Name, false)
 				if !ok {
+					continue
+				}
+				if idx.jdkVersion > 0 && release > idx.jdkVersion {
 					continue
 				}
 				if prev, exists := picked[logical]; !exists || release > prev.release {
@@ -378,6 +448,11 @@ func (idx *archiveIndex) loadNestedJars(budget *int64) {
 				idx.nestedByName[logical] = data
 			}
 		}
+		idx.nestedNames = make([]string, 0, len(idx.nestedByName))
+		for logical := range idx.nestedByName {
+			idx.nestedNames = append(idx.nestedNames, logical)
+		}
+		sort.Strings(idx.nestedNames)
 	})
 }
 
@@ -431,23 +506,46 @@ func directoryResolver(root string, budget *int64) func(internalName string) ([]
 	}
 }
 
-func countArchiveClasses(path string) (int, error) {
-	idx, closer, err := openArchiveIndex(path)
+func countArchiveClasses(path string, jdkVersion int) (int, error) {
+	idx, closer, err := openArchiveIndex(path, jdkVersion)
 	if err != nil {
 		return 0, err
 	}
 	defer closer()
-	return len(idx.classes), nil
+	total := len(idx.classes)
+	if len(idx.nestedJars) > 0 {
+		budget := maxJavaArchiveTotalBytes
+		idx.loadNestedJars(&budget)
+		total += len(idx.nestedByName)
+	}
+	return total, nil
 }
 
 func analyzeArchiveIndex(ctx context.Context, path string, idx *archiveIndex, o Options, report *schema.Report, result *schema.JavaResult, selectedBytes *[]byte, selectedName *string, budget *int64) error {
-	result.TotalClasses = len(idx.classes)
 	if len(idx.classes) == 0 && len(idx.nestedJars) == 0 {
 		return fmt.Errorf("%s contains no .class entries", path)
 	}
 
 	if o.Class != "" {
-		return selectArchiveClass(ctx, path, idx, o.Class, result, selectedBytes, selectedName, budget)
+		result.TotalClasses = len(idx.classes)
+		if err := selectArchiveClass(ctx, path, idx, o.Class, result, selectedBytes, selectedName, budget); err != nil {
+			return err
+		}
+		if len(idx.nestedByName) > 0 {
+			result.TotalClasses = len(idx.classes) + len(idx.nestedByName)
+		}
+		return nil
+	}
+
+	if len(idx.nestedJars) > 0 {
+		idx.loadNestedJars(budget)
+		if idx.nestedErr != nil {
+			return idx.nestedErr
+		}
+	}
+	result.TotalClasses = len(idx.classes) + len(idx.nestedNames)
+	if result.TotalClasses == 0 {
+		return fmt.Errorf("%s contains no .class entries", path)
 	}
 
 	const maxSkippedDiagnostics = 10
@@ -476,6 +574,30 @@ func analyzeArchiveIndex(ctx context.Context, path string, idx *archiveIndex, o 
 				if skipped <= maxSkippedDiagnostics {
 					report.AddDiagnostic("warning", "java_class_parse_skipped",
 						fmt.Sprintf("skipped %s: %v", entry.file.Name, err))
+				}
+			}
+			continue
+		}
+		result.Classes = append(result.Classes, convertClass(class))
+	}
+	for _, logical := range idx.nestedNames {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if limit > 0 && len(result.Classes) >= limit {
+			break
+		}
+		class, err := parseClassBytes(idx.nestedByName[logical])
+		if err != nil {
+			skipped++
+			if firstSkipErr == nil {
+				firstSkipErr = fmt.Errorf("parse nested %s: %w", logical, err)
+			}
+			if report != nil {
+				report.Partial = true
+				if skipped <= maxSkippedDiagnostics {
+					report.AddDiagnostic("warning", "java_class_parse_skipped",
+						fmt.Sprintf("skipped nested %s: %v", logical, err))
 				}
 			}
 			continue
@@ -524,6 +646,50 @@ func selectArchiveClass(ctx context.Context, path string, idx *archiveIndex, wan
 		*selectedName = displayName(class.GetClassName())
 		return nil
 	}
+	var nestedExact string
+	var nestedSuffix []string
+	if len(idx.nestedJars) > 0 {
+		idx.loadNestedJars(budget)
+		if idx.nestedErr != nil {
+			return idx.nestedErr
+		}
+		for _, logical := range idx.nestedNames {
+			got := normalizeClass(logical)
+			if got == wantNorm {
+				nestedExact = logical
+				break
+			}
+			if strings.HasSuffix(got, "."+wantNorm) {
+				nestedSuffix = append(nestedSuffix, logical)
+			}
+		}
+	}
+	if nestedExact != "" {
+		data := idx.nestedByName[nestedExact]
+		class, err := parseClassBytes(data)
+		if err != nil {
+			return fmt.Errorf("parse %s: %w", nestedExact, err)
+		}
+		result.Classes = append(result.Classes, convertClass(class))
+		*selectedBytes = data
+		*selectedName = displayName(class.GetClassName())
+		return nil
+	}
+	totalSuffix := len(suffixMatches) + len(nestedSuffix)
+	if totalSuffix > 1 {
+		names := make([]string, 0, min(totalSuffix, 5))
+		for _, m := range suffixMatches {
+			if len(names) < 5 {
+				names = append(names, normalizeClass(m.logicalName))
+			}
+		}
+		for _, logical := range nestedSuffix {
+			if len(names) < 5 {
+				names = append(names, normalizeClass(logical))
+			}
+		}
+		return fmt.Errorf("ambiguous class %q matches %d classes (%s); pass a fully qualified name", want, totalSuffix, strings.Join(names, ", "))
+	}
 	if len(suffixMatches) == 1 {
 		chosen := suffixMatches[0]
 		data, err := readZipEntryBounded(chosen.file, maxJavaClassBytes, budget)
@@ -539,56 +705,17 @@ func selectArchiveClass(ctx context.Context, path string, idx *archiveIndex, wan
 		*selectedName = displayName(class.GetClassName())
 		return nil
 	}
-	if len(suffixMatches) > 1 {
-		names := make([]string, 0, min(len(suffixMatches), 5))
-		for i := 0; i < len(suffixMatches) && i < 5; i++ {
-			names = append(names, normalizeClass(suffixMatches[i].logicalName))
+	if len(nestedSuffix) == 1 {
+		chosenLogical := nestedSuffix[0]
+		data := idx.nestedByName[chosenLogical]
+		class, err := parseClassBytes(data)
+		if err != nil {
+			return fmt.Errorf("parse %s: %w", chosenLogical, err)
 		}
-		return fmt.Errorf("ambiguous class %q matches %d classes (%s); pass a fully qualified name", want, len(suffixMatches), strings.Join(names, ", "))
-	}
-
-	// Fallback: search nested JARs (e.g. Spring Boot BOOT-INF/lib/*.jar).
-	if len(idx.nestedJars) > 0 {
-		idx.loadNestedJars(budget)
-		if idx.nestedErr != nil {
-			return idx.nestedErr
-		}
-		var nestedExact string
-		var nestedSuffix []string
-		for logical := range idx.nestedByName {
-			got := normalizeClass(logical)
-			if got == wantNorm {
-				nestedExact = logical
-				break
-			}
-			if strings.HasSuffix(got, "."+wantNorm) {
-				nestedSuffix = append(nestedSuffix, logical)
-			}
-		}
-		sort.Strings(nestedSuffix)
-		chosenLogical := nestedExact
-		if chosenLogical == "" {
-			if len(nestedSuffix) == 1 {
-				chosenLogical = nestedSuffix[0]
-			} else if len(nestedSuffix) > 1 {
-				names := make([]string, 0, min(len(nestedSuffix), 5))
-				for i := 0; i < len(nestedSuffix) && i < 5; i++ {
-					names = append(names, normalizeClass(nestedSuffix[i]))
-				}
-				return fmt.Errorf("ambiguous class %q matches %d nested classes (%s); pass a fully qualified name", want, len(nestedSuffix), strings.Join(names, ", "))
-			}
-		}
-		if chosenLogical != "" {
-			data := idx.nestedByName[chosenLogical]
-			class, err := parseClassBytes(data)
-			if err != nil {
-				return fmt.Errorf("parse %s: %w", chosenLogical, err)
-			}
-			result.Classes = append(result.Classes, convertClass(class))
-			*selectedBytes = data
-			*selectedName = displayName(class.GetClassName())
-			return nil
-		}
+		result.Classes = append(result.Classes, convertClass(class))
+		*selectedBytes = data
+		*selectedName = displayName(class.GetClassName())
+		return nil
 	}
 	return fmt.Errorf("class %q not found in %s", want, path)
 }
@@ -817,7 +944,7 @@ func readZipEntryBounded(entry *zip.File, maxEntryBytes int64, remaining *int64)
 // release number from a ZIP entry path. Handles standard JARs, Multi-Release
 // JARs (META-INF/versions/<N>/...), Spring Boot/WAR trees (BOOT-INF/classes/,
 // WEB-INF/classes/), and JMOD archives (classes/...).
-func parseClassEntryName(name string) (logical string, release int, ok bool) {
+func parseClassEntryName(name string, stripJMODPrefix bool) (logical string, release int, ok bool) {
 	clean := strings.TrimPrefix(strings.ReplaceAll(name, "\\", "/"), "/")
 	lower := strings.ToLower(clean)
 	if !strings.HasSuffix(lower, ".class") {
@@ -840,7 +967,7 @@ func parseClassEntryName(name string) (logical string, release int, ok bool) {
 		clean = clean[len("BOOT-INF/classes/"):]
 	case strings.HasPrefix(lower, "web-inf/classes/"):
 		clean = clean[len("WEB-INF/classes/"):]
-	case strings.HasPrefix(lower, "classes/"):
+	case stripJMODPrefix && strings.HasPrefix(lower, "classes/"):
 		clean = clean[len("classes/"):]
 	}
 	base := strings.TrimSuffix(filepath.Base(strings.ToLower(clean)), ".class")
@@ -881,6 +1008,37 @@ func isJMOD(path string) bool {
 		return false
 	}
 	return hdr[0] == 'J' && hdr[1] == 'M' && hdr[2] == 0x01 && hdr[3] == 0x00 && hdr[4] == 'P' && hdr[5] == 'K'
+}
+
+func isJIMAGE(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var hdr [4]byte
+	if _, err := f.ReadAt(hdr[:], 0); err != nil {
+		return false
+	}
+	return (hdr[0] == 0xca && hdr[1] == 0xfe && hdr[2] == 0xda && hdr[3] == 0xda) ||
+		(hdr[0] == 0xda && hdr[1] == 0xda && hdr[2] == 0xfe && hdr[3] == 0xca)
+}
+
+func translateJImageToTempJar(ctx context.Context, path string) (string, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	tempDir, err := os.MkdirTemp("", "reify-jimage-*")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tempDir) }
+	jarPath := filepath.Join(tempDir, "modules.jar")
+	if err := javajive.JImageToJar(path, jarPath); err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("translate jimage %s: %w", path, err)
+	}
+	return jarPath, cleanup, nil
 }
 
 func isDEXOrAPK(path string) bool {

@@ -103,13 +103,17 @@ commandReady:
 		printUsage(env.Stdout)
 		return ExitOK
 	case "version", "-v", "--version":
-		if command == "version" && len(rest) > 0 && rest[0] == "--json" {
-			encoder := json.NewEncoder(env.Stdout)
-			encoder.SetIndent("", "  ")
-			if err := encoder.Encode(reify.BuildInfo()); err != nil {
-				return ExitInternal
+		if len(rest) > 0 {
+			if command == "version" && len(rest) == 1 && rest[0] == "--json" {
+				encoder := json.NewEncoder(env.Stdout)
+				encoder.SetIndent("", "  ")
+				if err := encoder.Encode(reify.BuildInfo()); err != nil {
+					return ExitInternal
+				}
+				return ExitOK
 			}
-			return ExitOK
+			fmt.Fprintf(env.Stderr, "reify: usage_error: unknown flag or argument %q for %s\n", rest[0], command)
+			return ExitUsage
 		}
 		printVersion(env.Stdout)
 		return ExitOK
@@ -179,9 +183,28 @@ commandReady:
 }
 
 func containsHelp(args []string) bool {
+	// Respect `--` end-of-flags and do not hijack `-h`/`--help` when passed as
+	// the argument value of a value-taking flag such as `--match -h`.
+	skipNext := false
 	for _, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if arg == "--" {
+			return false
+		}
 		if arg == "-h" || arg == "--help" {
 			return true
+		}
+		if strings.HasPrefix(arg, "--") && !strings.Contains(arg, "=") {
+			switch arg {
+			case "--func", "--class", "--match", "--match-regex", "--filter", "--fields",
+				"--format", "--output", "--save", "--store", "--timeout", "--jq",
+				"--sort", "--addr", "--section", "--symbol", "--debug-file", "--file",
+				"--value", "--used-by", "--dir", "--glob", "--jdk-version", "--target-jdk":
+				skipNext = true
+			}
 		}
 	}
 	return false
@@ -1076,6 +1099,9 @@ func (f *flags) Source() *bool {
 }
 func (f *flags) MaxClasses() *int {
 	return f.set.Int("max-classes", 200, "maximum Java classes to parse; 0 means all, -1 removes the cap")
+}
+func (f *flags) JDKVersion() *int {
+	return f.set.Int("jdk-version", 0, "JEP 238 Multi-Release JAR target JDK version (0 = highest available)")
 }
 func (f *flags) Verbose() *bool {
 	return f.set.Bool("verbose", false, "print Java members in text output")

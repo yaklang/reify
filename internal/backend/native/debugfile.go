@@ -1,6 +1,7 @@
 package native
 
 import (
+	"bytes"
 	"context"
 	"debug/dwarf"
 	"debug/elf"
@@ -98,23 +99,243 @@ func externalFunctionAddress(ctx context.Context, path string, o Options) (uint6
 }
 
 func fillBuildFacts(report *schema.Report, artifact *core.Artifact) {
-	if report == nil || artifact == nil || artifact.Format != core.FormatELF || artifact.Origin.Name == "" {
+	if report == nil || artifact == nil {
 		return
 	}
-	file, err := elf.Open(artifact.Origin.Name)
-	if err != nil {
-		return
+	switch artifact.Format {
+	case core.FormatELF:
+		if artifact.Origin.Name == "" {
+			return
+		}
+		file, err := elf.Open(artifact.Origin.Name)
+		if err != nil {
+			return
+		}
+		defer file.Close()
+		report.BuildID = readBuildIDFromELF(file)
+		if name, crc := readDebuglinkFromELF(file); name != "" {
+			report.Debuglink = &schema.DebuglinkInfo{Name: name, CRC32: crc}
+		}
+		if section := file.Section(".comment"); section != nil {
+			if data, readErr := section.Data(); readErr == nil {
+				report.Comment = joinCommentStrings(data)
+			}
+		}
+	case core.FormatPE:
+		report.Comment = detectPECompilerComment(artifact)
+	case core.FormatCOFF:
+		report.Comment = detectCOFFCompilerComment(artifact)
+	case core.FormatMachO:
+		report.Comment = detectMachOCompilerComment(artifact)
 	}
-	defer file.Close()
-	report.BuildID = readBuildIDFromELF(file)
-	if name, crc := readDebuglinkFromELF(file); name != "" {
-		report.Debuglink = &schema.DebuglinkInfo{Name: name, CRC32: crc}
+}
+
+func joinCommentStrings(data []byte) string {
+	parts := bytes.Split(data, []byte{0})
+	seen := make(map[string]bool, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, raw := range parts {
+		s := strings.TrimSpace(string(raw))
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
 	}
-	if section := file.Section(".comment"); section != nil {
-		if data, readErr := section.Data(); readErr == nil {
-			report.Comment = strings.TrimRight(string(data), "\x00\n")
+	return strings.Join(out, "; ")
+}
+
+func detectPECompilerComment(artifact *core.Artifact) string {
+	if artifact == nil {
+		return ""
+	}
+	var parts []string
+	seen := make(map[string]bool)
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			parts = append(parts, s)
 		}
 	}
+	// 1. Check .comment section (MinGW/Clang/Zig PE binaries often preserve it).
+	if artifact.Image != nil && artifact.Reader != nil {
+		for _, sec := range artifact.Image.Sections {
+			if sec.Name == ".comment" && sec.FileSize > 0 && sec.FileSize <= 64<<10 {
+				if data, err := artifact.Reader.Bytes(sec.FileOffset, sec.FileSize); err == nil {
+					add(joinCommentStrings(data))
+				}
+			}
+		}
+	}
+	// 2. Parse PE Rich Header ("DanS" .. "Rich" + XOR key) between DOS header and PE signature.
+	if rich := readPERichHeaderCompiler(artifact); rich != "" {
+		add(rich)
+	}
+	// 3. Scan read-only sections (bounded) for standard compiler identity markers.
+	if len(parts) == 0 {
+		if sig := scanSectionCompilerSignatures(artifact, []string{".rdata", ".rodata", ".text"}); sig != "" {
+			add(sig)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+func readPERichHeaderCompiler(artifact *core.Artifact) string {
+	if artifact == nil || artifact.Reader == nil || artifact.Reader.Size() < 0x80 {
+		return ""
+	}
+	scanLen := uint64(0x400)
+	if uint64(artifact.Reader.Size()) < scanLen {
+		scanLen = uint64(artifact.Reader.Size())
+	}
+	hdr, err := artifact.Reader.Bytes(0, scanLen)
+	if err != nil || len(hdr) < 0x80 {
+		return ""
+	}
+	richIdx := bytes.Index(hdr, []byte("Rich"))
+	if richIdx < 0x40 || richIdx+8 > len(hdr) {
+		return ""
+	}
+	xorKey := binary.LittleEndian.Uint32(hdr[richIdx+4 : richIdx+8])
+	dansMagic := uint32(0x536e6144) ^ xorKey // "DanS"
+	dansIdx := -1
+	for off := 0x40; off+4 <= richIdx; off += 4 {
+		if binary.LittleEndian.Uint32(hdr[off:off+4]) == dansMagic {
+			dansIdx = off
+			break
+		}
+	}
+	if dansIdx < 0 || dansIdx+16 > richIdx {
+		return ""
+	}
+	hasMSVC := false
+	var maxBuild uint16
+	for off := dansIdx + 16; off+8 <= richIdx; off += 8 {
+		compID := binary.LittleEndian.Uint32(hdr[off:off+4]) ^ xorKey
+		count := binary.LittleEndian.Uint32(hdr[off+4:off+8]) ^ xorKey
+		if count == 0 {
+			continue
+		}
+		prodID := uint16(compID >> 16)
+		buildID := uint16(compID & 0xffff)
+		if prodID != 0 {
+			hasMSVC = true
+			if buildID > maxBuild {
+				maxBuild = buildID
+			}
+		}
+	}
+	if !hasMSVC {
+		return ""
+	}
+	return fmt.Sprintf("MSVC (Rich Header build %d)", maxBuild)
+}
+
+func detectCOFFCompilerComment(artifact *core.Artifact) string {
+	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
+		return ""
+	}
+	var parts []string
+	seen := make(map[string]bool)
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			parts = append(parts, s)
+		}
+	}
+	for _, sec := range artifact.Image.Sections {
+		if sec.FileSize == 0 || sec.FileSize > 64<<10 {
+			continue
+		}
+		switch sec.Name {
+		case ".comment":
+			if data, err := artifact.Reader.Bytes(sec.FileOffset, sec.FileSize); err == nil {
+				add(joinCommentStrings(data))
+			}
+		case ".drectve":
+			if data, err := artifact.Reader.Bytes(sec.FileOffset, sec.FileSize); err == nil {
+				text := strings.TrimSpace(strings.TrimRight(string(data), "\x00"))
+				lower := strings.ToLower(text)
+				switch {
+				case strings.Contains(lower, "clang"):
+					add("clang (COFF .drectve)")
+				case strings.Contains(lower, "defaultlib:libcmt") || strings.Contains(lower, "defaultlib:msvcrt") || strings.Contains(lower, "defaultlib:ucrt"):
+					add("MSVC (COFF .drectve)")
+				}
+			}
+		}
+	}
+	if len(parts) == 0 {
+		if sig := scanSectionCompilerSignatures(artifact, []string{".rdata", ".rodata", ".debug$S"}); sig != "" {
+			add(sig)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+func detectMachOCompilerComment(artifact *core.Artifact) string {
+	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
+		return ""
+	}
+	return scanSectionCompilerSignatures(artifact, []string{"__TEXT,__cstring", "__TEXT,__const", "__DATA,__const"})
+}
+
+func scanSectionCompilerSignatures(artifact *core.Artifact, names []string) string {
+	if artifact == nil || artifact.Image == nil || artifact.Reader == nil {
+		return ""
+	}
+	allowed := make(map[string]bool, len(names))
+	for _, n := range names {
+		allowed[n] = true
+	}
+	type marker struct {
+		prefix []byte
+		label  string
+	}
+	// Ordered from most specific to most general.
+	markers := []marker{
+		{[]byte("clang version "), ""},
+		{[]byte("Apple clang version "), ""},
+		{[]byte("GCC: ("), ""},
+		{[]byte("rustc version "), ""},
+		{[]byte("MinGW-W64"), "GCC (MinGW-W64)"},
+		{[]byte("mingw-w64"), "GCC (MinGW-W64)"},
+		{[]byte("__mingw_"), "GCC (MinGW)"},
+		{[]byte("Mingw-w64 runtime failure"), "GCC (MinGW-W64)"},
+		{[]byte("clang-"), "clang"},
+		{[]byte("zig_"), "zig"},
+	}
+	const maxScan = 512 << 10
+	for _, sec := range artifact.Image.Sections {
+		if !allowed[sec.Name] || sec.FileSize == 0 {
+			continue
+		}
+		sz := sec.FileSize
+		if sz > maxScan {
+			sz = maxScan
+		}
+		data, err := artifact.Reader.Bytes(sec.FileOffset, sz)
+		if err != nil {
+			continue
+		}
+		for _, m := range markers {
+			idx := bytes.Index(data, m.prefix)
+			if idx < 0 {
+				continue
+			}
+			if m.label != "" {
+				return m.label
+			}
+			end := idx
+			for end < len(data) && end-idx < 128 && data[end] >= 0x20 && data[end] < 0x7f {
+				end++
+			}
+			return strings.TrimSpace(string(data[idx:end]))
+		}
+	}
+	return ""
 }
 
 func readDebuglink(path string) (string, uint32) {
@@ -146,7 +367,11 @@ func readDebuglinkFromELF(file *elf.File) (string, uint32) {
 	if offset+4 > len(data) {
 		return string(data[:end]), 0
 	}
-	return string(data[:end]), binary.LittleEndian.Uint32(data[offset:])
+	order := file.ByteOrder
+	if order == nil {
+		order = binary.LittleEndian
+	}
+	return string(data[:end]), order.Uint32(data[offset:])
 }
 
 func discoverDebugFile(artifact *core.Artifact) string {
@@ -208,10 +433,14 @@ func readBuildIDFromELF(file *elf.File) string {
 	if err != nil {
 		return ""
 	}
+	order := file.ByteOrder
+	if order == nil {
+		order = binary.LittleEndian
+	}
 	for offset := 0; offset+12 <= len(data); {
-		namesz := int(binary.LittleEndian.Uint32(data[offset:]))
-		descsz := int(binary.LittleEndian.Uint32(data[offset+4:]))
-		typ := binary.LittleEndian.Uint32(data[offset+8:])
+		namesz := int(order.Uint32(data[offset:]))
+		descsz := int(order.Uint32(data[offset+4:]))
+		typ := order.Uint32(data[offset+8:])
 		offset += 12
 		if namesz < 0 || descsz < 0 || offset+namesz+descsz > len(data) {
 			return ""

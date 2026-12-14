@@ -293,6 +293,8 @@ func liftOptions(o Options) []reify.Option {
 	}
 	if o.LineAddresses {
 		options = append(options, reify.WithLineAddresses())
+	} else if !o.SourceMap {
+		options = append(options, reify.WithSkipSourceMap())
 	}
 	if o.NoExterns {
 		options = append(options, reify.WithNoExterns())
@@ -436,13 +438,19 @@ func Structs(ctx context.Context, path string, o Options) (*schema.Report, error
 
 	fillArtifact(report, result.Artifact, o)
 	if o.IncludeCallTargets {
-		fillCallTargets(report, result.Artifact)
+		fillCallTargetsWithContext(ctx, report, result.Artifact)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	// The whole-image SSA program is bounded; the artifact knows every boundary.
 	// Count those once so functions_total is the real population, not the budget.
 	artifactFunctions := 0
 	if o.Function == "" && o.Address == "" {
-		artifactFunctions = len(fillFunctionBoundaries(report, result.Artifact, o))
+		artifactFunctions = len(fillFunctionBoundariesWithContext(ctx, report, result.Artifact, o))
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 	}
 	fillFunctionsFromIR(report, result.IR)
 	for _, related := range result.Related {
@@ -501,7 +509,21 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	if err != nil {
 		return report, err
 	}
+	entryMainName := ""
+	if parsed == reify.ModeSource && o.SelfContained && o.Address == "" && o.Section == "" {
+		if o.Function == "" {
+			if resolved, ok := resolveSelfContainedEntryMain(ctx, path, o); ok {
+				o.Function = resolved
+				entryMainName = resolved
+			}
+		} else {
+			entryMainName = o.Function
+		}
+	}
 	options := append(liftOptions(o), reify.WithMode(parsed))
+	if entryMainName != "" {
+		options = append(options, reify.WithEntryMain(entryMainName))
+	}
 	if o.AsmSyntax != "" {
 		syntax, err := reify.ParseAsmSyntax(o.AsmSyntax)
 		if err != nil {
@@ -514,6 +536,9 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 		if alias, ok := retryWithLeadingUnderscore(ctx, path, o, err); ok {
 			o.Function = alias
 			retryOpts := append(liftOptions(o), reify.WithMode(parsed))
+			if entryMainName != "" {
+				retryOpts = append(retryOpts, reify.WithEntryMain(alias))
+			}
 			if o.AsmSyntax != "" {
 				if syntax, parseErr := reify.ParseAsmSyntax(o.AsmSyntax); parseErr == nil {
 					retryOpts = append(retryOpts, reify.WithAsmSyntax(syntax))
@@ -543,13 +568,16 @@ func Lift(ctx context.Context, path, mode string, o Options) (*schema.Report, er
 	report.SSAIR = result.SSAIR
 	report.Source = result.Source
 	if !o.Force {
-		if failures := decodeFailureCount(result.Diagnostics); regionNotCode(failures, o) {
+		if failures := decodeFailureCount(result.Diagnostics); regionNotCode(failures, result.Instructions, o) {
 			// A packed header decodes into pseudo-instructions. Rendering them
 			// as C invents behaviour the image never had.
 			report.Source = ""
 			report.AddDiagnostic("warning", "region-not-code", fmt.Sprintf(
 				"the selected region produced %d decode failures; it is probably data rather than code. Pass --force to render it anyway", failures))
 		}
+	}
+	if parsed == reify.ModeSource && strings.TrimSpace(report.Source) == "" {
+		return report, fmt.Errorf("source lift produced no decompiled output for %s", path)
 	}
 	if o.SourceMap {
 		name, address := strings.TrimPrefix(strings.TrimSpace(o.Function), "@"), uint64(0)
@@ -736,6 +764,10 @@ func Disasm(ctx context.Context, path string, o Options) (*schema.Report, error)
 	report.ResolveTargets = o.ResolveTargets
 	if o.JumpTables {
 		fillJumpTables(report, result.Artifact)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+		mergeLowIRJumpTables(ctx, report, result.Artifact, o)
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
@@ -1577,7 +1609,15 @@ func rawFDEs(artifact *core.Artifact) []schema.FDE {
 	if artifact == nil || artifact.Hints == nil || len(artifact.Hints.EHFrame) == 0 {
 		return nil
 	}
-	entries := arch.FrameDescriptionEntries(artifact.Hints.EHFrame, artifact.Hints.EHFrameAddr)
+	var order binary.ByteOrder = binary.LittleEndian
+	if artifact.Target.ByteOrder == core.BigEndian {
+		order = binary.BigEndian
+	}
+	ptrSize := artifact.Target.Bits / 8
+	if ptrSize != 4 && ptrSize != 8 {
+		ptrSize = 8
+	}
+	entries := arch.FrameDescriptionEntriesWithOrder(artifact.Hints.EHFrame, artifact.Hints.EHFrameAddr, order, ptrSize)
 	result := make([]schema.FDE, 0, len(entries))
 	for _, entry := range entries {
 		result = append(result, schema.FDE{PCBegin: entry.Location, PCRange: entry.Range})
@@ -1716,6 +1756,7 @@ func fillFunctionBoundariesWithContext(ctx context.Context, report *schema.Repor
 	report.Stats.TruncatedFunctions = total - offset - len(page)
 	if report.Stats.TruncatedFunctions > 0 {
 		report.MarkTruncated("functions")
+		report.AddDiagnostic("info", "functions_paged", fmt.Sprintf("returned %d of %d functions (limit=%d, offset=%d); pass --limit -1 to list all", len(page), total, limit, offset))
 	}
 	report.Stats.Boundaries = boundaryStats(stats)
 	return boundaries
@@ -2784,13 +2825,37 @@ func fillPacking(ctx context.Context, report *schema.Report, artifact *core.Arti
 	}
 }
 
-// decodeFailureCount counts diagnostics that say the bytes are not the
-// instruction stream they claim to be.
+// resolveSelfContainedEntryMain selects the root function for
+// `reify source --self-contained` when the caller did not pass --func.
+// Preference order: an explicit "main" symbol, the recovered entry->main target
+// from Entry(), and finally the image entry address (e_entry).
+func resolveSelfContainedEntryMain(ctx context.Context, path string, o Options) (string, bool) {
+	ent, err := Entry(ctx, path, o)
+	if err != nil || ent == nil {
+		return "", false
+	}
+	if ent.EntryReport != nil && ent.EntryReport.Main != nil {
+		m := ent.EntryReport.Main
+		if m.Name != "" {
+			return m.Name, true
+		}
+		if m.Address != 0 {
+			return fmt.Sprintf("sub_0x%x", m.Address), true
+		}
+	}
+	if ent.Entry != nil && ent.Entry.Address != 0 {
+		return fmt.Sprintf("sub_0x%x", ent.Entry.Address), true
+	}
+	return "", false
+}
+
+// decodeFailureCount counts diagnostics that say the bytes could not be decoded
+// as machine instructions at all. Unsupported-but-valid instructions are NOT
+// counted as non-code bytes.
 func decodeFailureCount(diagnostics []core.Diagnostic) int {
 	count := 0
 	for _, item := range diagnostics {
-		switch item.Code {
-		case "decode-error", "unsupported-instruction":
+		if item.Code == "decode-error" {
 			count++
 		}
 	}
@@ -2798,16 +2863,24 @@ func decodeFailureCount(diagnostics []core.Diagnostic) int {
 }
 
 // regionNotCode decides when a lifted body is more likely data than code. A
-// raw byte range has no boundary evidence, so two failures are enough; a
-// recovered function needs more before its body is refused.
-func regionNotCode(failures int, o Options) bool {
+// raw byte range has no boundary evidence, so two decode errors that make up a
+// significant fraction of the stream are enough; a recovered function or whole
+// image must be dominated by decode errors rather than hitting a few stray
+// bytes in padding or CRT stubs.
+func regionNotCode(failures, totalInstructions int, o Options) bool {
 	if failures == 0 {
 		return false
 	}
 	if o.Function == "" && (o.Address != "" || o.Size != "") {
-		return failures >= 2
+		if failures < 2 {
+			return false
+		}
+		return totalInstructions == 0 || failures*4 >= totalInstructions
 	}
-	return failures >= 4
+	if failures < 4 {
+		return false
+	}
+	return totalInstructions == 0 || failures*3 >= totalInstructions
 }
 
 func mergeDebuglinkSymbols(artifact *core.Artifact, o Options, all []symbol.Symbol) []symbol.Symbol {

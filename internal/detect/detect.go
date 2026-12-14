@@ -72,6 +72,9 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 			return Info{Kind: schema.KindJava, Format: "class"}, nil
 		}
 		return Info{Kind: schema.KindNative, Format: "macho"}, nil
+	case len(head) >= 4 && ((head[0] == 0xca && head[1] == 0xfe && head[2] == 0xda && head[3] == 0xda) ||
+		(head[0] == 0xda && head[1] == 0xda && head[2] == 0xfe && head[3] == 0xca)):
+		return Info{Kind: schema.KindJava, Format: "jimage"}, nil
 	case len(head) >= 8 && string(head[:4]) == "dex\n" && head[7] == 0:
 		return Info{Kind: schema.KindJava, Format: "dex"}, nil
 	case len(head) >= 8 && head[0] == 'J' && head[1] == 'M' && head[2] == 0x01 && head[3] == 0x00 && head[4] == 'P' && head[5] == 'K':
@@ -235,8 +238,12 @@ func classifyZip(r io.ReaderAt, size int64) (Info, error) {
 	}
 	var classes, dex int
 	nested := 0
+	hasWebInf := false
 	for _, file := range reader.File {
 		name := strings.ToLower(file.Name)
+		if strings.HasPrefix(name, "web-inf/") {
+			hasWebInf = true
+		}
 		switch {
 		case strings.HasSuffix(name, ".class"):
 			classes++
@@ -248,15 +255,19 @@ func classifyZip(r io.ReaderAt, size int64) (Info, error) {
 	}
 	note := ""
 	if nested > 0 {
-		note = fmt.Sprintf("%d nested archive(s) are listed but not expanded", nested)
+		note = fmt.Sprintf("%d nested archive(s) indexed", nested)
+	}
+	archiveFmt := "jar"
+	if hasWebInf {
+		archiveFmt = "war"
 	}
 	switch {
-	case classes > 0:
-		return Info{Kind: schema.KindJava, Format: "jar", Note: note}, nil
 	case dex > 0:
 		return Info{Kind: schema.KindJava, Format: "apk", Note: note}, nil
+	case classes > 0:
+		return Info{Kind: schema.KindJava, Format: archiveFmt, Note: note}, nil
 	case nested > 0:
-		return Info{Kind: schema.KindJava, Format: "jar", Note: note}, nil
+		return Info{Kind: schema.KindJava, Format: archiveFmt, Note: note}, nil
 	default:
 		return Info{Kind: schema.KindUnknown, Format: "zip", Note: "zip archive without .class entries"}, nil
 	}
