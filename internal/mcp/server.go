@@ -533,8 +533,9 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		const defaultDetectFunctionLimit = 4096
 		maxSymbols := args.MaxSymbols
-		functionLimit := -1
+		functionLimit := defaultDetectFunctionLimit
 		if args.Limit != nil {
 			functionLimit = *args.Limit
 			if functionLimit == 0 {
