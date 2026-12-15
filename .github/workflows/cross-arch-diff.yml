@@ -1,14 +1,32 @@
 name: cross-arch-diff
 
+# Cross-architecture differential verification and regression gate (CI-01).
+#
+# Trigger policy:
+#   Restrictive pull_request.paths filtering is intentionally removed so PRs
+#   touching go.mod, go.sum, any Go source file, generator inputs, architecture
+#   tables, test fixtures, scripts, baselines, or workflows cannot bypass
+#   cross-arch differential verification.
+#
+# Baseline protection policy:
+#   Same-PR relaxation of testdata/crossarch/baseline.json or
+#   scripts/cross_arch_gate.py is forbidden. On pull_request events, both
+#   aggregation jobs check out the protected base ref and evaluate matrix
+#   artifacts using the protected baseline/comparator, and reject any PR that
+#   relaxes frozen matches, fingerprints, or review dates.
+#
+# Channel separation:
+#   - aggregate-non-regression reports "no-new-regression" (--allow-known) and
+#     explicitly labels runs INCOMPLETE while CI-02 X01..X20 remain open.
+#   - aggregate-all-semantic reports "all-semantic-pass" (strict 32/32 match)
+#     and fails whenever any unresolved item remains.
+#   Downstream consumers must never treat legacy [PASS] output as acceptance.
+
 on:
   workflow_dispatch:
   schedule:
     - cron: "0 3 * * 1"
   pull_request:
-    paths:
-      - "internal/backend/native/**"
-      - "scripts/cross-arch-diff.sh"
-      - ".github/workflows/cross-arch-diff.yml"
 
 permissions:
   contents: read
@@ -18,8 +36,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  qemu-diff:
-    name: qemu-user differential regression (${{ matrix.arch }})
+  collect-matrix:
+    name: qemu-user differential collect (${{ matrix.arch }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -59,5 +77,140 @@ jobs:
       - name: Build reify
         run: go build -trimpath -o bin/reify ./cmd/reify
 
-      - name: Run cross-arch differential suite
-        run: bash scripts/cross-arch-diff.sh ./bin/reify "${{ matrix.arch }}"
+      - name: Collect structured cross-arch differential results
+        env:
+          COLLECT_ONLY: "1"
+          STRICT_DIFF: "0"
+          ALLOW_MISSING_TOOLS: "0"
+          ARTIFACT_DIR: "crossarch-artifacts"
+          RUN_ID: ${{ github.run_id }}
+          JOB_ID: "${{ github.run_id }}-${{ matrix.arch }}"
+          JOB_NAME: "qemu-user differential collect (${{ matrix.arch }})"
+          JOB_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#${{ matrix.arch }}"
+        run: |
+          mkdir -p crossarch-artifacts
+          bash scripts/cross-arch-diff.sh ./bin/reify "${{ matrix.arch }}"
+
+      - name: Upload per-arch diagnostics and structured result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crossarch-${{ matrix.arch }}
+          path: crossarch-artifacts/${{ matrix.arch }}
+          if-no-files-found: warn
+          retention-days: 30
+
+  aggregate-non-regression:
+    name: cross-arch gate (no-new-regression)
+    runs-on: ubuntu-24.04
+    needs: [collect-matrix]
+    if: always()
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR/head repository
+        uses: actions/checkout@v4
+
+      - name: Checkout protected base ref (forbid same-PR baseline relaxation)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: _protected_base
+
+      - name: Download matrix artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: crossarch-*
+          path: crossarch-artifacts
+          merge-multiple: false
+
+      - name: Enforce baseline policy and evaluate non-regression gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          MATRIX_RESULT: ${{ needs.collect-matrix.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p crossarch-artifacts
+          GATE_SCRIPT="scripts/cross_arch_gate.py"
+          GATE_BASELINE="testdata/crossarch/baseline.json"
+          if [ "$EVENT_NAME" = "pull_request" ] && \
+             [ -f "_protected_base/scripts/cross_arch_gate.py" ] && \
+             [ -f "_protected_base/testdata/crossarch/baseline.json" ]; then
+            GATE_SCRIPT="_protected_base/scripts/cross_arch_gate.py"
+            GATE_BASELINE="_protected_base/testdata/crossarch/baseline.json"
+            python3 "$GATE_SCRIPT" \
+              --check-baseline-policy "$GATE_BASELINE" "testdata/crossarch/baseline.json"
+          fi
+          python3 "$GATE_SCRIPT" \
+            --baseline "$GATE_BASELINE" \
+            --results-dir crossarch-artifacts \
+            --allow-known \
+            --expected-run-id "$RUN_ID" \
+            --matrix-outcome "$MATRIX_RESULT" \
+            --report-json gate-non-regression.json
+
+      - name: Upload non-regression gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crossarch-gate-non-regression
+          path: gate-non-regression.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  aggregate-all-semantic:
+    name: cross-arch gate (all-semantic-pass strict 32/32)
+    runs-on: ubuntu-24.04
+    needs: [collect-matrix]
+    if: always()
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR/head repository
+        uses: actions/checkout@v4
+
+      - name: Checkout protected base ref (forbid same-PR baseline relaxation)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: _protected_base
+
+      - name: Download matrix artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: crossarch-*
+          path: crossarch-artifacts
+          merge-multiple: false
+
+      - name: Evaluate strict 32/32 all-semantic gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          MATRIX_RESULT: ${{ needs.collect-matrix.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p crossarch-artifacts
+          GATE_SCRIPT="scripts/cross_arch_gate.py"
+          GATE_BASELINE="testdata/crossarch/baseline.json"
+          if [ "$EVENT_NAME" = "pull_request" ] && \
+             [ -f "_protected_base/scripts/cross_arch_gate.py" ] && \
+             [ -f "_protected_base/testdata/crossarch/baseline.json" ]; then
+            GATE_SCRIPT="_protected_base/scripts/cross_arch_gate.py"
+            GATE_BASELINE="_protected_base/testdata/crossarch/baseline.json"
+          fi
+          python3 "$GATE_SCRIPT" \
+            --baseline "$GATE_BASELINE" \
+            --results-dir crossarch-artifacts \
+            --expected-run-id "$RUN_ID" \
+            --matrix-outcome "$MATRIX_RESULT" \
+            --report-json gate-all-semantic.json
+
+      - name: Upload all-semantic gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crossarch-gate-all-semantic
+          path: gate-all-semantic.json
+          if-no-files-found: warn
+          retention-days: 30

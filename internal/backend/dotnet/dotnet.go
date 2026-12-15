@@ -31,6 +31,7 @@ type Options struct {
 	ListLimit      int
 	ListOffset     int
 	StringsMinLen  uint64
+	Budgets        *CILBudgets
 }
 
 type assembly struct {
