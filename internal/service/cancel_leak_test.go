@@ -49,7 +49,7 @@ func TestCachedReportCancelledDoesNotLeakHashGoroutine(t *testing.T) {
 
 	before := runtime.NumGoroutine()
 	ctx, cancel := context.WithCancel(context.Background())
-	rep := cachedReport(ctx, "detect", big, Options{ProjectStore: filepath.Join(dir, "cache")}, func() *schema.Report {
+	rep := cachedReport(ctx, "detect", big, Options{ProjectStore: filepath.Join(dir, "cache")}, func(_ context.Context, _ *inputSnapshot) *schema.Report {
 		cancel()
 		r := schema.New("detect")
 		return fail(r, schema.CodeTimeout, context.Canceled)

@@ -1,0 +1,33 @@
+architecture,function,status,detail,job,url
+amd64,kernel_crc32,MATCH,MATCH:0x2d414dba,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655
+amd64,kernel_adler32,MATCH,MATCH:0xff2d1fa1,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655
+amd64,kernel_switch32,MATCH,MATCH:0x5df06609,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655
+amd64,kernel_chacha_mix,MATCH,MATCH:0x7cd7a6c8,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655
+ppc64le,kernel_crc32,DIFF,DIFF:oracle=0x2d414dba got=0xffffffff,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015
+ppc64le,kernel_adler32,DIFF,DIFF:oracle=0xff2d1fa1 got=0x0000000e,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015
+ppc64le,kernel_switch32,RUN_ERR(rc=139),RUN_ERR(rc=139):timeout: the monitored command dumped core,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015
+ppc64le,kernel_chacha_mix,DIFF,DIFF:oracle=0x7cd7a6c8 got=0xedf2f1e1,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015
+arm,kernel_crc32,DIFF,DIFF:oracle=0x2d414dba got=0x00000000,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022
+arm,kernel_adler32,DIFF,DIFF:oracle=0xff2d1fa1 got=0x00000000,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022
+arm,kernel_switch32,DIFF,DIFF:oracle=0x5df06609 got=0x00000000,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022
+arm,kernel_chacha_mix,DIFF,DIFF:oracle=0x7cd7a6c8 got=0xedf2f1e1,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022
+riscv64,kernel_crc32,MATCH,MATCH:0x2d414dba,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035
+riscv64,kernel_adler32,DIFF,DIFF:oracle=0xff2d1fa1 got=0x00000000,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035
+riscv64,kernel_switch32,COMPILE_ERR,"COMPILE_ERR:/tmp/reify-xarch-diff.ORwtUb/harness_kernel_switch32.c:8669:10: error: conflicting types for ‘__getdelim’; have ‘uint64_t(uint64_t,  uint64_t,  uint64_t,  void *, void *, uint64_t)’ {aka ‘long unsigned int(long unsigned int,  long unsigned int,  long unsigned int,  void *, void *, long unsigned int)’}  8669 | uint64_t __getdelim(uint64_t p0, uint64_t p1, uint64_t p2, void *p3, void *p4, uint64_t p5); ",success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035
+riscv64,kernel_chacha_mix,MATCH,MATCH:0x7cd7a6c8,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035
+386,kernel_crc32,RUN_ERR(rc=139),RUN_ERR(rc=139):timeout: the monitored command dumped core,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095
+386,kernel_adler32,RUN_ERR(rc=139),RUN_ERR(rc=139):timeout: the monitored command dumped core,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095
+386,kernel_switch32,RUN_ERR(rc=139),RUN_ERR(rc=139):timeout: the monitored command dumped core,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095
+386,kernel_chacha_mix,MATCH,MATCH:0x7cd7a6c8,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095
+arm64,kernel_crc32,MATCH,MATCH:0x2d414dba,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098
+arm64,kernel_adler32,MATCH,MATCH:0xff2d1fa1,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098
+arm64,kernel_switch32,MATCH,MATCH:0x5df06609,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098
+arm64,kernel_chacha_mix,MATCH,MATCH:0x7cd7a6c8,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098
+mips64el,kernel_crc32,MATCH,MATCH:0x2d414dba,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195
+mips64el,kernel_adler32,DIFF,DIFF:oracle=0xff2d1fa1 got=0x00000000,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195
+mips64el,kernel_switch32,RUN_ERR(rc=139),RUN_ERR(rc=139):timeout: the monitored command dumped core,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195
+mips64el,kernel_chacha_mix,DIFF,DIFF:oracle=0x7cd7a6c8 got=0xedf414a7,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195
+s390x,kernel_crc32,DIFF,DIFF:oracle=0x2d414dba got=0x00000000,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234
+s390x,kernel_adler32,DIFF,DIFF:oracle=0xff2d1fa1 got=0x00000000,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234
+s390x,kernel_switch32,COMPILE_ERR,COMPILE_ERR:/tmp/reify-xarch-diff.0zsocC/harness_kernel_switch32.c: In function ‘main’: /tmp/reify-xarch-diff.0zsocC/harness_kernel_switch32.c:67:67: error: invalid use of void expression ,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234
+s390x,kernel_chacha_mix,DIFF,DIFF:oracle=0x7cd7a6c8 got=0x18125557,success,https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234

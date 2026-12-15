@@ -56,9 +56,9 @@ func FinalizeSourceMap(report *schema.Report) {
 func TraceAddress(ctx context.Context, path string, o Options) *schema.Report {
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	return cachedReport(runCtx, "trace", path, o, func() *schema.Report {
-		input, _ := describe(path)
-		report, err := native.TraceAddress(runCtx, path, native.Options{
+	return cachedReport(runCtx, "trace", path, o, func(callCtx context.Context, snap *inputSnapshot) *schema.Report {
+		input, _ := describe(snap.Path)
+		report, err := native.TraceAddress(callCtx, snap.Path, native.Options{
 			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
 		})
 		if err != nil {
@@ -89,8 +89,8 @@ func TraceLine(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	o.Mode = "source"
 	o.SourceMap = true
-	rendered := cachedReport(ctx, "lift", path, o, func() *schema.Report {
-		return LiftUncached(ctx, path, o)
+	rendered := cachedReport(ctx, "lift", path, o, func(callCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return LiftUncached(callCtx, snap.Path, o)
 	})
 	// A caller with a line number from the code-only form must not need an
 	// undocumented flag. If the plain render cannot supply the line, render
@@ -98,8 +98,8 @@ func TraceLine(ctx context.Context, path string, o Options) *schema.Report {
 	if !sourceLineUsable(rendered, o.TraceLine) {
 		retry := o
 		retry.CodeOnly = true
-		alternate := cachedReport(ctx, "lift", path, retry, func() *schema.Report {
-			return LiftUncached(ctx, path, retry)
+		alternate := cachedReport(ctx, "lift", path, retry, func(callCtx context.Context, snap *inputSnapshot) *schema.Report {
+			return LiftUncached(callCtx, snap.Path, retry)
 		})
 		if sourceLineUsable(alternate, o.TraceLine) {
 			rendered = alternate

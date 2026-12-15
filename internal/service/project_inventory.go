@@ -135,7 +135,8 @@ func scanCacheInventory(storeDir string) (*cacheInventory, error) {
 			}
 			entry := cacheEntry{Key: key, Bytes: info.Size(), CreatedAt: info.ModTime().UnixMilli(), Legacy: true}
 			if meta, ok := metas[key]; ok {
-				entry.Legacy = meta.AnalyzerVersion == "" || meta.LoaderVersion == ""
+				entry.Legacy = meta.AnalyzerVersion == "" || meta.LoaderVersion == "" ||
+					meta.Schema != reportMetaSchema || meta.CacheSchema != cacheSchema
 				entry.Command = meta.Command
 				entry.Path = meta.Path
 				entry.AnalyzerVersion = meta.AnalyzerVersion
@@ -660,24 +661,26 @@ func removeTreeWithSize(path string, apply bool) (int64, bool) {
 // locatorFilesForDigest lists the path/size/mtime locators that point at one
 // binary. They are cheap JSON records, so a targeted cleanup can drop them.
 func locatorFilesForDigest(storeDir, digest string) []string {
-	dir := filepath.Join(storeDir, "reports", "index")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
 	var paths []string
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		path := filepath.Join(dir, entry.Name())
-		raw, err := os.ReadFile(path)
+	for _, sub := range []string{"index", locatorDirName} {
+		dir := filepath.Join(storeDir, "reports", sub)
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
-		var locator cacheLocator
-		if json.Unmarshal(raw, &locator) == nil && locator.Digest == digest {
-			paths = append(paths, path)
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			path := filepath.Join(dir, entry.Name())
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			var locator cacheLocator
+			if json.Unmarshal(raw, &locator) == nil && locator.Digest == digest {
+				paths = append(paths, path)
+			}
 		}
 	}
 	return paths
