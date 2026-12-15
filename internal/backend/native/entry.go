@@ -33,10 +33,14 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 		report.EntryReport = &schema.EntryReport{Confidence: "unknown", Note: "entry address is not available"}
 		return report, nil
 	}
+	entryAddr := meta.Entry.Address
+	if strings.EqualFold(meta.Arch, "arm") {
+		entryAddr &^= 1
+	}
 	dis, err := Disasm(ctx, path, Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		DebugFile: o.DebugFile, Debuglink: o.Debuglink,
-		Address: fmt.Sprintf("0x%x", meta.Entry.Address), Size: "0x100",
+		Address: fmt.Sprintf("0x%x", entryAddr), Size: "0x100",
 		Annotate: "calls,imports", IncludeCallTargets: true,
 	})
 	if err != nil {
@@ -44,7 +48,7 @@ func Entry(ctx context.Context, path string, o Options) (*schema.Report, error) 
 	}
 	entry := *dis.Entry
 	report.Input = dis.Input
-	report.Kind, report.Format = dis.Kind, dis.Format
+	report.Kind, report.Format, report.Arch = dis.Kind, dis.Format, dis.Arch
 	report.Entry = &entry
 	report.EntryPoint = entry.Address
 	report.EntryReport = &schema.EntryReport{Entry: entry}

@@ -468,7 +468,61 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			delete(params.Arguments, key)
 		}
 	}
-	if cacheOptions.ProjectStore != "" || cacheOptions.NoCache || cacheOptions.Refresh || cacheOptions.CacheStatus {
+	if raw, ok := params.Arguments["loader"]; ok {
+		if err := json.Unmarshal(raw, &cacheOptions.Format); err != nil {
+			return nil, &rpcError{Code: -32602, Message: "loader must be a string"}
+		}
+		delete(params.Arguments, "loader")
+	}
+	if raw, ok := params.Arguments["arch"]; ok {
+		if err := json.Unmarshal(raw, &cacheOptions.Arch); err != nil {
+			return nil, &rpcError{Code: -32602, Message: "arch must be a string"}
+		}
+		delete(params.Arguments, "arch")
+	}
+	if raw, ok := params.Arguments["bits"]; ok {
+		if err := json.Unmarshal(raw, &cacheOptions.Bits); err != nil {
+			return nil, &rpcError{Code: -32602, Message: "bits must be an integer (16, 32, or 64)"}
+		}
+		delete(params.Arguments, "bits")
+	}
+	valueEndianTool := params.Name == "reify_extract" || params.Name == "reify_search" || params.Name == "reify_constants"
+	if raw, ok := params.Arguments["target_endian"]; ok {
+		if err := json.Unmarshal(raw, &cacheOptions.TargetEndian); err != nil {
+			return nil, &rpcError{Code: -32602, Message: "target_endian must be a string"}
+		}
+		delete(params.Arguments, "target_endian")
+	}
+	if !valueEndianTool {
+		if raw, ok := params.Arguments["endian"]; ok {
+			if err := json.Unmarshal(raw, &cacheOptions.TargetEndian); err != nil {
+				return nil, &rpcError{Code: -32602, Message: "endian must be a string (little or big)"}
+			}
+			delete(params.Arguments, "endian")
+		}
+	}
+	if raw, ok := params.Arguments["base_addr"]; ok {
+		var strAddr string
+		var numAddr uint64
+		switch {
+		case json.Unmarshal(raw, &strAddr) == nil:
+			parsed, err := strconv.ParseUint(strings.TrimSpace(strAddr), 0, 64)
+			if err != nil {
+				return nil, &rpcError{Code: -32602, Message: fmt.Sprintf("invalid base_addr %q: want decimal or 0x-prefixed integer", strAddr)}
+			}
+			cacheOptions.BaseAddr = parsed
+			cacheOptions.HasBaseAddr = true
+		case json.Unmarshal(raw, &numAddr) == nil:
+			cacheOptions.BaseAddr = numAddr
+			cacheOptions.HasBaseAddr = true
+		default:
+			return nil, &rpcError{Code: -32602, Message: "base_addr must be a hex/decimal string or non-negative integer"}
+		}
+		delete(params.Arguments, "base_addr")
+	}
+	if cacheOptions.ProjectStore != "" || cacheOptions.NoCache || cacheOptions.Refresh || cacheOptions.CacheStatus ||
+		cacheOptions.Format != "" || cacheOptions.Arch != "" || cacheOptions.Bits != 0 ||
+		cacheOptions.TargetEndian != "" || cacheOptions.HasBaseAddr {
 		ctx = service.WithCacheOptions(ctx, cacheOptions)
 	}
 	var report *schema.Report
@@ -479,8 +533,9 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		const defaultDetectFunctionLimit = 4096
 		maxSymbols := args.MaxSymbols
-		functionLimit := -1
+		functionLimit := defaultDetectFunctionLimit
 		if args.Limit != nil {
 			functionLimit = *args.Limit
 			if functionLimit == 0 {
@@ -2109,6 +2164,17 @@ func objectSchema(properties map[string]any, required []string) map[string]any {
 	properties["no_cache"] = map[string]any{"type": "boolean", "description": "bypass the project and report cache"}
 	properties["refresh"] = map[string]any{"type": "boolean", "description": "recompute and overwrite the cached answer"}
 	properties["cache_status"] = map[string]any{"type": "boolean", "description": "add the cache decision block to the report"}
+	if _, hasPath := properties["path"]; hasPath {
+		properties["loader"] = map[string]any{"type": "string", "description": "force a native loader: elf, pe, macho, coff, archive, mz, raw, ihex, srec, wasm"}
+		properties["arch"] = map[string]any{"type": "string", "description": "target CPU architecture for headerless firmware (e.g. arm, cortex-m, arm64, riscv32, amd64)"}
+		properties["bits"] = map[string]any{"type": "integer", "enum": []int{16, 32, 64}, "description": "target address width in bits (16, 32, or 64)"}
+		properties["base_addr"] = map[string]any{"type": "string", "description": "load base address for raw binary firmware (decimal or 0x hex, e.g. 0x08000000)"}
+		if _, hasEndian := properties["endian"]; !hasEndian {
+			properties["endian"] = map[string]any{"type": "string", "enum": []string{"little", "big"}, "description": "target byte order for firmware: little or big"}
+		} else {
+			properties["target_endian"] = map[string]any{"type": "string", "enum": []string{"little", "big"}, "description": "target byte order for firmware: little or big"}
+		}
+	}
 	return map[string]any{
 		"type":                 "object",
 		"properties":           properties,

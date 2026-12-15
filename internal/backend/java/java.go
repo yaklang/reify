@@ -36,10 +36,12 @@ const (
 	maxJavaArchiveTotalBytes int64 = 256 << 20
 	// maxNestedJarBytes caps a single nested JAR read into memory for resolution.
 	maxNestedJarBytes int64 = 256 << 20
-	// maxNestedContainerBytes caps total decompressed bytes when indexing
-	// deflated nested archives so central-directory indexing never starves
-	// later on-demand class decompression against maxJavaArchiveTotalBytes.
-	maxNestedContainerBytes int64 = 1 << 30
+	// maxNestedContainerBytes caps total decompressed bytes streamed when
+	// indexing deflated nested archives (4 GiB) so large enterprise WARs with
+	// hundreds of WEB-INF/lib/*.jar entries never hit a premature ceiling while
+	// each individual JAR remains bounded by maxNestedJarBytes and freed after
+	// central-directory indexing.
+	maxNestedContainerBytes int64 = 4 << 30
 	// maxJavaASTDepth sets a safe default AST nesting guard for javajive.
 	maxJavaASTDepth = 512
 	// maxJavaOutputBytes bounds rendered Java source for a single class.
@@ -314,21 +316,36 @@ type archiveClassEntry struct {
 	file        *zip.File
 }
 
+type nestedClassRef struct {
+	jarIdx     int
+	innerName  string
+	storedFile *zip.File // non-nil for zero-copy zip.Store nested JARs
+}
+
 // archiveIndex indexes top-level, Multi-Release, and nested-JAR class entries.
 type archiveIndex struct {
-	classes    []archiveClassEntry
-	byInternal map[string]archiveClassEntry
-	nestedJars []*zip.File
-	ra         io.ReaderAt
-	jdkVersion int
-	isJMOD     bool
-	isWAR      bool
+	classes           []archiveClassEntry
+	byInternal        map[string]archiveClassEntry
+	topMetaClassCount int
+	nestedJars        []*zip.File
+	ra                io.ReaderAt
+	jdkVersion        int
+	isJMOD            bool
+	isWAR             bool
 
 	nestedOnce       sync.Once
-	nestedFiles      map[string]*zip.File
+	nestedEntries    map[string]nestedClassRef
 	nestedNames      []string
 	nestedClassCount int
 	nestedErr        error
+
+	nestedReadMu    sync.Mutex
+	lastDeflatedIdx int
+	lastDeflatedZip *zip.Reader
+}
+
+func (idx *archiveIndex) totalClasses() int {
+	return len(idx.classes) + idx.topMetaClassCount + idx.nestedClassCount
 }
 
 func openZipOrJMOD(path string) (*zip.Reader, io.ReaderAt, func(), error) {
@@ -372,18 +389,26 @@ func openArchiveIndex(path string, jdkVersion int) (*archiveIndex, func(), error
 		return nil, nil, err
 	}
 	idx := &archiveIndex{
-		byInternal: make(map[string]archiveClassEntry),
-		ra:         ra,
-		jdkVersion: jdkVersion,
-		isJMOD:     jmod,
+		byInternal:      make(map[string]archiveClassEntry),
+		ra:              ra,
+		jdkVersion:      jdkVersion,
+		isJMOD:          jmod,
+		lastDeflatedIdx: -1,
 	}
+	topMetaSeen := make(map[string]int)
 	for _, file := range zr.File {
 		lower := strings.ToLower(file.Name)
 		if strings.HasPrefix(lower, "web-inf/") {
 			idx.isWAR = true
 		}
-		if logical, release, ok := parseClassEntryName(file.Name, jmod); ok {
+		if logical, release, isMeta, ok := parseAnyClassEntryName(file.Name, jmod); ok {
 			if jdkVersion > 0 && release > jdkVersion {
+				continue
+			}
+			if isMeta {
+				if prev, exists := topMetaSeen[logical]; !exists || release > prev {
+					topMetaSeen[logical] = release
+				}
 				continue
 			}
 			prev, exists := idx.byInternal[logical]
@@ -401,6 +426,7 @@ func openArchiveIndex(path string, jdkVersion int) (*archiveIndex, func(), error
 			idx.nestedJars = append(idx.nestedJars, file)
 		}
 	}
+	idx.topMetaClassCount = len(topMetaSeen)
 	idx.classes = make([]archiveClassEntry, 0, len(idx.byInternal))
 	for _, entry := range idx.byInternal {
 		idx.classes = append(idx.classes, entry)
@@ -412,15 +438,17 @@ func openArchiveIndex(path string, jdkVersion int) (*archiveIndex, func(), error
 }
 
 // loadNestedJars indexes nested JAR central directories lazily without
-// decompressing inner .class files. Class payloads are read on demand during
-// resolution or explicit listing/selection.
+// decompressing inner .class files or pinning deflated nested JAR payloads in
+// memory after their central directory has been scanned.
 func (idx *archiveIndex) loadNestedJars() {
 	idx.nestedOnce.Do(func() {
-		idx.nestedFiles = make(map[string]*zip.File)
+		idx.nestedEntries = make(map[string]nestedClassRef)
 		containerBudget := maxNestedContainerBytes
-		for _, jarEntry := range idx.nestedJars {
+		var scratch bytes.Buffer
+		for jarIdx, jarEntry := range idx.nestedJars {
 			var nz *zip.Reader
 			var openErr error
+			zeroCopy := false
 			if jarEntry.Method == zip.Store && idx.ra != nil {
 				if jarEntry.UncompressedSize64 > uint64(maxNestedJarBytes) {
 					idx.nestedErr = fmt.Errorf("archive entry %s (%d bytes) exceeds maximum entry size %d bytes", jarEntry.Name, jarEntry.UncompressedSize64, maxNestedJarBytes)
@@ -434,10 +462,11 @@ func (idx *archiveIndex) loadNestedJars() {
 						}
 						continue
 					}
+					zeroCopy = true
 				}
 			}
 			if nz == nil {
-				jarBytes, err := readZipEntryBounded(jarEntry, maxNestedJarBytes, &containerBudget)
+				jarBytes, err := readZipEntryIntoBuffer(jarEntry, maxNestedJarBytes, &containerBudget, &scratch)
 				if err != nil {
 					idx.nestedErr = err
 					return
@@ -452,11 +481,12 @@ func (idx *archiveIndex) loadNestedJars() {
 			}
 			type nestedMeta struct {
 				release int
+				isMeta  bool
 				file    *zip.File
 			}
-			picked := make(map[string]nestedMeta)
+			picked := make(map[string]nestedMeta, len(nz.File))
 			for _, inner := range nz.File {
-				logical, release, ok := parseClassEntryName(inner.Name, false)
+				logical, release, isMeta, ok := parseAnyClassEntryName(inner.Name, false)
 				if !ok {
 					continue
 				}
@@ -464,22 +494,29 @@ func (idx *archiveIndex) loadNestedJars() {
 					continue
 				}
 				if prev, exists := picked[logical]; !exists || release > prev.release {
-					picked[logical] = nestedMeta{release: release, file: inner}
+					picked[logical] = nestedMeta{release: release, isMeta: isMeta, file: inner}
 				}
 			}
 			idx.nestedClassCount += len(picked)
 			for logical, meta := range picked {
+				if meta.isMeta {
+					continue
+				}
 				if _, exists := idx.byInternal[logical]; exists {
 					continue
 				}
-				if _, exists := idx.nestedFiles[logical]; exists {
+				if _, exists := idx.nestedEntries[logical]; exists {
 					continue
 				}
-				idx.nestedFiles[logical] = meta.file
+				ref := nestedClassRef{jarIdx: jarIdx, innerName: meta.file.Name}
+				if zeroCopy {
+					ref.storedFile = meta.file
+				}
+				idx.nestedEntries[logical] = ref
 			}
 		}
-		idx.nestedNames = make([]string, 0, len(idx.nestedFiles))
-		for logical := range idx.nestedFiles {
+		idx.nestedNames = make([]string, 0, len(idx.nestedEntries))
+		for logical := range idx.nestedEntries {
 			idx.nestedNames = append(idx.nestedNames, logical)
 		}
 		sort.Strings(idx.nestedNames)
@@ -487,11 +524,37 @@ func (idx *archiveIndex) loadNestedJars() {
 }
 
 func (idx *archiveIndex) readNestedClass(logical string, budget *int64) ([]byte, error) {
-	f, ok := idx.nestedFiles[logical]
-	if !ok || f == nil {
+	ref, ok := idx.nestedEntries[logical]
+	if !ok {
 		return nil, fmt.Errorf("nested class %s not indexed", logical)
 	}
-	return readZipEntryBounded(f, maxJavaClassBytes, budget)
+	if ref.storedFile != nil {
+		return readZipEntryBounded(ref.storedFile, maxJavaClassBytes, budget)
+	}
+	if ref.jarIdx < 0 || ref.jarIdx >= len(idx.nestedJars) {
+		return nil, fmt.Errorf("nested class %s archive index out of range", logical)
+	}
+	idx.nestedReadMu.Lock()
+	defer idx.nestedReadMu.Unlock()
+	if idx.lastDeflatedIdx != ref.jarIdx || idx.lastDeflatedZip == nil {
+		jarBudget := maxNestedJarBytes
+		jarBytes, err := readZipEntryBounded(idx.nestedJars[ref.jarIdx], maxNestedJarBytes, &jarBudget)
+		if err != nil {
+			return nil, err
+		}
+		nz, err := zip.NewReader(bytes.NewReader(jarBytes), int64(len(jarBytes)))
+		if err != nil {
+			return nil, fmt.Errorf("open nested archive %s: %w", idx.nestedJars[ref.jarIdx].Name, err)
+		}
+		idx.lastDeflatedIdx = ref.jarIdx
+		idx.lastDeflatedZip = nz
+	}
+	for _, inner := range idx.lastDeflatedZip.File {
+		if inner.Name == ref.innerName {
+			return readZipEntryBounded(inner, maxJavaClassBytes, budget)
+		}
+	}
+	return nil, fmt.Errorf("nested class %s entry %s not found", logical, ref.innerName)
 }
 
 func (idx *archiveIndex) resolver(budget *int64) func(internalName string) ([]byte, bool) {
@@ -547,15 +610,13 @@ func countArchiveClasses(path string, jdkVersion int) (int, error) {
 		return 0, err
 	}
 	defer closer()
-	total := len(idx.classes)
 	if len(idx.nestedJars) > 0 {
 		idx.loadNestedJars()
-		if idx.nestedErr != nil && total == 0 && len(idx.nestedFiles) == 0 {
+		if idx.nestedErr != nil {
 			return 0, idx.nestedErr
 		}
-		total += idx.nestedClassCount
 	}
-	return total, nil
+	return idx.totalClasses(), nil
 }
 
 func analyzeArchiveIndex(ctx context.Context, path string, idx *archiveIndex, o Options, report *schema.Report, result *schema.JavaResult, selectedBytes *[]byte, selectedName *string, budget *int64) error {
@@ -564,16 +625,17 @@ func analyzeArchiveIndex(ctx context.Context, path string, idx *archiveIndex, o 
 	}
 
 	if o.Class != "" {
-		if err := selectArchiveClass(ctx, path, idx, o.Class, result, selectedBytes, selectedName, budget); err != nil {
+		if err := selectArchiveClass(ctx, path, idx, o.Class, report, result, selectedBytes, selectedName, budget); err != nil {
 			return err
 		}
 		if len(idx.nestedJars) > 0 {
 			idx.loadNestedJars()
 			if idx.nestedErr != nil && report != nil {
-				report.AddDiagnostic("warning", "java_nested_jar_warning", idx.nestedErr.Error())
+				report.Partial = true
+				report.AddDiagnostic("warning", "archive_budget_exceeded", idx.nestedErr.Error())
 			}
 		}
-		result.TotalClasses = len(idx.classes) + idx.nestedClassCount
+		result.TotalClasses = idx.totalClasses()
 		return nil
 	}
 
@@ -585,11 +647,11 @@ func analyzeArchiveIndex(ctx context.Context, path string, idx *archiveIndex, o 
 			}
 			if report != nil {
 				report.Partial = true
-				report.AddDiagnostic("warning", "java_nested_jar_warning", idx.nestedErr.Error())
+				report.AddDiagnostic("warning", "archive_budget_exceeded", idx.nestedErr.Error())
 			}
 		}
 	}
-	result.TotalClasses = len(idx.classes) + idx.nestedClassCount
+	result.TotalClasses = idx.totalClasses()
 	if result.TotalClasses == 0 {
 		return fmt.Errorf("%s contains no .class entries", path)
 	}
@@ -681,7 +743,7 @@ func analyzeArchiveIndex(ctx context.Context, path string, idx *archiveIndex, o 
 	return nil
 }
 
-func selectArchiveClass(ctx context.Context, path string, idx *archiveIndex, want string, result *schema.JavaResult, selectedBytes *[]byte, selectedName *string, budget *int64) error {
+func selectArchiveClass(ctx context.Context, path string, idx *archiveIndex, want string, report *schema.Report, result *schema.JavaResult, selectedBytes *[]byte, selectedName *string, budget *int64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -745,23 +807,21 @@ func selectArchiveClass(ctx context.Context, path string, idx *archiveIndex, wan
 		*selectedName = displayName(class.GetClassName())
 		return nil
 	}
-	totalSuffix := len(suffixMatches) + len(nestedSuffix)
-	if totalSuffix > 1 {
-		names := make([]string, 0, min(totalSuffix, 5))
-		for _, m := range suffixMatches {
-			if len(names) < 5 {
-				names = append(names, normalizeClass(m.logicalName))
-			}
-		}
-		for _, logical := range nestedSuffix {
-			if len(names) < 5 {
-				names = append(names, normalizeClass(logical))
-			}
-		}
-		return fmt.Errorf("ambiguous class %q matches %d classes (%s); pass a fully qualified name", want, totalSuffix, strings.Join(names, ", "))
-	}
+	// Standard Servlet / Spring Boot ClassLoader precedence: when a short class
+	// name uniquely matches a top-level application class (BOOT-INF/classes/,
+	// WEB-INF/classes/, or root archive), select it over shadowed dependency
+	// classes in nested lib/*.jar archives instead of failing as ambiguous.
 	if len(suffixMatches) == 1 {
 		chosen := suffixMatches[0]
+		if len(nestedSuffix) > 0 && report != nil {
+			shadowed := make([]string, 0, min(len(nestedSuffix), 5))
+			for i := 0; i < len(nestedSuffix) && i < 5; i++ {
+				shadowed = append(shadowed, normalizeClass(nestedSuffix[i]))
+			}
+			report.AddDiagnostic("info", "class_shadowed_dependency",
+				fmt.Sprintf("selected top-level application class %s over %d shadowed dependency class(es) (%s)",
+					normalizeClass(chosen.logicalName), len(nestedSuffix), strings.Join(shadowed, ", ")))
+		}
 		data, err := readZipEntryBounded(chosen.file, maxJavaClassBytes, budget)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", chosen.file.Name, err)
@@ -774,6 +834,24 @@ func selectArchiveClass(ctx context.Context, path string, idx *archiveIndex, wan
 		*selectedBytes = data
 		*selectedName = displayName(class.GetClassName())
 		return nil
+	}
+	if len(suffixMatches) > 1 {
+		names := make([]string, 0, min(len(suffixMatches), 5))
+		for _, m := range suffixMatches {
+			if len(names) < 5 {
+				names = append(names, normalizeClass(m.logicalName))
+			}
+		}
+		return fmt.Errorf("ambiguous class %q matches %d classes (%s); pass a fully qualified name", want, len(suffixMatches), strings.Join(names, ", "))
+	}
+	if len(nestedSuffix) > 1 {
+		names := make([]string, 0, min(len(nestedSuffix), 5))
+		for _, logical := range nestedSuffix {
+			if len(names) < 5 {
+				names = append(names, normalizeClass(logical))
+			}
+		}
+		return fmt.Errorf("ambiguous class %q matches %d classes (%s); pass a fully qualified name", want, len(nestedSuffix), strings.Join(names, ", "))
 	}
 	if len(nestedSuffix) == 1 {
 		chosenLogical := nestedSuffix[0]
@@ -1013,26 +1091,64 @@ func readZipEntryBounded(entry *zip.File, maxEntryBytes int64, remaining *int64)
 	return data, nil
 }
 
-// parseClassEntryName extracts the logical internal class name and MR-JAR
-// release number from a ZIP entry path. Handles standard JARs, Multi-Release
-// JARs (META-INF/versions/<N>/...), Spring Boot/WAR trees (BOOT-INF/classes/,
-// WEB-INF/classes/), and JMOD archives (classes/...).
-func parseClassEntryName(name string, stripJMODPrefix bool) (logical string, release int, ok bool) {
+func readZipEntryIntoBuffer(entry *zip.File, maxEntryBytes int64, remaining *int64, buf *bytes.Buffer) ([]byte, error) {
+	if entry.UncompressedSize64 > uint64(maxEntryBytes) {
+		return nil, fmt.Errorf("archive entry %s (%d bytes) exceeds maximum entry size %d bytes", entry.Name, entry.UncompressedSize64, maxEntryBytes)
+	}
+	capBytes := maxEntryBytes
+	if remaining != nil {
+		if *remaining <= 0 {
+			return nil, fmt.Errorf("archive cumulative decompression budget (%d bytes) exceeded at %s", maxNestedContainerBytes, entry.Name)
+		}
+		if *remaining < capBytes {
+			capBytes = *remaining
+		}
+	}
+	file, err := entry.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	buf.Reset()
+	if entry.UncompressedSize64 > 0 && entry.UncompressedSize64 <= uint64(capBytes) {
+		buf.Grow(int(entry.UncompressedSize64))
+	}
+	n, err := io.Copy(buf, io.LimitReader(file, capBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if n > maxEntryBytes {
+		return nil, fmt.Errorf("archive entry %s exceeds maximum entry size %d bytes", entry.Name, maxEntryBytes)
+	}
+	if remaining != nil {
+		if n > *remaining {
+			return nil, fmt.Errorf("archive cumulative decompression budget (%d bytes) exceeded at %s", maxNestedContainerBytes, entry.Name)
+		}
+		*remaining -= n
+	}
+	return buf.Bytes(), nil
+}
+
+// parseAnyClassEntryName parses any .class entry path including synthetic
+// descriptors (module-info.class, package-info.class), reporting isMeta=true
+// for those descriptors so callers can count all .class entries accurately
+// while filtering them out of normal class listings.
+func parseAnyClassEntryName(name string, stripJMODPrefix bool) (logical string, release int, isMeta bool, ok bool) {
 	clean := strings.TrimPrefix(strings.ReplaceAll(name, "\\", "/"), "/")
 	lower := strings.ToLower(clean)
 	if !strings.HasSuffix(lower, ".class") {
-		return "", 0, false
+		return "", 0, false, false
 	}
 	switch {
 	case strings.HasPrefix(lower, "meta-inf/versions/"):
 		rest := clean[len("META-INF/versions/"):]
 		slash := strings.IndexByte(rest, '/')
 		if slash <= 0 {
-			return "", 0, false
+			return "", 0, false, false
 		}
 		ver, err := strconv.Atoi(rest[:slash])
 		if err != nil || ver <= 0 {
-			return "", 0, false
+			return "", 0, false, false
 		}
 		release = ver
 		clean = rest[slash+1:]
@@ -1043,12 +1159,22 @@ func parseClassEntryName(name string, stripJMODPrefix bool) (logical string, rel
 	case stripJMODPrefix && strings.HasPrefix(lower, "classes/"):
 		clean = clean[len("classes/"):]
 	}
-	base := strings.TrimSuffix(filepath.Base(strings.ToLower(clean)), ".class")
-	if base == "" || base == "module-info" || base == "package-info" {
-		return "", 0, false
-	}
 	logical = strings.TrimSuffix(clean, ".class")
-	if logical == "" {
+	base := strings.TrimSuffix(filepath.Base(strings.ToLower(clean)), ".class")
+	if base == "" || logical == "" {
+		return "", 0, false, false
+	}
+	isMeta = base == "module-info" || base == "package-info"
+	return logical, release, isMeta, true
+}
+
+// parseClassEntryName extracts the logical internal class name and MR-JAR
+// release number from a ZIP entry path. Handles standard JARs, Multi-Release
+// JARs (META-INF/versions/<N>/...), Spring Boot/WAR trees (BOOT-INF/classes/,
+// WEB-INF/classes/), and JMOD archives (classes/...).
+func parseClassEntryName(name string, stripJMODPrefix bool) (logical string, release int, ok bool) {
+	logical, release, isMeta, ok := parseAnyClassEntryName(name, stripJMODPrefix)
+	if !ok || isMeta {
 		return "", 0, false
 	}
 	return logical, release, true
