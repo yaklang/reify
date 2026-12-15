@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -384,5 +386,206 @@ func TestCILMethodBodyDecodeGenericsOverflowAndTryFinally(t *testing.T) {
 	}
 	if len(disRep.Instructions) < 15 {
 		t.Fatalf("expected >=15 CIL instructions, got %d", len(disRep.Instructions))
+	}
+}
+
+// TestCILRealDotNetCompileDecompileRecompileL2 compiles a real C# assembly with
+// branches, checked overflow arithmetic, generic calls, and try/finally using
+// the installed .NET SDK, decompiles it with reify's CIL backend, recompiles
+// the decompiled C# source, and asserts identical runtime outputs and
+// OverflowException + finally side effects.
+func TestCILRealDotNetCompileDecompileRecompileL2(t *testing.T) {
+	dotnetBin, err := exec.LookPath("dotnet")
+	if err != nil {
+		t.Skip("dotnet SDK not installed; skipping real .NET recompile L2 equivalence test")
+	}
+	// Detect installed TargetFramework major (e.g. net8.0, net9.0, net10.0).
+	verOut, err := exec.Command(dotnetBin, "--version").CombinedOutput()
+	if err != nil {
+		t.Skipf("dotnet --version failed: %v", err)
+	}
+	verStr := strings.TrimSpace(string(verOut))
+	major := strings.SplitN(verStr, ".", 2)[0]
+	if major == "" {
+		t.Skipf("unexpected dotnet version %q", verStr)
+	}
+	tfm := "net" + major + ".0"
+
+	root := t.TempDir()
+	origDir := filepath.Join(root, "orig")
+	if err := os.MkdirAll(origDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origCsproj := fmt.Sprintf(`<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>%s</TargetFramework>
+    <Optimize>true</Optimize>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+</Project>
+`, tfm)
+	origCS := `using System;
+using System.Runtime.CompilerServices;
+
+namespace Demo.App
+{
+    public static class Program
+    {
+        public static int CleanupCount;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static T Identity<T>(T x)
+        {
+            return x;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int CheckedBranchAndFinally(int a, int b)
+        {
+            int res = 0;
+            try
+            {
+                if (a > b)
+                {
+                    res = Identity<int>(checked(a + b));
+                }
+                else
+                {
+                    res = checked(a - b);
+                }
+            }
+            finally
+            {
+                CleanupCount = CleanupCount + 1;
+            }
+            return res;
+        }
+
+        public static void Main()
+        {
+            int r1 = CheckedBranchAndFinally(10, 5);
+            int c1 = CleanupCount;
+            int r2 = CheckedBranchAndFinally(5, 12);
+            int c2 = CleanupCount;
+            string ovf = "none";
+            try
+            {
+                CheckedBranchAndFinally(int.MaxValue, 1);
+            }
+            catch (OverflowException)
+            {
+                ovf = "overflow";
+            }
+            int c3 = CleanupCount;
+            Console.WriteLine($"{r1},{c1}|{r2},{c2}|{ovf},{c3}");
+        }
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(origDir, "Orig.csproj"), []byte(origCsproj), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(origDir, "Program.cs"), []byte(origCS), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	buildOrig := exec.Command(dotnetBin, "build", "-c", "Release", "--nologo", "-v", "q")
+	buildOrig.Dir = origDir
+	if out, err := buildOrig.CombinedOutput(); err != nil {
+		t.Fatalf("dotnet build orig failed: %v\n%s", err, string(out))
+	}
+	dllPath := filepath.Join(origDir, "bin", "Release", tfm, "Orig.dll")
+	origRunOut, err := exec.Command(dotnetBin, dllPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("dotnet run orig failed: %v\n%s", err, string(origRunOut))
+	}
+	wantOut := strings.TrimSpace(string(origRunOut))
+	if wantOut != "15,1|-7,2|overflow,3" {
+		t.Fatalf("unexpected original .NET output %q, want 15,1|-7,2|overflow,3", wantOut)
+	}
+
+	// Decompile BOTH Identity and CheckedBranchAndFinally from the real Roslyn DLL!
+	ctx := context.Background()
+	idRep, err := Lift(ctx, dllPath, "source", Options{Function: "Identity"})
+	if err != nil || !idRep.OK {
+		t.Fatalf("reify dotnet Lift(Identity) failed: err=%v rep=%+v", err, idRep)
+	}
+	fnRep, err := Lift(ctx, dllPath, "all", Options{Function: "CheckedBranchAndFinally"})
+	if err != nil || !fnRep.OK {
+		t.Fatalf("reify dotnet Lift(CheckedBranchAndFinally) failed: err=%v rep=%+v", err, fnRep)
+	}
+	if !strings.Contains(fnRep.Source, "checked(") || !strings.Contains(fnRep.Source, "finally") {
+		t.Fatalf("decompiled Roslyn CIL missing checked/finally:\n%s", fnRep.Source)
+	}
+
+	// Convert standalone qualified method headers (`Demo.App.Program.Foo`) into class member declarations
+	// inside namespace Demo.App { public static class Program { ... } }, preserving call sites as-is!
+	stripDeclPrefix := func(src string) string {
+		lines := strings.Split(src, "\n")
+		if len(lines) > 0 {
+			lines[0] = strings.Replace(lines[0], "Demo.App.Program.", "", 1)
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	recompDir := filepath.Join(root, "recomp")
+	if err := os.MkdirAll(recompDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	recompCS := fmt.Sprintf(`using System;
+
+namespace Demo.App
+{
+    public static class Program
+    {
+        public static int CleanupCount;
+
+%s
+
+%s
+
+        public static void Main()
+        {
+            int r1 = CheckedBranchAndFinally(10, 5);
+            int c1 = CleanupCount;
+            int r2 = CheckedBranchAndFinally(5, 12);
+            int c2 = CleanupCount;
+            string ovf = "none";
+            try
+            {
+                CheckedBranchAndFinally(int.MaxValue, 1);
+            }
+            catch (OverflowException)
+            {
+                ovf = "overflow";
+            }
+            int c3 = CleanupCount;
+            Console.WriteLine($"{r1},{c1}|{r2},{c2}|{ovf},{c3}");
+        }
+    }
+}
+`, stripDeclPrefix(idRep.Source), stripDeclPrefix(fnRep.Source))
+
+	if err := os.WriteFile(filepath.Join(recompDir, "Recomp.csproj"), []byte(origCsproj), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(recompDir, "Program.cs"), []byte(recompCS), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	buildRecomp := exec.Command(dotnetBin, "build", "-c", "Release", "--nologo", "-v", "q")
+	buildRecomp.Dir = recompDir
+	if out, err := buildRecomp.CombinedOutput(); err != nil {
+		t.Fatalf("dotnet build recompiled C# failed: %v\n%s\nDecompiled C#:\n%s", err, string(out), recompCS)
+	}
+	recompDll := filepath.Join(recompDir, "bin", "Release", tfm, "Recomp.dll")
+	recompRunOut, err := exec.Command(dotnetBin, recompDll).CombinedOutput()
+	if err != nil {
+		t.Fatalf("dotnet run recompiled failed: %v\n%s", err, string(recompRunOut))
+	}
+	gotOut := strings.TrimSpace(string(recompRunOut))
+	if gotOut != wantOut {
+		t.Fatalf("recompiled .NET output=%q, want %q\nDecompiled C#:\n%s", gotOut, wantOut, recompCS)
 	}
 }

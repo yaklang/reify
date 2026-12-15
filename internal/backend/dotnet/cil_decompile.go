@@ -794,10 +794,51 @@ func (lm *liftedCILMethod) renderSSA() string {
 	return sb.String()
 }
 
+func isCSIdentChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func (lm *liftedCILMethod) resolveGenericType(typ string) string {
+	gps := lm.body.GenericParams
+	if len(gps) == 0 {
+		return typ
+	}
+	for i := len(gps) - 1; i >= 0; i-- {
+		if gps[i] == "" {
+			continue
+		}
+		tok := fmt.Sprintf("M%d", i)
+		if !strings.Contains(typ, tok) {
+			continue
+		}
+		var sb strings.Builder
+		for pos := 0; pos < len(typ); {
+			idx := strings.Index(typ[pos:], tok)
+			if idx < 0 {
+				sb.WriteString(typ[pos:])
+				break
+			}
+			abs := pos + idx
+			beforeOK := abs == 0 || !isCSIdentChar(typ[abs-1])
+			after := abs + len(tok)
+			afterOK := after == len(typ) || !isCSIdentChar(typ[after])
+			sb.WriteString(typ[pos:abs])
+			if beforeOK && afterOK {
+				sb.WriteString(gps[i])
+			} else {
+				sb.WriteString(tok)
+			}
+			pos = after
+		}
+		typ = sb.String()
+	}
+	return typ
+}
+
 func (lm *liftedCILMethod) signatureHeader() string {
 	m := lm.body.Method
 	sig := lm.body.Signature
-	ret := sig.returnType
+	ret := lm.resolveGenericType(sig.returnType)
 	if ret == "" {
 		ret = "void"
 	}
@@ -815,7 +856,7 @@ func (lm *liftedCILMethod) signatureHeader() string {
 	} else if sig.genericCnt > 0 {
 		gp := make([]string, sig.genericCnt)
 		for i := range gp {
-			gp[i] = fmt.Sprintf("T%d", i)
+			gp[i] = fmt.Sprintf("M%d", i)
 		}
 		gen = "<" + strings.Join(gp, ", ") + ">"
 	}
@@ -825,7 +866,7 @@ func (lm *liftedCILMethod) signatureHeader() string {
 		if i < len(lm.body.ParamNames) && lm.body.ParamNames[i] != "" {
 			pName = lm.body.ParamNames[i]
 		}
-		params[i] = pt + " " + pName
+		params[i] = lm.resolveGenericType(pt) + " " + pName
 	}
 	return fmt.Sprintf("%s%s %s%s(%s)", mod, ret, name, gen, strings.Join(params, ", "))
 }
@@ -844,7 +885,7 @@ func (lm *liftedCILMethod) renderCSharp() string {
 	for i := 0; i < maxLoc; i++ {
 		lt := "int"
 		if i < len(lm.body.LocalTypes) && lm.body.LocalTypes[i] != "" {
-			lt = lm.body.LocalTypes[i]
+			lt = lm.resolveGenericType(lm.body.LocalTypes[i])
 		}
 		fmt.Fprintf(&sb, "    %s loc%d = default;\n", lt, i)
 	}
@@ -869,6 +910,9 @@ func (lm *liftedCILMethod) renderCSharp() string {
 		}
 		if b.termJump >= 0 && b.termJump != b.id+1 {
 			needsLabel[b.termJump] = true
+		}
+		if b.isLeave && b.leaveTgt >= 0 {
+			needsLabel[b.leaveTgt] = true
 		}
 		if b.termSwitch != nil {
 			for _, t := range b.termSwitch.targets {
@@ -934,6 +978,8 @@ func (lm *liftedCILMethod) renderCSharp() string {
 				fmt.Fprintf(&sb, "%s    default: goto IL_%04x;\n", pad(), lm.blocks[b.termSwitch.defTgt].startOff)
 			}
 			fmt.Fprintf(&sb, "%s}\n", pad())
+		case b.isLeave && b.leaveTgt >= 0:
+			fmt.Fprintf(&sb, "%sgoto IL_%04x;\n", pad(), lm.blocks[b.leaveTgt].startOff)
 		case b.termJump >= 0 && b.termJump != i+1:
 			fmt.Fprintf(&sb, "%sgoto IL_%04x;\n", pad(), lm.blocks[b.termJump].startOff)
 		}
