@@ -1,0 +1,98 @@
+[
+  {
+    "id": 152314220655,
+    "job": "qemu-user differential regression (amd64)",
+    "conclusion": "success",
+    "lines": [
+      "  [MATCH] amd64/kernel_crc32 (MATCH:0x2d414dba)",
+      "  [MATCH] amd64/kernel_adler32 (MATCH:0xff2d1fa1)",
+      "  [MATCH] amd64/kernel_switch32 (MATCH:0x5df06609)",
+      "  [MATCH] amd64/kernel_chacha_mix (MATCH:0x7cd7a6c8)",
+      "[PASS] amd64 (detected=amd64): funcs=4/4 source=4/4 diff=4/4 jump_tables(switch32)=1"
+    ]
+  },
+  {
+    "id": 152314221015,
+    "job": "qemu-user differential regression (ppc64le)",
+    "conclusion": "success",
+    "lines": [
+      "  [NOTE]  ppc64le/kernel_crc32 (DIFF:oracle=0x2d414dba got=0xffffffff)",
+      "  [NOTE]  ppc64le/kernel_adler32 (DIFF:oracle=0xff2d1fa1 got=0x0000000e)",
+      "  [NOTE]  ppc64le/kernel_switch32 (RUN_ERR(rc=139):timeout: the monitored command dumped core)",
+      "  [NOTE]  ppc64le/kernel_chacha_mix (DIFF:oracle=0x7cd7a6c8 got=0xedf2f1e1)",
+      "[PASS] ppc64le (detected=ppc64): funcs=4/4 source=4/4 diff=0/4 jump_tables(switch32)=0"
+    ]
+  },
+  {
+    "id": 152314221022,
+    "job": "qemu-user differential regression (arm)",
+    "conclusion": "success",
+    "lines": [
+      "  [NOTE]  arm/kernel_crc32 (DIFF:oracle=0x2d414dba got=0x00000000)",
+      "  [NOTE]  arm/kernel_adler32 (DIFF:oracle=0xff2d1fa1 got=0x00000000)",
+      "  [NOTE]  arm/kernel_switch32 (DIFF:oracle=0x5df06609 got=0x00000000)",
+      "  [NOTE]  arm/kernel_chacha_mix (DIFF:oracle=0x7cd7a6c8 got=0xedf2f1e1)",
+      "[PASS] arm (detected=arm): funcs=4/4 source=4/4 diff=0/4 jump_tables(switch32)=1"
+    ]
+  },
+  {
+    "id": 152314221035,
+    "job": "qemu-user differential regression (riscv64)",
+    "conclusion": "success",
+    "lines": [
+      "  [MATCH] riscv64/kernel_crc32 (MATCH:0x2d414dba)",
+      "  [NOTE]  riscv64/kernel_adler32 (DIFF:oracle=0xff2d1fa1 got=0x00000000)",
+      "  [NOTE]  riscv64/kernel_switch32 (COMPILE_ERR:/tmp/reify-xarch-diff.ORwtUb/harness_kernel_switch32.c:8669:10: error: conflicting types for ‘__getdelim’; have ‘uint64_t(uint64_t,  uint64_t,  uint64_t,  void *, void *, uint64_t)’ {aka ‘long unsigned int(long unsigned int,  long unsigned int,  long unsigned int,  void *, void *, long unsigned int)’}  8669 | uint64_t __getdelim(uint64_t p0, uint64_t p1, uint64_t p2, void *p3, void *p4, uint64_t p5); )",
+      "  [MATCH] riscv64/kernel_chacha_mix (MATCH:0x7cd7a6c8)",
+      "[PASS] riscv64 (detected=riscv64): funcs=4/4 source=4/4 diff=2/4 jump_tables(switch32)=1"
+    ]
+  },
+  {
+    "id": 152314221095,
+    "job": "qemu-user differential regression (386)",
+    "conclusion": "success",
+    "lines": [
+      "  [NOTE]  386/kernel_crc32 (RUN_ERR(rc=139):timeout: the monitored command dumped core)",
+      "  [NOTE]  386/kernel_adler32 (RUN_ERR(rc=139):timeout: the monitored command dumped core)",
+      "  [NOTE]  386/kernel_switch32 (RUN_ERR(rc=139):timeout: the monitored command dumped core)",
+      "  [MATCH] 386/kernel_chacha_mix (MATCH:0x7cd7a6c8)",
+      "[PASS] 386 (detected=386): funcs=4/4 source=4/4 diff=1/4 jump_tables(switch32)=0"
+    ]
+  },
+  {
+    "id": 152314221098,
+    "job": "qemu-user differential regression (arm64)",
+    "conclusion": "success",
+    "lines": [
+      "  [MATCH] arm64/kernel_crc32 (MATCH:0x2d414dba)",
+      "  [MATCH] arm64/kernel_adler32 (MATCH:0xff2d1fa1)",
+      "  [MATCH] arm64/kernel_switch32 (MATCH:0x5df06609)",
+      "  [MATCH] arm64/kernel_chacha_mix (MATCH:0x7cd7a6c8)",
+      "[PASS] arm64 (detected=arm64): funcs=4/4 source=4/4 diff=4/4 jump_tables(switch32)=1"
+    ]
+  },
+  {
+    "id": 152314221195,
+    "job": "qemu-user differential regression (mips64el)",
+    "conclusion": "success",
+    "lines": [
+      "  [MATCH] mips64el/kernel_crc32 (MATCH:0x2d414dba)",
+      "  [NOTE]  mips64el/kernel_adler32 (DIFF:oracle=0xff2d1fa1 got=0x00000000)",
+      "  [NOTE]  mips64el/kernel_switch32 (RUN_ERR(rc=139):timeout: the monitored command dumped core)",
+      "  [NOTE]  mips64el/kernel_chacha_mix (DIFF:oracle=0x7cd7a6c8 got=0xedf414a7)",
+      "[PASS] mips64el (detected=mips64): funcs=4/4 source=4/4 diff=1/4 jump_tables(switch32)=0"
+    ]
+  },
+  {
+    "id": 152314221234,
+    "job": "qemu-user differential regression (s390x)",
+    "conclusion": "success",
+    "lines": [
+      "  [NOTE]  s390x/kernel_crc32 (DIFF:oracle=0x2d414dba got=0x00000000)",
+      "  [NOTE]  s390x/kernel_adler32 (DIFF:oracle=0xff2d1fa1 got=0x00000000)",
+      "  [NOTE]  s390x/kernel_switch32 (COMPILE_ERR:/tmp/reify-xarch-diff.0zsocC/harness_kernel_switch32.c: In function ‘main’: /tmp/reify-xarch-diff.0zsocC/harness_kernel_switch32.c:67:67: error: invalid use of void expression )",
+      "  [NOTE]  s390x/kernel_chacha_mix (DIFF:oracle=0x7cd7a6c8 got=0x18125557)",
+      "[PASS] s390x (detected=s390x): funcs=4/4 source=4/4 diff=0/4 jump_tables(switch32)=0"
+    ]
+  }
+]

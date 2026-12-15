@@ -413,9 +413,74 @@ func (a *assembly) resolveCallSig(tok uint32) (name string, sig methodSig) {
 	case 0x2b: // MethodSpec
 		if row >= 1 && row <= len(a.methodSpecs) {
 			_, sig = a.resolveCallSig(a.methodSpecs[row-1].methodToken)
+			if instArgs := a.parseMethodSpecArgs(a.methodSpecs[row-1].instBlob); len(instArgs) > 0 {
+				sig.returnType = substituteGenericTokens(sig.returnType, "M", instArgs)
+				params := make([]string, len(sig.paramTypes))
+				for i, pt := range sig.paramTypes {
+					params[i] = substituteGenericTokens(pt, "M", instArgs)
+				}
+				sig.paramTypes = params
+			}
 		}
 	}
 	return name, sig
+}
+
+func (a *assembly) resolveFieldType(tok uint32) string {
+	tbl := tok >> 24
+	row := int(tok & 0x00ffffff)
+	var blobIdx uint32
+	switch tbl {
+	case 0x04: // Field
+		if row >= 1 && row <= len(a.fields) {
+			blobIdx = a.fields[row-1].sig
+		}
+	case 0x0a: // MemberRef
+		if row >= 1 && row <= len(a.memberRefs) {
+			blobIdx = a.memberRefs[row-1].sig
+		}
+	}
+	blob := a.readBlob(blobIdx)
+	if len(blob) >= 2 && blob[0] == 0x06 { // FIELD = 0x06
+		return a.parseTypeSig(&sigReader{data: blob[1:]}, 0)
+	}
+	return "object"
+}
+
+func substituteGenericTokens(typ, prefix string, args []string) string {
+	if len(args) == 0 || typ == "" {
+		return typ
+	}
+	for i := len(args) - 1; i >= 0; i-- {
+		if args[i] == "" {
+			continue
+		}
+		tok := fmt.Sprintf("%s%d", prefix, i)
+		if !strings.Contains(typ, tok) {
+			continue
+		}
+		var sb strings.Builder
+		for pos := 0; pos < len(typ); {
+			idx := strings.Index(typ[pos:], tok)
+			if idx < 0 {
+				sb.WriteString(typ[pos:])
+				break
+			}
+			abs := pos + idx
+			beforeOK := abs == 0 || !isCSIdentChar(typ[abs-1])
+			after := abs + len(tok)
+			afterOK := after == len(typ) || !isCSIdentChar(typ[after])
+			sb.WriteString(typ[pos:abs])
+			if beforeOK && afterOK {
+				sb.WriteString(args[i])
+			} else {
+				sb.WriteString(tok)
+			}
+			pos = after
+		}
+		typ = sb.String()
+	}
+	return typ
 }
 
 func (a *assembly) methodParamNames(methodIdx int, paramCount int) []string {

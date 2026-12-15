@@ -1,0 +1,560 @@
+{
+  "schema_version": 1,
+  "policy": {
+    "forbid_same_pr_relaxation": true,
+    "note_to_pass_forbidden": true,
+    "legacy_pass_invalid_for_downstream": true,
+    "report_channels": [
+      "no_new_regression",
+      "all_semantic_pass"
+    ],
+    "description": "Frozen CI-01 cross-arch differential baseline. PR CI evaluates candidates against the protected base branch copy of this baseline and scripts/cross_arch_gate.py; same-PR relaxation of frozen matches, fingerprints, or review dates is forbidden. When a CI-02 item is fixed and verified with regression tests, remove its entry from known_failures and promote (arch, function) into frozen_matches so replaying the old failure is rejected."
+  },
+  "snapshot": {
+    "run_id": "49478001407",
+    "run_url": "https://github.com/yaklang/reify/actions/runs/49478001407",
+    "csv_file": "historical_49478001407.csv",
+    "csv_sha256": "18bff66194d22378be2f9835b75ebe5ddcf2b4bb5be53cc494c98157d894fe7f",
+    "json_file": "historical_49478001407.json",
+    "counts": {
+      "total": 32,
+      "match": 12,
+      "diff": 13,
+      "run_err_rc139": 5,
+      "compile_err": 2
+    },
+    "scope_note": "Describes only the 4 fixed legacy benchmark inputs across 8 architectures; do not extrapolate to overall decompilation accuracy."
+  },
+  "arches": {
+    "amd64": {
+      "bits": 64,
+      "byte_order": "little",
+      "elf_class": "ELFCLASS64",
+      "elf_data": "ELFDATA2LSB",
+      "elf_machine": "EM_X86_64",
+      "detect_aliases": [
+        "amd64",
+        "x86_64"
+      ]
+    },
+    "arm64": {
+      "bits": 64,
+      "byte_order": "little",
+      "elf_class": "ELFCLASS64",
+      "elf_data": "ELFDATA2LSB",
+      "elf_machine": "EM_AARCH64",
+      "detect_aliases": [
+        "arm64",
+        "aarch64"
+      ]
+    },
+    "386": {
+      "bits": 32,
+      "byte_order": "little",
+      "elf_class": "ELFCLASS32",
+      "elf_data": "ELFDATA2LSB",
+      "elf_machine": "EM_386",
+      "detect_aliases": [
+        "386",
+        "i386",
+        "x86"
+      ]
+    },
+    "arm": {
+      "bits": 32,
+      "byte_order": "little",
+      "elf_class": "ELFCLASS32",
+      "elf_data": "ELFDATA2LSB",
+      "elf_machine": "EM_ARM",
+      "detect_aliases": [
+        "arm",
+        "arm32"
+      ]
+    },
+    "riscv64": {
+      "bits": 64,
+      "byte_order": "little",
+      "elf_class": "ELFCLASS64",
+      "elf_data": "ELFDATA2LSB",
+      "elf_machine": "EM_RISCV",
+      "detect_aliases": [
+        "riscv64"
+      ]
+    },
+    "mips64el": {
+      "bits": 64,
+      "byte_order": "little",
+      "elf_class": "ELFCLASS64",
+      "elf_data": "ELFDATA2LSB",
+      "elf_machine": "EM_MIPS",
+      "detect_aliases": [
+        "mips64el",
+        "mips64"
+      ]
+    },
+    "ppc64le": {
+      "bits": 64,
+      "byte_order": "little",
+      "elf_class": "ELFCLASS64",
+      "elf_data": "ELFDATA2LSB",
+      "elf_machine": "EM_PPC64",
+      "detect_aliases": [
+        "ppc64le",
+        "ppc64"
+      ]
+    },
+    "s390x": {
+      "bits": 64,
+      "byte_order": "big",
+      "elf_class": "ELFCLASS64",
+      "elf_data": "ELFDATA2MSB",
+      "elf_machine": "EM_S390",
+      "detect_aliases": [
+        "s390x"
+      ]
+    }
+  },
+  "functions": {
+    "kernel_crc32": "0x2d414dba",
+    "kernel_adler32": "0xff2d1fa1",
+    "kernel_switch32": "0x5df06609",
+    "kernel_chacha_mix": "0x7cd7a6c8"
+  },
+  "frozen_matches": [
+    {
+      "arch": "amd64",
+      "function": "kernel_crc32",
+      "expected": "0x2d414dba",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655"
+    },
+    {
+      "arch": "amd64",
+      "function": "kernel_adler32",
+      "expected": "0xff2d1fa1",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655"
+    },
+    {
+      "arch": "amd64",
+      "function": "kernel_switch32",
+      "expected": "0x5df06609",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655"
+    },
+    {
+      "arch": "amd64",
+      "function": "kernel_chacha_mix",
+      "expected": "0x7cd7a6c8",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314220655"
+    },
+    {
+      "arch": "arm64",
+      "function": "kernel_crc32",
+      "expected": "0x2d414dba",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098"
+    },
+    {
+      "arch": "arm64",
+      "function": "kernel_adler32",
+      "expected": "0xff2d1fa1",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098"
+    },
+    {
+      "arch": "arm64",
+      "function": "kernel_switch32",
+      "expected": "0x5df06609",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098"
+    },
+    {
+      "arch": "arm64",
+      "function": "kernel_chacha_mix",
+      "expected": "0x7cd7a6c8",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221098"
+    },
+    {
+      "arch": "386",
+      "function": "kernel_chacha_mix",
+      "expected": "0x7cd7a6c8",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095"
+    },
+    {
+      "arch": "riscv64",
+      "function": "kernel_crc32",
+      "expected": "0x2d414dba",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035"
+    },
+    {
+      "arch": "riscv64",
+      "function": "kernel_chacha_mix",
+      "expected": "0x7cd7a6c8",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035"
+    },
+    {
+      "arch": "mips64el",
+      "function": "kernel_crc32",
+      "expected": "0x2d414dba",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195"
+    }
+  ],
+  "known_failures": [
+    {
+      "id": "X01",
+      "ticket": "CI-02#X01",
+      "arch": "riscv64",
+      "function": "kernel_switch32",
+      "category": "compile_err",
+      "stage": "host_compile",
+      "legacy_status": "COMPILE_ERR",
+      "raw_rc": 1,
+      "expected": "0x5df06609",
+      "got": null,
+      "fingerprint": "COMPILE_ERR:/tmp/RUN/harness_kernel_switch32.c:8669:10: error: conflicting types for ‘__getdelim’; have ‘uint64_t(uint64_t,  uint64_t,  uint64_t,  void *, void *, uint64_t)’ {aka ‘long unsigned int(long unsigned int,  long unsigned int,  long unsigned int,  void *, void *, long unsigned int)’}  8669 | uint64_t __getdelim(uint64_t p0, uint64_t p1, uint64_t p2, void *p3, void *p4, uint64_t p5); ",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Exported symbol scope, declaration deduplication, and headers"
+    },
+    {
+      "id": "X02",
+      "ticket": "CI-02#X02",
+      "arch": "s390x",
+      "function": "kernel_switch32",
+      "category": "compile_err",
+      "stage": "host_compile",
+      "legacy_status": "COMPILE_ERR",
+      "raw_rc": 1,
+      "expected": "0x5df06609",
+      "got": null,
+      "fingerprint": "COMPILE_ERR:/tmp/RUN/harness_kernel_switch32.c: In function ‘main’: /tmp/RUN/harness_kernel_switch32.c:67:67: error: invalid use of void expression ",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234",
+      "allow_known_jt_missing": true,
+      "investigation_hint": "Return type, return register, and wrapper signature"
+    },
+    {
+      "id": "X03",
+      "ticket": "CI-02#X03",
+      "arch": "386",
+      "function": "kernel_crc32",
+      "category": "signal",
+      "stage": "host_run",
+      "legacy_status": "RUN_ERR(rc=139)",
+      "raw_rc": 139,
+      "expected": "0x2d414dba",
+      "got": null,
+      "fingerprint": "RUN_ERR(rc=139):timeout: the monitored command dumped core",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Target vs host pointer width and stack argument passing"
+    },
+    {
+      "id": "X04",
+      "ticket": "CI-02#X04",
+      "arch": "386",
+      "function": "kernel_adler32",
+      "category": "signal",
+      "stage": "host_run",
+      "legacy_status": "RUN_ERR(rc=139)",
+      "raw_rc": 139,
+      "expected": "0xff2d1fa1",
+      "got": null,
+      "fingerprint": "RUN_ERR(rc=139):timeout: the monitored command dumped core",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Target vs host pointer width and stack argument passing (len 0, 1)"
+    },
+    {
+      "id": "X05",
+      "ticket": "CI-02#X05",
+      "arch": "386",
+      "function": "kernel_switch32",
+      "category": "signal",
+      "stage": "host_run",
+      "legacy_status": "RUN_ERR(rc=139)",
+      "raw_rc": 139,
+      "expected": "0x5df06609",
+      "got": null,
+      "fingerprint": "RUN_ERR(rc=139):timeout: the monitored command dumped core",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221095",
+      "allow_known_jt_missing": true,
+      "investigation_hint": "Single op minimization, dispatch table, and entry"
+    },
+    {
+      "id": "X06",
+      "ticket": "CI-02#X06",
+      "arch": "mips64el",
+      "function": "kernel_switch32",
+      "category": "signal",
+      "stage": "host_run",
+      "legacy_status": "RUN_ERR(rc=139)",
+      "raw_rc": 139,
+      "expected": "0x5df06609",
+      "got": null,
+      "fingerprint": "RUN_ERR(rc=139):timeout: the monitored command dumped core",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195",
+      "allow_known_jt_missing": true,
+      "investigation_hint": "Jump target, delay slot, and table address"
+    },
+    {
+      "id": "X07",
+      "ticket": "CI-02#X07",
+      "arch": "ppc64le",
+      "function": "kernel_switch32",
+      "category": "signal",
+      "stage": "host_run",
+      "legacy_status": "RUN_ERR(rc=139)",
+      "raw_rc": 139,
+      "expected": "0x5df06609",
+      "got": null,
+      "fingerprint": "RUN_ERR(rc=139):timeout: the monitored command dumped core",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015",
+      "allow_known_jt_missing": true,
+      "investigation_hint": "Target address, base register, and indirect branch"
+    },
+    {
+      "id": "X08",
+      "ticket": "CI-02#X08",
+      "arch": "arm",
+      "function": "kernel_crc32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x2d414dba",
+      "got": "0x00000000",
+      "fingerprint": "DIFF:oracle=0x2d414dba got=0x00000000",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Initial value, empty input, and return register"
+    },
+    {
+      "id": "X09",
+      "ticket": "CI-02#X09",
+      "arch": "arm",
+      "function": "kernel_adler32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0xff2d1fa1",
+      "got": "0x00000000",
+      "fingerprint": "DIFF:oracle=0xff2d1fa1 got=0x00000000",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "First-byte load and loop-header PHI merge"
+    },
+    {
+      "id": "X10",
+      "ticket": "CI-02#X10",
+      "arch": "arm",
+      "function": "kernel_switch32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x5df06609",
+      "got": "0x00000000",
+      "fingerprint": "DIFF:oracle=0x5df06609 got=0x00000000",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Case entry and default edge"
+    },
+    {
+      "id": "X11",
+      "ticket": "CI-02#X11",
+      "arch": "arm",
+      "function": "kernel_chacha_mix",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x7cd7a6c8",
+      "got": "0xedf2f1e1",
+      "fingerprint": "DIFF:oracle=0x7cd7a6c8 got=0xedf2f1e1",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221022",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Rotates, parameter mapping, and backedge"
+    },
+    {
+      "id": "X12",
+      "ticket": "CI-02#X12",
+      "arch": "riscv64",
+      "function": "kernel_adler32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0xff2d1fa1",
+      "got": "0x00000000",
+      "fingerprint": "DIFF:oracle=0xff2d1fa1 got=0x00000000",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221035",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Narrow integer extension and unsigned remainder"
+    },
+    {
+      "id": "X13",
+      "ticket": "CI-02#X13",
+      "arch": "mips64el",
+      "function": "kernel_adler32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0xff2d1fa1",
+      "got": "0x00000000",
+      "fingerprint": "DIFF:oracle=0xff2d1fa1 got=0x00000000",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Loop branch, delay slot, and length"
+    },
+    {
+      "id": "X14",
+      "ticket": "CI-02#X14",
+      "arch": "mips64el",
+      "function": "kernel_chacha_mix",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x7cd7a6c8",
+      "got": "0xedf414a7",
+      "fingerprint": "DIFF:oracle=0x7cd7a6c8 got=0xedf414a7",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221195",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "32-bit arithmetic and truncation positions"
+    },
+    {
+      "id": "X15",
+      "ticket": "CI-02#X15",
+      "arch": "ppc64le",
+      "function": "kernel_crc32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x2d414dba",
+      "got": "0xffffffff",
+      "fingerprint": "DIFF:oracle=0x2d414dba got=0xffffffff",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "First-iteration entry condition and bitwise inversion"
+    },
+    {
+      "id": "X16",
+      "ticket": "CI-02#X16",
+      "arch": "ppc64le",
+      "function": "kernel_adler32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0xff2d1fa1",
+      "got": "0x0000000e",
+      "fingerprint": "DIFF:oracle=0xff2d1fa1 got=0x0000000e",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Per-iteration accumulation and exit condition"
+    },
+    {
+      "id": "X17",
+      "ticket": "CI-02#X17",
+      "arch": "ppc64le",
+      "function": "kernel_chacha_mix",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x7cd7a6c8",
+      "got": "0xedf2f1e1",
+      "fingerprint": "DIFF:oracle=0x7cd7a6c8 got=0xedf2f1e1",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221015",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Rotate mask and loop count"
+    },
+    {
+      "id": "X18",
+      "ticket": "CI-02#X18",
+      "arch": "s390x",
+      "function": "kernel_crc32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x2d414dba",
+      "got": "0x00000000",
+      "fingerprint": "DIFF:oracle=0x2d414dba got=0x00000000",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Big-endian layout and byte load"
+    },
+    {
+      "id": "X19",
+      "ticket": "CI-02#X19",
+      "arch": "s390x",
+      "function": "kernel_adler32",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0xff2d1fa1",
+      "got": "0x00000000",
+      "fingerprint": "DIFF:oracle=0xff2d1fa1 got=0x00000000",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Big-endian layout, length, and return value"
+    },
+    {
+      "id": "X20",
+      "ticket": "CI-02#X20",
+      "arch": "s390x",
+      "function": "kernel_chacha_mix",
+      "category": "diff",
+      "stage": "diff_compare",
+      "legacy_status": "DIFF",
+      "raw_rc": 0,
+      "expected": "0x7cd7a6c8",
+      "got": "0x18125557",
+      "fingerprint": "DIFF:oracle=0x7cd7a6c8 got=0x18125557",
+      "owner": "reify-native-correctness",
+      "review_date": "2027-06-30",
+      "evidence_url": "https://github.com/yaklang/reify/actions/runs/49478001407/job/152314221234",
+      "allow_known_jt_missing": false,
+      "investigation_hint": "Sub-register writeback and logical shift"
+    }
+  ],
+  "resolved_history": []
+}
