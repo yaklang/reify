@@ -6,12 +6,11 @@ go 1.25.0
 // the main module must repeat it.
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 
-// yaklang's latest release tag does not include core/structrecover yet.
-// Pin the last commit of PR #5704 (feat/reify/binary-decompiler) until it lands.
+// Pin the commit of yaklang PR #5718 (fix/v0.4.0-ga-convergence) until it lands.
 require (
 	github.com/itchyny/gojq v0.12.8
-	github.com/yaklang/javajive v1.4.1-0.20261214110013-7f91229d2ead
-	github.com/yaklang/yaklang v1.4.9-beta9.0.20261214114531-24cbe67c5248
+	github.com/yaklang/javajive v1.4.1
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261215035910-a6a072601d1e
 )
 
 require (

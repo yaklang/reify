@@ -27,6 +27,14 @@ type Options struct {
 	Timeout time.Duration
 	// Format forces a native loader.
 	Format string
+	// Arch, Bits, TargetEndian, BaseAddr, HasBaseAddr and TargetMode supply
+	// explicit target metadata for headerless firmware loaders (raw, ihex, srec).
+	Arch         string
+	Bits         int
+	TargetEndian string
+	BaseAddr     uint64
+	HasBaseAddr  bool
+	TargetMode   string
 	// MaxSymbols caps the symbol list. 0 keeps the default of 500; -1 means no
 	// cap.
 	MaxSymbols int
@@ -222,6 +230,77 @@ type Progress struct {
 	ElapsedMS int64
 }
 
+func normalizeForcedFormat(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "rawbin", "bin":
+		return "raw"
+	case "hex", "intelhex", "intel-hex":
+		return "ihex"
+	case "srecord", "s-record", "mot":
+		return "srec"
+	case "wasm32":
+		return "wasm"
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+}
+
+func classifyInput(ctx context.Context, path string, o Options) (detect.Info, Options, string, error) {
+	o = mergeCacheOptions(ctx, o)
+	if o.Bits != 0 && o.Bits != 16 && o.Bits != 32 && o.Bits != 64 {
+		return detect.Info{Kind: schema.KindUnknown, Format: "unknown"}, o, schema.CodeUsage,
+			fmt.Errorf("invalid --bits %d (want 16, 32, or 64)", o.Bits)
+	}
+	if te := strings.ToLower(strings.TrimSpace(o.TargetEndian)); te != "" {
+		switch te {
+		case "little", "le", "lsb", "big", "be", "msb":
+		default:
+			return detect.Info{Kind: schema.KindUnknown, Format: "unknown"}, o, schema.CodeUsage,
+				fmt.Errorf("invalid --endian %q (want little or big)", o.TargetEndian)
+		}
+	}
+	info, err := detect.Classify(path)
+	if err != nil {
+		return detect.Info{Kind: schema.KindUnknown, Format: "unknown"}, o, schema.CodeBackendFailed, err
+	}
+	if forced := normalizeForcedFormat(o.Format); forced != "" {
+		o.Format = forced
+		if forced == "raw" && strings.TrimSpace(o.Arch) == "" {
+			return detect.Info{Kind: schema.KindNative, Format: "raw"}, o, schema.CodeUsage,
+				fmt.Errorf("raw binary requires explicit target architecture (specify --arch / MCP arch, e.g. --loader raw --arch cortex-m --base-addr 0x08000000)")
+		}
+		return detect.Info{Kind: schema.KindNative, Format: forced}, o, "", nil
+	}
+	if info.Kind == schema.KindUnknown && (o.Arch != "" || o.Bits != 0 || o.TargetEndian != "" || o.HasBaseAddr) {
+		return info, o, schema.CodeUsage,
+			fmt.Errorf("raw binary input carries no container header; explicitly specify --loader raw (or MCP loader=\"raw\") along with --arch")
+	}
+	return info, o, "", nil
+}
+
+func applyNativeLoadOptions(o Options, dst native.Options) native.Options {
+	if dst.Format == "" {
+		dst.Format = o.Format
+	}
+	if dst.Arch == "" {
+		dst.Arch = o.Arch
+	}
+	if dst.Bits == 0 {
+		dst.Bits = o.Bits
+	}
+	if dst.TargetEndian == "" {
+		dst.TargetEndian = o.TargetEndian
+	}
+	if !dst.HasBaseAddr && o.HasBaseAddr {
+		dst.BaseAddr = o.BaseAddr
+		dst.HasBaseAddr = true
+	}
+	if dst.TargetMode == "" {
+		dst.TargetMode = o.TargetMode
+	}
+	return dst
+}
+
 // Detect identifies an input and, for native images, reports symbols and
 // language metadata. Default timeout: 60s.
 func DetectUncached(ctx context.Context, path string, o Options) *schema.Report {
@@ -232,10 +311,10 @@ func DetectUncached(ctx context.Context, path string, o Options) *schema.Report 
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Note != "" {
@@ -248,14 +327,14 @@ func DetectUncached(ctx context.Context, path string, o Options) *schema.Report 
 	switch info.Kind {
 	case schema.KindNative:
 		report.Backend = schema.BackendYaklangReify
-		output, backendErr := native.Detect(runCtx, path, native.Options{
+		output, backendErr := native.Detect(runCtx, path, applyNativeLoadOptions(o, native.Options{
 			Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 			SymbolInclude: o.SymbolInclude, SymbolKind: o.SymbolKind,
 			Debuglink: o.Debuglink, DebugFile: o.DebugFile,
 			DebuglinkVerify: o.DebuglinkVerify,
 			FunctionLimit:   o.FunctionLimit, FunctionOffset: o.FunctionOffset,
 			SkipFunctions: o.SkipFunctions,
-		})
+		}))
 		if output != nil {
 			output.Input = input
 			output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -306,10 +385,10 @@ func StructsUncached(ctx context.Context, path string, o Options) *schema.Report
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -323,7 +402,7 @@ func StructsUncached(ctx context.Context, path string, o Options) *schema.Report
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 10*time.Minute)
 	defer cancel()
 
-	output, backendErr := native.Structs(runCtx, path, native.Options{
+	output, backendErr := native.Structs(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format:        o.Format,
 		MaxSymbols:    o.MaxSymbols,
 		MinFields:     o.MinFields,
@@ -332,7 +411,7 @@ func StructsUncached(ctx context.Context, path string, o Options) *schema.Report
 		Size:          o.Size,
 		Callees:       o.Callees,
 		StructMembers: o.StructMembers,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -384,28 +463,30 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 	var synthesizedAddress, synthesizedSize uint64
 	if o.Address != "" && o.Size == "" {
 		// --addr alone lifts the whole function that contains the address,
-		// matching `reify disasm --addr`.
+		// matching `reify disasm --addr` (native images only; .NET resolves by method RVA/token).
 		input, inputErr := describe(path)
 		report.Input = input
 		if inputErr != nil {
 			return fail(report, schema.CodeInputNotFound, inputErr)
 		}
-		address, size, ownerName, err := native.ResolveFunctionAt(runCtx, path, native.Options{
-			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
-		})
-		if err != nil {
-			report.Input, _ = describe(path)
-			if errors.Is(err, native.ErrAddressNotInFunction) {
-				return fail(report, schema.CodeAddrUnmapped, err)
+		if infoPre, oPre, _, cerr := classifyInput(ctx, path, o); cerr == nil && infoPre.Kind == schema.KindNative {
+			address, size, ownerName, err := native.ResolveFunctionAt(runCtx, path, applyNativeLoadOptions(oPre, native.Options{
+				Format: oPre.Format, Address: o.Address, DebugFile: o.DebugFile,
+			}))
+			if err != nil {
+				report.Input, _ = describe(path)
+				if errors.Is(err, native.ErrAddressNotInFunction) {
+					return fail(report, schema.CodeAddrUnmapped, err)
+				}
+				return fail(report, classify(err), err)
 			}
-			return fail(report, classify(err), err)
+			if ownerName == "" {
+				boundarySynthesized = true
+				synthesizedAddress, synthesizedSize = address, size
+			}
+			o.Address = fmt.Sprintf("0x%x", address)
+			o.Size = fmt.Sprintf("0x%x", size)
 		}
-		if ownerName == "" {
-			boundarySynthesized = true
-			synthesizedAddress, synthesizedSize = address, size
-		}
-		o.Address = fmt.Sprintf("0x%x", address)
-		o.Size = fmt.Sprintf("0x%x", size)
 	} else if o.Size != "" && o.Address == "" {
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--size requires --addr"))
@@ -421,18 +502,33 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind == schema.KindDotNet {
+		report.Backend = schema.BackendDotNet
+		output, backendErr := dotnet.Lift(runCtx, path, o.Mode, dotnet.Options{
+			Function: o.Func, Address: o.Address, Mode: o.Mode,
+		})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = info.Kind, info.Format
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+		return deterministic(report, o)
+	}
 	if info.Kind != schema.KindNative {
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("lift needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
 	}
 
-	output, backendErr := native.Lift(runCtx, path, o.Mode, native.Options{
+	output, backendErr := native.Lift(runCtx, path, o.Mode, applyNativeLoadOptions(o, native.Options{
 		Format:             o.Format,
 		MaxSymbols:         o.MaxSymbols,
 		SymbolsOffset:      o.SymbolsOffset,
@@ -464,7 +560,7 @@ func LiftUncached(ctx context.Context, path string, o Options) *schema.Report {
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
 		DebugFile:          o.DebugFile,
-	})
+	}))
 	report.ResolveTargets = o.ResolveTargets
 	if output != nil {
 		output.Input = input
@@ -496,28 +592,30 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 	boundarySynthesized := false
 	var synthesizedAddress, synthesizedSize uint64
 	if o.Address != "" && o.Size == "" {
-		// --addr alone renders the whole function that contains the address.
+		// --addr alone renders the whole function that contains the address (native images only).
 		input, inputErr := describe(path)
 		report.Input = input
 		if inputErr != nil {
 			return fail(report, schema.CodeInputNotFound, inputErr)
 		}
-		address, size, ownerName, err := native.ResolveFunctionAt(runCtx, path, native.Options{
-			Format: o.Format, Address: o.Address, DebugFile: o.DebugFile,
-		})
-		if err != nil {
-			report.Input, _ = describe(path)
-			if errors.Is(err, native.ErrAddressNotInFunction) {
-				return fail(report, schema.CodeAddrUnmapped, err)
+		if infoPre, oPre, _, cerr := classifyInput(ctx, path, o); cerr == nil && infoPre.Kind == schema.KindNative {
+			address, size, ownerName, err := native.ResolveFunctionAt(runCtx, path, applyNativeLoadOptions(oPre, native.Options{
+				Format: oPre.Format, Address: o.Address, DebugFile: o.DebugFile,
+			}))
+			if err != nil {
+				report.Input, _ = describe(path)
+				if errors.Is(err, native.ErrAddressNotInFunction) {
+					return fail(report, schema.CodeAddrUnmapped, err)
+				}
+				return fail(report, classify(err), err)
 			}
-			return fail(report, classify(err), err)
+			if ownerName == "" {
+				boundarySynthesized = true
+				synthesizedAddress, synthesizedSize = address, size
+			}
+			o.Address = fmt.Sprintf("0x%x", address)
+			o.Size = fmt.Sprintf("0x%x", size)
 		}
-		if ownerName == "" {
-			boundarySynthesized = true
-			synthesizedAddress, synthesizedSize = address, size
-		}
-		o.Address = fmt.Sprintf("0x%x", address)
-		o.Size = fmt.Sprintf("0x%x", size)
 	} else if o.Size != "" && o.Address == "" {
 		report.Input, _ = describe(path)
 		return fail(report, schema.CodeUsage, fmt.Errorf("--size requires --addr"))
@@ -527,18 +625,33 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
+	if info.Kind == schema.KindDotNet {
+		report.Backend = schema.BackendDotNet
+		output, backendErr := dotnet.Disasm(runCtx, path, dotnet.Options{
+			Function: o.Func, Address: o.Address, Mode: "asm",
+		})
+		if output != nil {
+			output.Input = input
+			output.Kind, output.Format = info.Kind, info.Format
+			report = output
+		}
+		if backendErr != nil {
+			return fail(report, classify(backendErr), backendErr)
+		}
+		return deterministic(report, o)
+	}
 	if info.Kind != schema.KindNative {
 		return fail(report, schema.CodeUnsupportedInput,
 			fmt.Errorf("disasm needs a native image, got kind=%s format=%s; use reify java for class and jar inputs", info.Kind, info.Format))
 	}
 
-	output, backendErr := native.Disasm(runCtx, path, native.Options{
+	output, backendErr := native.Disasm(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format:             o.Format,
 		MaxSymbols:         o.MaxSymbols,
 		SymbolsOffset:      o.SymbolsOffset,
@@ -563,7 +676,7 @@ func DisasmUncached(ctx context.Context, path string, o Options) *schema.Report 
 		StrictBoundary:     o.StrictBoundary,
 		IncludeCallTargets: o.IncludeCallTargets,
 		DebugFile:          o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -589,10 +702,10 @@ func ExplainUncached(ctx context.Context, path string, o Options) *schema.Report
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -601,10 +714,10 @@ func ExplainUncached(ctx context.Context, path string, o Options) *schema.Report
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 10*time.Minute)
 	defer cancel()
-	output, backendErr := native.Explain(runCtx, path, native.Options{
+	output, backendErr := native.Explain(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		Address: o.Address, DebugFile: o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -625,10 +738,10 @@ func ExtractUncached(ctx context.Context, path string, o Options) *schema.Report
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -649,7 +762,7 @@ func ExtractUncached(ctx context.Context, path string, o Options) *schema.Report
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
 	defer cancel()
-	output, backendErr := native.Extract(runCtx, path, native.Options{
+	output, backendErr := native.Extract(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format:            o.Format,
 		ExtractAddress:    firstAddress(addresses),
 		ExtractAddresses:  addresses,
@@ -661,7 +774,7 @@ func ExtractUncached(ctx context.Context, path string, o Options) *schema.Report
 		ExtractSize:       o.ExtractSize,
 		ExtractMaxBytes:   o.MaxBytes,
 		ExtractEndian:     o.Endian, DebugFile: o.DebugFile, Debuglink: o.Debuglink,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -702,10 +815,10 @@ func FunctionsUncached(ctx context.Context, path string, o Options) *schema.Repo
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind == schema.KindDotNet {
@@ -730,7 +843,7 @@ func FunctionsUncached(ctx context.Context, path string, o Options) *schema.Repo
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 2*time.Minute)
 	defer cancel()
-	output, backendErr := native.Functions(runCtx, path, native.Options{
+	output, backendErr := native.Functions(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format:                 o.Format,
 		MaxSymbols:             o.MaxSymbols,
 		SymbolsOffset:          o.SymbolsOffset,
@@ -742,7 +855,7 @@ func FunctionsUncached(ctx context.Context, path string, o Options) *schema.Repo
 		FunctionsCheckBoundary: o.FunctionsCheckBoundary,
 		FunctionsCheckAddress:  o.FunctionsCheckAddress,
 		DebugFile:              o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -763,10 +876,10 @@ func SectionsUncached(ctx context.Context, path string, o Options) *schema.Repor
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind == schema.KindDotNet {
@@ -791,10 +904,10 @@ func SectionsUncached(ctx context.Context, path string, o Options) *schema.Repor
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, 60*time.Second)
 	defer cancel()
-	output, backendErr := native.Sections(runCtx, path, native.Options{
+	output, backendErr := native.Sections(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, SectionsProgramHeaders: o.SectionsProgramHeaders,
 		ListLimit: o.ListLimit, ListOffset: o.ListOffset, DebugFile: o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -815,10 +928,10 @@ func ImportsUncached(ctx context.Context, path string, o Options) *schema.Report
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind == schema.KindDotNet {
@@ -842,10 +955,10 @@ func ImportsUncached(ctx context.Context, path string, o Options) *schema.Report
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Imports(runCtx, path, native.Options{
+	output, backendErr := native.Imports(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
 		ImportsWithPLT: o.ImportsWithPLT, DebugFile: o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -866,10 +979,10 @@ func DebuglinkUncached(ctx context.Context, path string, o Options) *schema.Repo
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -877,9 +990,9 @@ func DebuglinkUncached(ctx context.Context, path string, o Options) *schema.Repo
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Debuglink(runCtx, path, native.Options{
+	output, backendErr := native.Debuglink(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, DebugFile: o.DebugFile, DebuglinkVerify: o.DebuglinkVerify,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -900,10 +1013,10 @@ func XrefUncached(ctx context.Context, path string, o Options) *schema.Report {
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -922,7 +1035,7 @@ func XrefUncached(ctx context.Context, path string, o Options) *schema.Report {
 			callback(Progress{Phase: p.Phase, Done: p.Done, Total: p.Total, Refs: p.Refs, Functions: p.Functions, ElapsedMS: p.ElapsedMS})
 		}
 	}
-	output, backendErr := native.Xref(runCtx, path, native.Options{
+	output, backendErr := native.Xref(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format:              o.Format,
 		Targets:             o.Targets,
 		MaxRefs:             o.MaxRefs,
@@ -933,7 +1046,7 @@ func XrefUncached(ctx context.Context, path string, o Options) *schema.Report {
 		IncludeDataPointers: o.IncludeDataPointers,
 		IncludeGOT:          o.IncludeGOT,
 		Progress:            progress,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -954,10 +1067,10 @@ func ConstantsUncached(ctx context.Context, path string, o Options) *schema.Repo
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		report.Kind, report.Format = schema.KindUnknown, "unknown"
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -969,7 +1082,7 @@ func ConstantsUncached(ctx context.Context, path string, o Options) *schema.Repo
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Constants(runCtx, path, native.Options{
+	output, backendErr := native.Constants(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, ConstantKind: o.ConstantKind, ConstantValue: o.ConstantValue,
 		ConstantMinLen: o.ConstantMinLen, ConstantMaxLen: o.ConstantMaxLen, ConstantSections: o.ConstantSections,
 		ConstantEncoding: o.ConstantEncoding, ConstantCaseInsensitive: o.ConstantCaseInsensitive,
@@ -979,7 +1092,7 @@ func ConstantsUncached(ctx context.Context, path string, o Options) *schema.Repo
 		ConstantEndian: o.ConstantEndian,
 		ConstantAround: o.ConstantAround, ConstantWithRefs: o.ConstantWithRefs,
 		DebugFile: o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		output.Kind, output.Format = info.Kind, fallback(output.Format, info.Format)
@@ -1000,9 +1113,10 @@ func RelocationsUncached(ctx context.Context, path string, o Options) *schema.Re
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -1010,9 +1124,9 @@ func RelocationsUncached(ctx context.Context, path string, o Options) *schema.Re
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Relocations(runCtx, path, native.Options{
+	output, backendErr := native.Relocations(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1032,9 +1146,10 @@ func DynamicUncached(ctx context.Context, path string, o Options) *schema.Report
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -1042,10 +1157,10 @@ func DynamicUncached(ctx context.Context, path string, o Options) *schema.Report
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Dynamic(runCtx, path, native.Options{
+	output, backendErr := native.Dynamic(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, ListLimit: o.ListLimit, ListOffset: o.ListOffset,
 		DynamicReachability: o.DynamicReachability,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1065,9 +1180,10 @@ func StringsUncached(ctx context.Context, path string, o Options) *schema.Report
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind == schema.KindDotNet {
@@ -1091,14 +1207,14 @@ func StringsUncached(ctx context.Context, path string, o Options) *schema.Report
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Strings(runCtx, path, native.Options{
+	output, backendErr := native.Strings(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, StringsMinLen: o.StringsMinLen, StringsEncoding: o.StringsEncoding,
 		StringsSections: o.StringsSections, StringsLimit: o.ListLimit, StringsOffset: o.ListOffset,
 		StringsStart: o.StringsStart, StringsEnd: o.StringsEnd,
 		StringsCount:  o.StringsCount,
 		StringsUsedBy: o.StringsUsedBy, DebugFile: o.DebugFile,
 		StringsWithRefs: o.StringsWithRefs,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1118,9 +1234,10 @@ func DumpUncached(ctx context.Context, path string, o Options) *schema.Report {
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -1128,10 +1245,10 @@ func DumpUncached(ctx context.Context, path string, o Options) *schema.Report {
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Dump(runCtx, path, native.Options{
+	output, backendErr := native.Dump(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, DumpSection: o.DumpSection, DumpAddress: o.DumpAddress,
 		DumpSize: o.DumpSize, DumpMaxBytes: o.DumpMaxBytes, DumpClamp: o.DumpClamp,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1151,9 +1268,10 @@ func Addr2LineUncached(ctx context.Context, path string, o Options) *schema.Repo
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	info, err := detect.Classify(path)
+	info, o, errCode, err := classifyInput(ctx, path, o)
 	if err != nil {
-		return fail(report, schema.CodeBackendFailed, err)
+		report.Kind, report.Format = info.Kind, info.Format
+		return fail(report, errCode, err)
 	}
 	report.Kind, report.Format = info.Kind, info.Format
 	if info.Kind != schema.KindNative {
@@ -1161,10 +1279,10 @@ func Addr2LineUncached(ctx context.Context, path string, o Options) *schema.Repo
 	}
 	runCtx, cancel := withTimeout(ctx, o.Timeout, time.Minute)
 	defer cancel()
-	output, backendErr := native.Addr2Line(runCtx, path, native.Options{
+	output, backendErr := native.Addr2Line(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, LineAddress: o.LineAddress, DebugFile: o.DebugFile,
 		Debuglink: o.Debuglink, Inline: o.Inline,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1392,6 +1510,15 @@ func classify(err error) string {
 	if errors.Is(err, errUsage) || errors.Is(err, native.ErrUsage) {
 		return schema.CodeUsage
 	}
+	msg := err.Error()
+	if strings.Contains(msg, "conflicting target options") ||
+		strings.Contains(msg, "conflicting --base-addr") ||
+		strings.Contains(msg, "requires explicit target architecture") ||
+		strings.Contains(msg, "invalid --bits") ||
+		strings.Contains(msg, "invalid endian") ||
+		strings.Contains(msg, "unknown architecture") {
+		return schema.CodeUsage
+	}
 	return schema.CodeBackendFailed
 }
 
@@ -1424,10 +1551,11 @@ func EntryUncached(ctx context.Context, path string, o Options) *schema.Report {
 		}
 		return deterministic(report, o)
 	}
-	output, backendErr := native.Entry(runCtx, path, native.Options{
+	o = mergeCacheOptions(ctx, o)
+	output, backendErr := native.Entry(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		DebugFile: o.DebugFile, Debuglink: o.Debuglink,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1448,12 +1576,13 @@ func CallsUncached(ctx context.Context, path string, o Options) *schema.Report {
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	output, backendErr := native.Calls(runCtx, path, native.Options{
+	o = mergeCacheOptions(ctx, o)
+	output, backendErr := native.Calls(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, MaxSymbols: o.MaxSymbols, SymbolsOffset: o.SymbolsOffset,
 		Function: o.Func, Address: o.Address, DebugFile: o.DebugFile, Debuglink: o.Debuglink,
 		CallDirection: o.CallDirection, CallDepth: o.CallDepth,
 		CallAll: o.CallAll, CallReverse: o.CallReverse,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1475,9 +1604,10 @@ func VerifyUncached(ctx context.Context, path string, o Options) *schema.Report 
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	output, backendErr := native.Verify(runCtx, path, native.Options{
+	o = mergeCacheOptions(ctx, o)
+	output, backendErr := native.Verify(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, LineAddress: o.LineAddress, DebugFile: o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output
@@ -1499,12 +1629,13 @@ func TableUncached(ctx context.Context, path string, o Options) *schema.Report {
 	if err != nil {
 		return fail(report, schema.CodeInputNotFound, err)
 	}
-	output, backendErr := native.Table(runCtx, path, native.Options{
+	o = mergeCacheOptions(ctx, o)
+	output, backendErr := native.Table(runCtx, path, applyNativeLoadOptions(o, native.Options{
 		Format: o.Format, TableAddress: o.TableAddress, TableStride: o.TableStride,
 		TableCount: o.TableCount, TableFields: o.TableFields,
 		TableResolveRelocations: o.TableResolveRelocations, TableDerefString: o.TableDerefString,
 		TableAllowZeroRows: o.TableAllowZeroRows, DebugFile: o.DebugFile,
-	})
+	}))
 	if output != nil {
 		output.Input = input
 		report = output

@@ -5,6 +5,7 @@ package detect
 import (
 	"archive/zip"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -55,6 +56,8 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 	switch {
 	case len(head) >= 4 && head[0] == 0x7f && string(head[1:4]) == "ELF":
 		return Info{Kind: schema.KindNative, Format: "elf"}, nil
+	case len(head) >= 4 && head[0] == 0x00 && string(head[1:4]) == "asm":
+		return Info{Kind: schema.KindNative, Format: "wasm"}, nil
 	case len(head) >= 2 && head[0] == 'M' && head[1] == 'Z':
 		if isPE(r) {
 			if isManagedPE(r) {
@@ -83,8 +86,67 @@ func classifyReader(r io.ReaderAt, size int64) (Info, error) {
 		return classifyZip(r, size)
 	case size >= 20 && isCOFF(r, size):
 		return Info{Kind: schema.KindNative, Format: "coff"}, nil
+	case size >= 11 && isIntelHEX(r, size):
+		return Info{Kind: schema.KindNative, Format: "ihex"}, nil
+	case size >= 10 && isSREC(r, size):
+		return Info{Kind: schema.KindNative, Format: "srec"}, nil
 	}
 	return Info{Kind: schema.KindUnknown, Format: "unknown"}, nil
+}
+
+func firstNonEmptyLine(r io.ReaderAt, size int64) (string, bool) {
+	probe := int64(600)
+	if size < probe {
+		probe = size
+	}
+	if probe <= 0 {
+		return "", false
+	}
+	buf := make([]byte, probe)
+	n, err := r.ReadAt(buf, 0)
+	if err != nil && err != io.EOF && n == 0 {
+		return "", false
+	}
+	s := strings.TrimPrefix(string(buf[:n]), "\xef\xbb\xbf")
+	for _, rawLine := range strings.Split(s, "\n") {
+		line := strings.TrimRight(rawLine, "\r \t")
+		if line != "" {
+			return line, true
+		}
+	}
+	return "", false
+}
+
+func isIntelHEX(r io.ReaderAt, size int64) bool {
+	line, ok := firstNonEmptyLine(r, size)
+	if !ok || len(line) < 11 || line[0] != ':' || len(line)%2 == 0 {
+		return false
+	}
+	raw, err := hex.DecodeString(line[1:])
+	if err != nil || len(raw) < 5 || len(raw) != int(raw[0])+5 || raw[3] > 5 {
+		return false
+	}
+	var sum byte
+	for _, b := range raw {
+		sum += b
+	}
+	return sum == 0
+}
+
+func isSREC(r io.ReaderAt, size int64) bool {
+	line, ok := firstNonEmptyLine(r, size)
+	if !ok || len(line) < 10 || line[0] != 'S' || line[1] < '0' || line[1] > '9' || line[1] == '4' || len(line)%2 != 0 {
+		return false
+	}
+	raw, err := hex.DecodeString(line[2:])
+	if err != nil || len(raw) < 4 || len(raw) != int(raw[0])+1 {
+		return false
+	}
+	var sum byte
+	for _, b := range raw {
+		sum += b
+	}
+	return sum == 0xff
 }
 
 // isCOFF reports whether r begins with a valid COFF relocatable object header

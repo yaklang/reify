@@ -80,6 +80,15 @@ func Run(ctx context.Context, args []string, env Env) int {
 		case args[0] == "--timeout" && len(args) > 1:
 			common = append(common, args[0], args[1])
 			args = args[2:]
+		case strings.HasPrefix(args[0], "--loader="),
+			strings.HasPrefix(args[0], "--arch="),
+			strings.HasPrefix(args[0], "--bits="),
+			strings.HasPrefix(args[0], "--base-addr="):
+			common = append(common, args[0])
+			args = args[1:]
+		case (args[0] == "--loader" || args[0] == "--arch" || args[0] == "--bits" || args[0] == "--base-addr") && len(args) > 1:
+			common = append(common, args[0], args[1])
+			args = args[2:]
 		default:
 			goto commandReady
 		}
@@ -91,7 +100,7 @@ commandReady:
 	}
 	command := args[0]
 	rest := append(common, args[1:]...)
-	ctx = service.WithCacheOptions(ctx, parseCacheOptions(rest))
+	ctx = service.WithCacheOptions(ctx, parseCacheOptions(command, rest))
 	if containsHelp(rest) {
 		if text, ok := commandHelp[command]; ok {
 			fmt.Fprint(env.Stdout, formatCommandHelp(command, text))
@@ -663,6 +672,10 @@ type flags struct {
 	addr         *string
 	addrAlias    *string
 	file         *string
+	arch         *string
+	bits         *int
+	targetEndian *string
+	baseAddr     *string
 }
 
 func newFlags(name string, stderr ...io.Writer) *flags {
@@ -686,6 +699,14 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 	f.refresh = set.Bool("refresh", false, "recompute and overwrite the cached answer")
 	f.cacheStatus = set.Bool("cache-status", false, "add the cache decision block to the report")
 	f.summary = set.Bool("summary", false, "keep only counts and first/last samples of large lists")
+	f.arch = set.String("arch", "", "target CPU architecture for firmware (e.g. arm, cortex-m, arm64, riscv32, amd64)")
+	f.bits = set.Int("bits", 0, "target address width for firmware (16, 32, or 64)")
+	f.baseAddr = set.String("base-addr", "", "load base address for raw binary firmware (decimal or 0x hex)")
+	if name == "extract" || name == "search" || name == "constants" {
+		f.targetEndian = set.String("target-endian", "", "target byte order for firmware: little or big")
+	} else {
+		f.targetEndian = set.String("endian", "", "target byte order for firmware: little or big")
+	}
 	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
 	if name == "detect" || name == "symbols" {
 		*f.limit = -1
@@ -708,8 +729,9 @@ func (f *flags) NoCache() *bool { return f.noCache }
 // Refresh recomputes and overwrites the cached answer.
 func (f *flags) Refresh() *bool { return f.refresh }
 
-func parseCacheOptions(args []string) service.Options {
+func parseCacheOptions(command string, args []string) service.Options {
 	var o service.Options
+	valueEndianCmd := command == "extract" || command == "search" || command == "constants"
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
 		switch {
@@ -724,6 +746,46 @@ func parseCacheOptions(args []string) service.Options {
 			index++
 		case strings.HasPrefix(arg, "--store="):
 			o.ProjectStore = strings.TrimPrefix(arg, "--store=")
+		case arg == "--loader" && index+1 < len(args):
+			o.Format = args[index+1]
+			index++
+		case strings.HasPrefix(arg, "--loader="):
+			o.Format = strings.TrimPrefix(arg, "--loader=")
+		case arg == "--arch" && index+1 < len(args):
+			o.Arch = args[index+1]
+			index++
+		case strings.HasPrefix(arg, "--arch="):
+			o.Arch = strings.TrimPrefix(arg, "--arch=")
+		case arg == "--bits" && index+1 < len(args):
+			if v, err := strconv.Atoi(strings.TrimSpace(args[index+1])); err == nil {
+				o.Bits = v
+			}
+			index++
+		case strings.HasPrefix(arg, "--bits="):
+			if v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(arg, "--bits="))); err == nil {
+				o.Bits = v
+			}
+		case arg == "--target-endian" && index+1 < len(args):
+			o.TargetEndian = args[index+1]
+			index++
+		case strings.HasPrefix(arg, "--target-endian="):
+			o.TargetEndian = strings.TrimPrefix(arg, "--target-endian=")
+		case !valueEndianCmd && arg == "--endian" && index+1 < len(args):
+			o.TargetEndian = args[index+1]
+			index++
+		case !valueEndianCmd && strings.HasPrefix(arg, "--endian="):
+			o.TargetEndian = strings.TrimPrefix(arg, "--endian=")
+		case arg == "--base-addr" && index+1 < len(args):
+			if v, err := strconv.ParseUint(strings.TrimSpace(args[index+1]), 0, 64); err == nil {
+				o.BaseAddr = v
+				o.HasBaseAddr = true
+			}
+			index++
+		case strings.HasPrefix(arg, "--base-addr="):
+			if v, err := strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(arg, "--base-addr=")), 0, 64); err == nil {
+				o.BaseAddr = v
+				o.HasBaseAddr = true
+			}
 		}
 	}
 	return o
@@ -748,7 +810,7 @@ func (f *flags) defaultOutputFormat(value string) {
 }
 func (f *flags) Timeout() *string { return f.set.String("timeout", "10m", "per-call deadline") }
 func (f *flags) Loader() *string {
-	return f.set.String("loader", "", "force a native loader: elf, pe, macho, coff, archive, mz")
+	return f.set.String("loader", "", "force a native loader: elf, pe, macho, coff, archive, mz, raw, ihex, srec, wasm")
 }
 func (f *flags) MaxSymbols() *int {
 	return f.set.Int("max-symbols", 500, "maximum symbols in the report; 0 keeps the default, -1 removes the cap")
@@ -1226,7 +1288,33 @@ func (f *flags) parse(args []string) ([]string, error) {
 	if err := f.validateExpressionFlags(); err != nil {
 		return nil, err
 	}
+	if err := f.validateTargetFlags(); err != nil {
+		return nil, err
+	}
 	return positionals, nil
+}
+
+func (f *flags) validateTargetFlags() error {
+	if f.bits != nil && *f.bits != 0 && *f.bits != 16 && *f.bits != 32 && *f.bits != 64 {
+		return fmt.Errorf("invalid --bits %d (want 16, 32, or 64)", *f.bits)
+	}
+	if f.baseAddr != nil && f.IsSet("base-addr") {
+		raw := strings.TrimSpace(*f.baseAddr)
+		if raw == "" {
+			return fmt.Errorf("--base-addr requires a decimal or 0x-prefixed address")
+		}
+		if _, err := strconv.ParseUint(raw, 0, 64); err != nil {
+			return fmt.Errorf("invalid --base-addr %q: use a decimal or 0x-prefixed uint64 address", raw)
+		}
+	}
+	if f.targetEndian != nil && strings.TrimSpace(*f.targetEndian) != "" {
+		switch strings.ToLower(strings.TrimSpace(*f.targetEndian)) {
+		case "little", "le", "lsb", "big", "be", "msb":
+		default:
+			return fmt.Errorf("invalid --endian %q (want little or big)", *f.targetEndian)
+		}
+	}
+	return nil
 }
 
 // applyEarlyJSON honors --json when flag collection stops early. Without it an

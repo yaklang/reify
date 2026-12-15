@@ -116,18 +116,48 @@ func TestWARNestedLibEnumerationAndCrossLayerAmbiguity(t *testing.T) {
 		t.Fatalf("expected nested WAR class com.nested.Foo, got %+v", rep.Java)
 	}
 
-	// Cross-layer ambiguity: com.outer.Foo in outer + com.nested.Foo in nested JAR.
-	ambigPath := filepath.Join(dir, "ambig.jar")
-	ambigBytes := makeZipBytes(t, map[string][]byte{
+	// Cross-layer ClassLoader precedence: unique match com.outer.Foo in
+	// BOOT-INF/classes wins over shadowed com.nested.Foo in BOOT-INF/lib/dep.jar
+	// and records an info class_shadowed_dependency diagnostic.
+	precedencePath := filepath.Join(dir, "precedence.jar")
+	precedenceBytes := makeZipBytes(t, map[string][]byte{
 		"BOOT-INF/classes/com/outer/Foo.class": buildMinimalClassBytes("com/outer/Foo"),
 		"BOOT-INF/lib/dep.jar":                 nestedJar,
 	})
-	if err := os.WriteFile(ambigPath, ambigBytes, 0o644); err != nil {
+	if err := os.WriteFile(precedencePath, precedenceBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = Analyze(context.Background(), ambigPath, Options{Class: "Foo"})
-	if err == nil || !strings.Contains(err.Error(), "ambiguous") {
-		t.Fatalf("expected cross-layer ambiguity error for SimpleName Foo, got err=%v", err)
+	precRep, err := Analyze(context.Background(), precedencePath, Options{Class: "Foo"})
+	if err != nil {
+		t.Fatalf("expected BOOT-INF/classes precedence for SimpleName Foo, got err=%v", err)
+	}
+	if precRep.Java == nil || len(precRep.Java.Classes) != 1 || precRep.Java.Classes[0].Name != "com.outer.Foo" {
+		t.Fatalf("expected com.outer.Foo selected, got %+v", precRep.Java)
+	}
+	sawShadowDiag := false
+	for _, d := range precRep.Diagnostics {
+		if d.Code == "class_shadowed_dependency" {
+			sawShadowDiag = true
+		}
+	}
+	if !sawShadowDiag {
+		t.Fatalf("expected class_shadowed_dependency diagnostic, got %+v", precRep.Diagnostics)
+	}
+
+	// Same-layer ambiguity across nested JARs must still return an error.
+	nestedJar2 := makeZipBytes(t, map[string][]byte{
+		"com/other/Foo.class": buildMinimalClassBytes("com/other/Foo"),
+	})
+	nestedAmbigPath := filepath.Join(dir, "nested-ambig.jar")
+	nestedAmbigBytes := makeZipBytes(t, map[string][]byte{
+		"BOOT-INF/lib/dep1.jar": nestedJar,
+		"BOOT-INF/lib/dep2.jar": nestedJar2,
+	})
+	if err := os.WriteFile(nestedAmbigPath, nestedAmbigBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Analyze(context.Background(), nestedAmbigPath, Options{Class: "Foo"}); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("expected same-layer nested ambiguity error for SimpleName Foo, got err=%v", err)
 	}
 }
 

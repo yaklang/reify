@@ -344,7 +344,7 @@ type Build struct {
 }
 
 // Version is the semantic version. Release builds override it.
-var Version = "0.2.0"
+var Version = "0.4.0"
 
 // Commit and BuildTime are overridden by release builds.
 var (

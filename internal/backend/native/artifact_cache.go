@@ -25,13 +25,19 @@ const (
 type artifactCacheContextKey struct{}
 
 type artifactCacheKey struct {
-	path      string
-	size      int64
-	mtimeNano int64
-	format    string
-	lite      bool
-	debugFile string
-	debuglink string
+	path         string
+	size         int64
+	mtimeNano    int64
+	format       string
+	arch         string
+	bits         int
+	targetEndian string
+	baseAddr     uint64
+	hasBaseAddr  bool
+	targetMode   string
+	lite         bool
+	debugFile    string
+	debuglink    string
 }
 
 type cachedArtifactEntry struct {
@@ -161,13 +167,19 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 		abs = path
 	}
 	key := artifactCacheKey{
-		path:      abs,
-		size:      info.Size(),
-		mtimeNano: info.ModTime().UnixNano(),
-		format:    strings.ToLower(strings.TrimSpace(o.Format)),
-		lite:      lite,
-		debugFile: strings.TrimSpace(o.DebugFile),
-		debuglink: strings.TrimSpace(o.Debuglink),
+		path:         abs,
+		size:         info.Size(),
+		mtimeNano:    info.ModTime().UnixNano(),
+		format:       strings.ToLower(strings.TrimSpace(o.Format)),
+		arch:         strings.ToLower(strings.TrimSpace(o.Arch)),
+		bits:         o.Bits,
+		targetEndian: strings.ToLower(strings.TrimSpace(o.TargetEndian)),
+		baseAddr:     o.BaseAddr,
+		hasBaseAddr:  o.HasBaseAddr,
+		targetMode:   strings.ToLower(strings.TrimSpace(o.TargetMode)),
+		lite:         lite,
+		debugFile:    strings.TrimSpace(o.DebugFile),
+		debuglink:    strings.TrimSpace(o.Debuglink),
 	}
 
 	c.mu.Lock()

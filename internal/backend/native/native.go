@@ -41,6 +41,14 @@ var ErrAddressNotInFunction = errors.New("address is not in any recovered functi
 type Options struct {
 	// Format forces a loader, as in the yaklang CLI. Empty means magic.
 	Format string
+	// Arch, Bits, TargetEndian, BaseAddr, HasBaseAddr and TargetMode supply
+	// explicit target metadata for headerless firmware loaders (raw, ihex, srec).
+	Arch         string
+	Bits         int
+	TargetEndian string
+	BaseAddr     uint64
+	HasBaseAddr  bool
+	TargetMode   string
 	// MaxSymbols caps the symbol list copied into the report. 0 keeps the
 	// default of 500; -1 removes the cap.
 	MaxSymbols int
@@ -256,6 +264,21 @@ func liftOptions(o Options) []reify.Option {
 	if o.Format != "" {
 		options = append(options, reify.WithFormat(o.Format))
 	}
+	if o.Arch != "" {
+		options = append(options, reify.WithArch(o.Arch))
+	}
+	if o.Bits != 0 {
+		options = append(options, reify.WithBits(o.Bits))
+	}
+	if o.TargetEndian != "" {
+		options = append(options, reify.WithEndian(o.TargetEndian))
+	}
+	if o.HasBaseAddr {
+		options = append(options, reify.WithBaseAddr(o.BaseAddr))
+	}
+	if o.TargetMode != "" {
+		options = append(options, reify.WithTargetMode(o.TargetMode))
+	}
 	if o.Function != "" {
 		options = append(options, reify.WithFunction(o.Function))
 	}
@@ -380,6 +403,12 @@ func Detect(ctx context.Context, path string, o Options) (*schema.Report, error)
 		fillFunctionBoundariesWithContext(ctx, report, artifact, o)
 		if err := ctx.Err(); err != nil {
 			return report, err
+		}
+		if report.ELFHeader != nil && report.ELFHeader.Type == "ET_REL" && len(report.Functions) <= 64 {
+			mergeLowIRJumpTables(ctx, report, artifact, o)
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
 		}
 	}
 	// Detect's primary list is symbols; keep returned/total aligned with it.
@@ -2899,7 +2928,11 @@ func resolveSelfContainedEntryMain(ctx context.Context, path string, o Options) 
 		}
 	}
 	if ent.Entry != nil && ent.Entry.Address != 0 {
-		return fmt.Sprintf("sub_0x%x", ent.Entry.Address), true
+		addr := ent.Entry.Address
+		if strings.EqualFold(ent.Arch, "arm") {
+			addr &^= 1
+		}
+		return fmt.Sprintf("sub_0x%x", addr), true
 	}
 	return "", false
 }

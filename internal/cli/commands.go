@@ -48,10 +48,15 @@ func runDetect(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return usageFail("detect", env, *jsonOut, err)
 	}
+	const defaultDetectFunctionLimit = 4096
 	effectiveMax := *maxSymbols
-	functionLimit := *limit // detect defaults to all recovered functions
+	functionLimit := *limit
 	if f.IsSet("limit") {
 		effectiveMax = *limit
+	} else if functionLimit < 0 {
+		// Default detect caps functions and relocations so mega-binaries stay
+		// compact and fast; pass --limit -1 explicitly to emit all records.
+		functionLimit = defaultDetectFunctionLimit
 	}
 	if effectiveMax == 0 {
 		effectiveMax = 200
@@ -215,7 +220,7 @@ func runLiftCommand(ctx context.Context, args []string, env Env, command string)
 	if sourceMap != nil && *sourceMap {
 		service.FinalizeSourceMap(report)
 	}
-	if report.OK && command == "source" && *dataMode == "inline" && len(report.Source) > 2<<20 {
+	if report.OK && command == "source" && *dataMode == "inline" && shouldWarnInlineData(report.Source) {
 		fmt.Fprintf(env.Stderr, "reify: warning: source is %.1f MiB inline; use --data external --save PATH to keep data out of C\n", float64(len(report.Source))/(1<<20))
 	}
 	if report.OK && *dataMode == "external" {
@@ -1781,19 +1786,65 @@ func (c *jsonCountingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// canDirectJSONReport reports whether an untransformed huge .NET detect report
-// can be serialized straight from *schema.Report without the map[string]any
-// DOM decode/re-encode (saving ~250 MiB on 70k-method assemblies) while
-// preserving exact parity with schema.OutputValue + schema.MeasureOutput.
+// shouldWarnInlineData reports whether inline __reify_data_ initializers are
+// large enough (> 2 MiB raw payload or > 25% of a > 2 MiB C file) that
+// suggesting --data external is genuinely helpful.
+func shouldWarnInlineData(source string) bool {
+	if len(source) <= 2<<20 {
+		return false
+	}
+	const marker = "static uint8_t __reify_data_"
+	payloadBytes := 0
+	textBytes := 0
+	pos := 0
+	for {
+		idx := strings.Index(source[pos:], marker)
+		if idx < 0 {
+			break
+		}
+		start := pos + idx
+		lineEnd := strings.IndexByte(source[start:], '\n')
+		if lineEnd < 0 {
+			break
+		}
+		header := source[start : start+lineEnd]
+		pos = start + lineEnd + 1
+		if !strings.Contains(header, "= {") {
+			continue
+		}
+		if lb := strings.IndexByte(header, '['); lb >= 0 {
+			if rb := strings.IndexByte(header[lb+1:], ']'); rb > 0 {
+				if n, err := strconv.Atoi(header[lb+1 : lb+1+rb]); err == nil && n > 0 {
+					payloadBytes += n
+				}
+			}
+		}
+		if closeIdx := strings.Index(source[pos:], "};\n"); closeIdx >= 0 {
+			textBytes += (pos + closeIdx + 3) - start
+			pos = pos + closeIdx + 3
+		}
+	}
+	return payloadBytes > 2<<20 || textBytes*4 > len(source)
+}
+
+// canDirectJSONReport reports whether an untransformed detect report can be
+// serialized straight from *schema.Report without the map[string]any DOM
+// decode/re-encode (saving GiBs on mega-binaries and 70k-method assemblies)
+// while preserving exact parity with schema.OutputValue + schema.MeasureOutput.
 func canDirectJSONReport(report *schema.Report, options *outputOptions) bool {
-	if report == nil || !report.OK || report.Kind != schema.KindDotNet {
+	if report == nil || !report.OK {
 		return false
 	}
 	if options == nil {
 		return false
 	}
-	if options.Primary != "detect" || options.Limit > 0 || options.Offset > 0 {
+	if options.Primary != "detect" || options.Offset > 0 {
 		return false
+	}
+	if options.Limit > 0 {
+		if report.Stats == nil || report.Stats.Returned != len(report.Symbols) || report.Stats.Limit != options.Limit {
+			return false
+		}
 	}
 	if options.JQ != "" || options.JQLines || len(options.Filters) > 0 || len(options.Fields) > 0 ||
 		options.Sort != "" || options.Hex || options.Summary {

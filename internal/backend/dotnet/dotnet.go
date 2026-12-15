@@ -18,9 +18,12 @@ import (
 	"github.com/yaklang/reify/schema"
 )
 
-// Options controls filtering and paging for dotnet inspection commands.
+// Options controls filtering, paging, and method selection for dotnet commands.
 type Options struct {
 	Filter         string
+	Function       string
+	Address        string
+	Mode           string
 	FunctionLimit  int
 	FunctionOffset int
 	MaxSymbols     int
@@ -39,27 +42,44 @@ type assembly struct {
 	entryPointToken uint32
 	sections        []schema.Section
 	peFile          *pe.File
+	filePath        string
 
 	stringsHeap []byte
 	usHeap      []byte
+	blobHeap    []byte
 	tables      map[int][]byte
 	rowCounts   [64]uint32
 	rowSizes    [64]int
 	heapSizes   byte
 
-	types        []typeDefRow
-	methods      []methodDefRow
-	typeRefs     []typeRefRow
-	moduleRefs   []string
-	implMaps     []implMapRow
-	assemblyRefs []assemblyRefRow
+	types          []typeDefRow
+	fields         []fieldRow
+	methods        []methodDefRow
+	params         []paramRow
+	typeRefs       []typeRefRow
+	memberRefs     []memberRefRow
+	standAloneSigs []uint32 // blob offsets
+	typeSpecs      []uint32 // blob offsets
+	methodSpecs    []methodSpecRow
+	genericParams  []genericParamRow
+	moduleRefs     []string
+	implMaps       []implMapRow
+	assemblyRefs   []assemblyRefRow
 }
 
 type typeDefRow struct {
 	flags      uint32
 	name       string
 	namespace  string
+	fieldList  uint32
 	methodList uint32
+}
+
+type fieldRow struct {
+	flags uint16
+	name  string
+	sig   uint32
+	owner string
 }
 
 type methodDefRow struct {
@@ -67,8 +87,34 @@ type methodDefRow struct {
 	implFlags uint16
 	flags     uint16
 	name      string
+	sig       uint32
+	paramList uint32
 	token     uint32
 	owner     string
+}
+
+type paramRow struct {
+	flags    uint16
+	sequence uint16
+	name     string
+}
+
+type memberRefRow struct {
+	parentToken uint32
+	parentName  string
+	name        string
+	sig         uint32
+}
+
+type methodSpecRow struct {
+	methodToken uint32
+	instBlob    uint32
+}
+
+type genericParamRow struct {
+	number     uint16
+	ownerToken uint32
+	name       string
 }
 
 type typeRefRow struct {
@@ -601,8 +647,9 @@ func parseAssemblyContext(ctx context.Context, path string) (*assembly, error) {
 	defer pf.Close()
 
 	asm := &assembly{
-		peFile: pf,
-		tables: make(map[int][]byte),
+		peFile:   pf,
+		filePath: path,
+		tables:   make(map[int][]byte),
 	}
 	switch pf.Machine {
 	case pe.IMAGE_FILE_MACHINE_AMD64:
@@ -788,6 +835,8 @@ func (a *assembly) parseBSJB(meta []byte) error {
 			a.stringsHeap = payload
 		case "#US":
 			a.usHeap = payload
+		case "#Blob":
+			a.blobHeap = payload
 		}
 	}
 	if len(tildeStream) >= 24 {
@@ -1065,7 +1114,8 @@ func (a *assembly) parseTables(stream []byte) {
 		rs := a.rowSizes[0x02]
 		fieldIdxSz := tblIdx(0x04)
 		methodIdxSz := tblIdx(0x06)
-		methodOff := 4 + strSz*2 + typeDefOrRef + fieldIdxSz
+		fieldOff := 4 + strSz*2 + typeDefOrRef
+		methodOff := fieldOff + fieldIdxSz
 		nTypes := int(a.rowCounts[0x02])
 		a.types = make([]typeDefRow, nTypes)
 		for i := 0; i < nTypes; i++ {
@@ -1073,12 +1123,56 @@ func (a *assembly) parseTables(stream []byte) {
 			flags := binary.LittleEndian.Uint32(row[0:4])
 			name := a.readString(readIdx(row[4:], strSz))
 			ns := a.readString(readIdx(row[4+strSz:], strSz))
+			fList := readIdx(row[fieldOff:], fieldIdxSz)
 			mList := readIdx(row[methodOff:], methodIdxSz)
 			a.types[i] = typeDefRow{
 				flags:      flags,
 				name:       name,
 				namespace:  ns,
+				fieldList:  fList,
 				methodList: mList,
+			}
+		}
+	}
+
+	// Decode Field (0x04)
+	if data := a.tables[0x04]; len(data) > 0 {
+		rs := a.rowSizes[0x04]
+		nFields := int(a.rowCounts[0x04])
+		a.fields = make([]fieldRow, nFields)
+		for i := 0; i < nFields; i++ {
+			row := data[i*rs:]
+			a.fields[i] = fieldRow{
+				flags: binary.LittleEndian.Uint16(row[0:2]),
+				name:  a.readString(readIdx(row[2:], strSz)),
+				sig:   readIdx(row[2+strSz:], blobSz),
+			}
+		}
+		fHigh := 1
+		for i, td := range a.types {
+			start := int(td.fieldList)
+			if start < fHigh {
+				start = fHigh
+			}
+			if start > len(a.fields) {
+				continue
+			}
+			end := len(a.fields) + 1
+			if i+1 < len(a.types) && int(a.types[i+1].fieldList) >= start {
+				end = int(a.types[i+1].fieldList)
+			}
+			if end > len(a.fields)+1 {
+				end = len(a.fields) + 1
+			}
+			owner := td.name
+			if td.namespace != "" {
+				owner = td.namespace + "." + td.name
+			}
+			for f := start; f < end; f++ {
+				a.fields[f-1].owner = owner
+			}
+			if end > fHigh {
+				fHigh = end
 			}
 		}
 	}
@@ -1086,6 +1180,7 @@ func (a *assembly) parseTables(stream []byte) {
 	// Decode MethodDef (0x06)
 	if data := a.tables[0x06]; len(data) > 0 {
 		rs := a.rowSizes[0x06]
+		paramIdxSz := tblIdx(0x08)
 		nMethods := int(a.rowCounts[0x06])
 		a.methods = make([]methodDefRow, nMethods)
 		for i := 0; i < nMethods; i++ {
@@ -1094,12 +1189,123 @@ func (a *assembly) parseTables(stream []byte) {
 			implFlags := binary.LittleEndian.Uint16(row[4:6])
 			flags := binary.LittleEndian.Uint16(row[6:8])
 			name := a.readString(readIdx(row[8:], strSz))
+			sig := readIdx(row[8+strSz:], blobSz)
+			pList := readIdx(row[8+strSz+blobSz:], paramIdxSz)
 			a.methods[i] = methodDefRow{
 				rva:       rva,
 				implFlags: implFlags,
 				flags:     flags,
 				name:      name,
+				sig:       sig,
+				paramList: pList,
 				token:     0x06000000 | uint32(i+1),
+			}
+		}
+	}
+
+	// Decode Param (0x08)
+	if data := a.tables[0x08]; len(data) > 0 {
+		rs := a.rowSizes[0x08]
+		nParams := int(a.rowCounts[0x08])
+		a.params = make([]paramRow, nParams)
+		for i := 0; i < nParams; i++ {
+			row := data[i*rs:]
+			a.params[i] = paramRow{
+				flags:    binary.LittleEndian.Uint16(row[0:2]),
+				sequence: binary.LittleEndian.Uint16(row[2:4]),
+				name:     a.readString(readIdx(row[4:], strSz)),
+			}
+		}
+	}
+
+	// Decode StandAloneSig (0x11)
+	if data := a.tables[0x11]; len(data) > 0 {
+		rs := a.rowSizes[0x11]
+		n := int(a.rowCounts[0x11])
+		a.standAloneSigs = make([]uint32, n)
+		for i := 0; i < n; i++ {
+			a.standAloneSigs[i] = readIdx(data[i*rs:], blobSz)
+		}
+	}
+
+	// Decode TypeSpec (0x1b)
+	if data := a.tables[0x1b]; len(data) > 0 {
+		rs := a.rowSizes[0x1b]
+		n := int(a.rowCounts[0x1b])
+		a.typeSpecs = make([]uint32, n)
+		for i := 0; i < n; i++ {
+			a.typeSpecs[i] = readIdx(data[i*rs:], blobSz)
+		}
+	}
+
+	// Decode GenericParam (0x2a)
+	if data := a.tables[0x2a]; len(data) > 0 {
+		rs := a.rowSizes[0x2a]
+		n := int(a.rowCounts[0x2a])
+		a.genericParams = make([]genericParamRow, n)
+		for i := 0; i < n; i++ {
+			row := data[i*rs:]
+			num := binary.LittleEndian.Uint16(row[0:2])
+			codedOwner := readIdx(row[4:], typeOrMethodDef)
+			var ownerTok uint32
+			if codedOwner&1 == 0 {
+				ownerTok = 0x02000000 | (codedOwner >> 1)
+			} else {
+				ownerTok = 0x06000000 | (codedOwner >> 1)
+			}
+			name := a.readString(readIdx(row[4+typeOrMethodDef:], strSz))
+			a.genericParams[i] = genericParamRow{number: num, ownerToken: ownerTok, name: name}
+		}
+	}
+
+	// Decode MemberRef (0x0a)
+	if data := a.tables[0x0a]; len(data) > 0 {
+		rs := a.rowSizes[0x0a]
+		n := int(a.rowCounts[0x0a])
+		a.memberRefs = make([]memberRefRow, n)
+		for i := 0; i < n; i++ {
+			row := data[i*rs:]
+			codedParent := readIdx(row[0:], memberRefParent)
+			tag := codedParent & 0x7
+			idx := codedParent >> 3
+			var parentTok uint32
+			switch tag {
+			case 0:
+				parentTok = 0x02000000 | idx
+			case 1:
+				parentTok = 0x01000000 | idx
+			case 2:
+				parentTok = 0x1a000000 | idx
+			case 3:
+				parentTok = 0x06000000 | idx
+			case 4:
+				parentTok = 0x1b000000 | idx
+			}
+			a.memberRefs[i] = memberRefRow{
+				parentToken: parentTok,
+				name:        a.readString(readIdx(row[memberRefParent:], strSz)),
+				sig:         readIdx(row[memberRefParent+strSz:], blobSz),
+			}
+		}
+	}
+
+	// Decode MethodSpec (0x2b)
+	if data := a.tables[0x2b]; len(data) > 0 {
+		rs := a.rowSizes[0x2b]
+		n := int(a.rowCounts[0x2b])
+		a.methodSpecs = make([]methodSpecRow, n)
+		for i := 0; i < n; i++ {
+			row := data[i*rs:]
+			codedM := readIdx(row[0:], methodDefOrRef)
+			var mTok uint32
+			if codedM&1 == 0 {
+				mTok = 0x06000000 | (codedM >> 1)
+			} else {
+				mTok = 0x0a000000 | (codedM >> 1)
+			}
+			a.methodSpecs[i] = methodSpecRow{
+				methodToken: mTok,
+				instBlob:    readIdx(row[methodDefOrRef:], blobSz),
 			}
 		}
 	}

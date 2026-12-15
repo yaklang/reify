@@ -158,6 +158,25 @@ func mergeCacheOptions(ctx context.Context, o Options) Options {
 	o.NoCache = o.NoCache || override.NoCache
 	o.Refresh = o.Refresh || override.Refresh
 	o.CacheStatus = o.CacheStatus || override.CacheStatus
+	if o.Format == "" && override.Format != "" {
+		o.Format = override.Format
+	}
+	if o.Arch == "" && override.Arch != "" {
+		o.Arch = override.Arch
+	}
+	if o.Bits == 0 && override.Bits != 0 {
+		o.Bits = override.Bits
+	}
+	if o.TargetEndian == "" && override.TargetEndian != "" {
+		o.TargetEndian = override.TargetEndian
+	}
+	if !o.HasBaseAddr && override.HasBaseAddr {
+		o.BaseAddr = override.BaseAddr
+		o.HasBaseAddr = true
+	}
+	if o.TargetMode == "" && override.TargetMode != "" {
+		o.TargetMode = override.TargetMode
+	}
 	return o
 }
 
