@@ -1,0 +1,642 @@
+{
+  "arch": "amd64",
+  "backend": "yaklang.reify",
+  "bits": 64,
+  "boundary_issues": [],
+  "byte_order": "little",
+  "calls": [],
+  "command": "relocs",
+  "comment": "GCC: (Debian 12.2.0-14+deb12u1) 12.2.0",
+  "constants": [],
+  "data_files": [],
+  "detail": "full",
+  "diagnostics": [],
+  "elf_header": {
+    "class": "ELFCLASS64",
+    "data": "ELFDATA2LSB",
+    "e_ehsize": 64,
+    "e_entry": 0,
+    "e_flags": 0,
+    "e_phentsize": 0,
+    "e_phnum": 0,
+    "e_phoff": 0,
+    "e_shentsize": 64,
+    "e_shnum": 14,
+    "e_shoff": 2232,
+    "e_shstrndx": 13,
+    "machine": "EM_X86_64",
+    "type": "ET_REL"
+  },
+  "extracts": [],
+  "fdes": [],
+  "format": "elf",
+  "functions": [],
+  "imports": [],
+  "incomplete": [],
+  "input": {
+    "abs_path": "corpus/r3-reloc-etrel-rodata-switch32-gcc12-O2-o.o",
+    "fingerprint": "532775ae0c1918d29296686769136ebcc3299cf245eb5e8e6477aa49e77371e7",
+    "path": "corpus/r3-reloc-etrel-rodata-switch32-gcc12-O2-o.o",
+    "size": 3128
+  },
+  "instructions": [],
+  "jump_tables": [],
+  "kind": "native",
+  "language": "c",
+  "ok": true,
+  "os": "unknown",
+  "program_headers": [],
+  "reachability": [],
+  "related_functions": [],
+  "relocations": [
+    {
+      "address": 65564,
+      "file_offset": 92,
+      "section": ".text",
+      "symbol": ".rodata",
+      "type": "R_X86_64_PC32",
+      "value": 66444
+    },
+    {
+      "address": 66448,
+      "file_offset": 932,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66352
+    },
+    {
+      "address": 66452,
+      "file_offset": 936,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66332
+    },
+    {
+      "address": 66456,
+      "file_offset": 940,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66312
+    },
+    {
+      "address": 66460,
+      "file_offset": 944,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66292
+    },
+    {
+      "address": 66464,
+      "file_offset": 948,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66272
+    },
+    {
+      "address": 66468,
+      "file_offset": 952,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66252
+    },
+    {
+      "address": 66472,
+      "file_offset": 956,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66232
+    },
+    {
+      "address": 66476,
+      "file_offset": 960,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66212
+    },
+    {
+      "address": 66480,
+      "file_offset": 964,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66192
+    },
+    {
+      "address": 66484,
+      "file_offset": 968,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66172
+    },
+    {
+      "address": 66488,
+      "file_offset": 972,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66152
+    },
+    {
+      "address": 66492,
+      "file_offset": 976,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66132
+    },
+    {
+      "address": 66496,
+      "file_offset": 980,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66112
+    },
+    {
+      "address": 66500,
+      "file_offset": 984,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66084
+    },
+    {
+      "address": 66504,
+      "file_offset": 988,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66064
+    },
+    {
+      "address": 66508,
+      "file_offset": 992,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66044
+    },
+    {
+      "address": 66512,
+      "file_offset": 996,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66024
+    },
+    {
+      "address": 66516,
+      "file_offset": 1000,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66004
+    },
+    {
+      "address": 66520,
+      "file_offset": 1004,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65984
+    },
+    {
+      "address": 66524,
+      "file_offset": 1008,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65964
+    },
+    {
+      "address": 66528,
+      "file_offset": 1012,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65936
+    },
+    {
+      "address": 66532,
+      "file_offset": 1016,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65908
+    },
+    {
+      "address": 66536,
+      "file_offset": 1020,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65888
+    },
+    {
+      "address": 66540,
+      "file_offset": 1024,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65868
+    },
+    {
+      "address": 66544,
+      "file_offset": 1028,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65840
+    },
+    {
+      "address": 66548,
+      "file_offset": 1032,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65812
+    },
+    {
+      "address": 66552,
+      "file_offset": 1036,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65784
+    },
+    {
+      "address": 66556,
+      "file_offset": 1040,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65756
+    },
+    {
+      "address": 66560,
+      "file_offset": 1044,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65744
+    },
+    {
+      "address": 66564,
+      "file_offset": 1048,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65724
+    },
+    {
+      "address": 66568,
+      "file_offset": 1052,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65704
+    },
+    {
+      "address": 66572,
+      "file_offset": 1056,
+      "section": ".rodata",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 66492
+    },
+    {
+      "address": 67424,
+      "file_offset": 1136,
+      "section": ".eh_frame",
+      "symbol": ".text",
+      "type": "R_X86_64_PC32",
+      "value": 65536
+    }
+  ],
+  "schema_version": 1,
+  "sections": [
+    {
+      "address": 65536,
+      "executable": true,
+      "file_backed": true,
+      "file_offset": 64,
+      "file_size": 866,
+      "flags": [
+        "alloc",
+        "exec"
+      ],
+      "flags_raw": 6,
+      "memory_size": 866,
+      "name": ".text",
+      "offset": 64,
+      "size": 866,
+      "type": 1,
+      "type_name": "SHT_PROGBITS",
+      "vaddr": 65536,
+      "writable": false
+    },
+    {
+      "address": 66416,
+      "entsize": 24,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 1312,
+      "file_size": 24,
+      "flags": [
+        "info_link"
+      ],
+      "flags_raw": 64,
+      "info": 1,
+      "link": 11,
+      "memory_size": 24,
+      "name": ".rela.text",
+      "offset": 1312,
+      "size": 24,
+      "type": 4,
+      "type_name": "SHT_RELA",
+      "vaddr": 66416,
+      "writable": false
+    },
+    {
+      "address": 66448,
+      "executable": false,
+      "file_backed": false,
+      "file_offset": 930,
+      "file_size": 0,
+      "flags": [
+        "write",
+        "alloc"
+      ],
+      "flags_raw": 3,
+      "memory_size": 0,
+      "name": ".data",
+      "offset": 930,
+      "size": 0,
+      "type": 1,
+      "type_name": "SHT_PROGBITS",
+      "vaddr": 66448,
+      "writable": true
+    },
+    {
+      "address": 66448,
+      "executable": false,
+      "file_backed": false,
+      "file_offset": 930,
+      "file_size": 0,
+      "flags": [
+        "write",
+        "alloc"
+      ],
+      "flags_raw": 3,
+      "memory_size": 0,
+      "name": ".bss",
+      "offset": 930,
+      "size": 0,
+      "type": 8,
+      "type_name": "SHT_NOBITS",
+      "vaddr": 66448,
+      "writable": true
+    },
+    {
+      "address": 66448,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 932,
+      "file_size": 128,
+      "flags": [
+        "alloc"
+      ],
+      "flags_raw": 2,
+      "memory_size": 128,
+      "name": ".rodata",
+      "offset": 932,
+      "size": 128,
+      "type": 1,
+      "type_name": "SHT_PROGBITS",
+      "vaddr": 66448,
+      "writable": false
+    },
+    {
+      "address": 66576,
+      "entsize": 24,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 1336,
+      "file_size": 768,
+      "flags": [
+        "info_link"
+      ],
+      "flags_raw": 64,
+      "info": 5,
+      "link": 11,
+      "memory_size": 768,
+      "name": ".rela.rodata",
+      "offset": 1336,
+      "size": 768,
+      "type": 4,
+      "type_name": "SHT_RELA",
+      "vaddr": 66576,
+      "writable": false
+    },
+    {
+      "address": 67344,
+      "entsize": 1,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 1060,
+      "file_size": 40,
+      "flags": [
+        "merge",
+        "strings"
+      ],
+      "flags_raw": 48,
+      "memory_size": 40,
+      "name": ".comment",
+      "offset": 1060,
+      "size": 40,
+      "type": 1,
+      "type_name": "SHT_PROGBITS",
+      "vaddr": 67344,
+      "writable": false
+    },
+    {
+      "address": 67392,
+      "executable": false,
+      "file_backed": false,
+      "file_offset": 1100,
+      "file_size": 0,
+      "flags": [],
+      "flags_raw": 0,
+      "memory_size": 0,
+      "name": ".note.GNU-stack",
+      "offset": 1100,
+      "size": 0,
+      "type": 1,
+      "type_name": "SHT_PROGBITS",
+      "vaddr": 67392,
+      "writable": false
+    },
+    {
+      "address": 67392,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 1104,
+      "file_size": 48,
+      "flags": [
+        "alloc"
+      ],
+      "flags_raw": 2,
+      "memory_size": 48,
+      "name": ".eh_frame",
+      "offset": 1104,
+      "size": 48,
+      "type": 1,
+      "type_name": "SHT_PROGBITS",
+      "vaddr": 67392,
+      "writable": false
+    },
+    {
+      "address": 67440,
+      "entsize": 24,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 2104,
+      "file_size": 24,
+      "flags": [
+        "info_link"
+      ],
+      "flags_raw": 64,
+      "info": 9,
+      "link": 11,
+      "memory_size": 24,
+      "name": ".rela.eh_frame",
+      "offset": 2104,
+      "size": 24,
+      "type": 4,
+      "type_name": "SHT_RELA",
+      "vaddr": 67440,
+      "writable": false
+    },
+    {
+      "address": 67472,
+      "entsize": 24,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 1152,
+      "file_size": 120,
+      "flags": [],
+      "flags_raw": 0,
+      "info": 4,
+      "link": 12,
+      "memory_size": 120,
+      "name": ".symtab",
+      "offset": 1152,
+      "size": 120,
+      "type": 2,
+      "type_name": "SHT_SYMTAB",
+      "vaddr": 67472,
+      "writable": false
+    },
+    {
+      "address": 67600,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 1272,
+      "file_size": 40,
+      "flags": [],
+      "flags_raw": 0,
+      "memory_size": 40,
+      "name": ".strtab",
+      "offset": 1272,
+      "size": 40,
+      "type": 3,
+      "type_name": "SHT_STRTAB",
+      "vaddr": 67600,
+      "writable": false
+    },
+    {
+      "address": 67648,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 2128,
+      "file_size": 102,
+      "flags": [],
+      "flags_raw": 0,
+      "memory_size": 102,
+      "name": ".shstrtab",
+      "offset": 2128,
+      "size": 102,
+      "type": 3,
+      "type_name": "SHT_STRTAB",
+      "vaddr": 67648,
+      "writable": false
+    }
+  ],
+  "stack": [],
+  "stats": {
+    "batch_failed": 0,
+    "batch_ok": 0,
+    "batch_skipped": 0,
+    "boundaries": {
+      "call_target": 0,
+      "duplicates": 0,
+      "eh_frame": 0,
+      "entry": 0,
+      "function_start": 0,
+      "init_array": 0,
+      "plt": 0,
+      "scan": 0,
+      "symbol": 0
+    },
+    "boundary_issues_total": 0,
+    "calls_total": 0,
+    "classes_total": 0,
+    "clipped": false,
+    "constant_groups": 0,
+    "constants_total": 0,
+    "dynamic_symbols_total": 0,
+    "elapsed_ms": 0,
+    "fde_total": 0,
+    "functions_returned": 0,
+    "functions_total": 0,
+    "imports_total": 0,
+    "instructions": 0,
+    "lift_ms": 0,
+    "limit": -1,
+    "lowir_blocks": 0,
+    "lowir_functions": 0,
+    "lowir_values": 0,
+    "output_bytes": 9267,
+    "project_bytes": 0,
+    "projects_total": 0,
+    "reachability_total": 0,
+    "recover_ms": 0,
+    "relocations_total": 34,
+    "report_bytes": 0,
+    "report_entries": 0,
+    "returned": 34,
+    "sections": 13,
+    "strings_total": 0,
+    "structs_total": 0,
+    "symbols_returned": 0,
+    "symbols_total": 0,
+    "total": 34,
+    "truncated_functions": 0,
+    "truncated_symbols": 0,
+    "xrefs_total": 0
+  },
+  "strings": [],
+  "structs": [],
+  "symbols": [],
+  "truncated": [],
+  "xrefs": []
+}

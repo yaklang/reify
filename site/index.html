@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#fcfbf8">
   <title>reify — 专为 AI Agent 设计的二进制逆向与反编译框架</title>
-  <meta name="description" content="单一静态二进制，零外部依赖。原生配套 CLI、MCP Server 与 Agent Skill，支持 13 种原生 CPU 架构、纯 Go 零 JDK Java 反编译与 .NET ECMA-335，经 8 架构 QEMU 差分与 UBSan/ASan 闭环验证。">
-  <meta property="og:title" content="reify — Deterministic Binary Reverse-Engineering Framework for AI Agents">
-  <meta property="og:description" content="Single static binary with CLI, 32 MCP tools, and Agent Skill. Multi-layer native, zero-JDK Java, and .NET analysis backed by 8-arch QEMU differential CI and byte-level provenance.">
+  <meta name="description" content="单一静态二进制，零外部依赖。原生配套 CLI、MCP Server 与 Agent Skill，支持 24 种原生/固件/VM/嵌入式与 VLIW DSP 架构、10 种容器与固件加载器、纯 Go 零 JDK Java (javajive v1.4.1) 与 .NET CIL 完整 C# 反编译，经 8 架构 QEMU 差分与 L2 重编译闭环验证。">
+  <meta property="og:title" content="reify v0.4.0 — Deterministic Binary Reverse-Engineering Framework for AI Agents">
+  <meta property="og:description" content="Single static binary with 31 CLI commands, 32 MCP tools, and Agent Skill. 24 architecture parsers, 10 native/firmware/WASM loaders, zero-JDK Java (javajive v1.4.1), and full .NET CIL-to-C# decompilation backed by 8-arch QEMU differential CI and L2 verification.">
   <meta property="og:type" content="website">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/style.css">
@@ -44,7 +44,7 @@
       <a class="brand" href="#top" aria-label="reify home">
         <img src="assets/img/logo.svg" width="26" height="26" alt="">
         <span class="brand-wordmark">reify</span>
-        <span class="brand-badge">v0.2.0 · schema v1</span>
+        <span class="brand-badge">v0.4.0 · schema v1</span>
       </a>
 
       <nav class="mast-nav" id="mast-nav" aria-label="Primary">
@@ -65,7 +65,7 @@
         <a class="ctrl-btn" href="https://github.com/yaklang/reify" target="_blank" rel="noreferrer" aria-label="GitHub repository">
           <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
         </a>
-        <button class="ctrl-btn nav-toggle" type="button" aria-expanded="false" aria-controls="mast-nav" data-nav-toggle aria-label="打开导航">
+        <button class="ctrl-btn nav-toggle" type="button" aria-expanded="false" aria-controls="mast-nav" data-nav-toggle aria-label="打开导航" data-i18n-aria="a11y.navToggle">
           <svg class="icon icon-menu" aria-hidden="true"><use href="#i-menu"/></svg>
           <svg class="icon icon-close" aria-hidden="true"><use href="#i-close"/></svg>
         </button>
@@ -94,13 +94,13 @@
                 <span class="hero-deck" data-i18n="hero.deck">专为 AI Agent 设计的二进制逆向与反编译框架</span>
               </h1>
               <p class="hero-lead" data-i18n-html="hero.lead">
-                单文件分发，无需安装 JDK 或外部反汇编工具。直接调度 <code>yaklang/reify</code>（13 种 CPU 架构）、<code>javajive</code>（纯 Go JVM）与 <code>.NET</code> ECMA-335 后端，经 8 架构 QEMU 差分 CI 与 UBSan/ASan 闭环验证，输出带字节溯源的确定性 JSON。
+                单文件分发，无需安装 JDK 或外部反汇编工具。直接调度 <code>yaklang/reify</code>（24 种原生 / 固件 / VM / 嵌入式与 VLIW DSP 架构、10 种加载器）、<code>javajive v1.4.1</code>（纯 Go JVM，Java 22–24）与 <code>.NET</code> CIL 方法体反编译后端，经 8 架构 QEMU 差分与 L2 重编译闭环验证，输出带字节溯源的确定性 JSON。
               </p>
 
               <!-- Immediate 3-way copy-ready install switcher right in Hero -->
               <div class="install-bar" aria-label="快速安装入口">
                 <div class="install-bar-head">
-                  <div class="mini-tabs" role="tablist" aria-label="选择接入方式" data-tab-group="hero-cmd">
+                  <div class="mini-tabs" role="tablist" aria-label="选择接入方式" data-i18n-aria="a11y.tab.heroCmd" data-tab-group="hero-cmd">
                     <button class="mini-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="hero-cli">CLI</button>
                     <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-mcp">MCP</button>
                     <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-skill">Skill</button>
@@ -136,7 +136,7 @@
               <div class="hero-actions">
                 <a class="btn btn-primary" href="#install" data-i18n="hero.cta1">三端完整安装指南</a>
                 <a class="btn" href="#verification" data-i18n="hero.cta2">查看测试与验证证据 ↓</a>
-                <a class="btn" href="https://github.com/yaklang/reify/releases/tag/v0.2.0" target="_blank" rel="noreferrer">v0.2.0 Release ↗</a>
+                <a class="btn" href="https://github.com/yaklang/reify/releases/tag/v0.4.0" target="_blank" rel="noreferrer">v0.4.0 Release ↗</a>
               </div>
             </div>
 
@@ -144,11 +144,12 @@
             <div class="live-plate" aria-label="reify 实时输出样例">
               <div class="live-plate-head">
                 <span class="live-title"><span class="hero-dot" aria-hidden="true"></span>reify output</span>
-                <div class="mini-tabs" role="tablist" aria-label="输出示例切换" data-tab-group="hero-stage">
+                <div class="mini-tabs" role="tablist" aria-label="输出示例切换" data-i18n-aria="a11y.tab.heroStage" data-tab-group="hero-stage">
                   <button class="mini-tab is-active" type="button" role="tab" aria-selected="true" data-tab-target="st-disasm">disasm</button>
                   <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="st-source">source</button>
                   <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="st-detect">detect</button>
                   <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="st-java">java</button>
+                  <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="st-dotnet">.net</button>
                 </div>
               </div>
 
@@ -193,7 +194,7 @@ L_entry_0: ;
 
               <div class="live-pane" data-tab-panel="hero-stage" data-panel-id="st-java" hidden>
                 <div class="live-cmd">$ reify java jd-gui-1.6.6.jar --class org.abego.treelayout.Configuration --source</div>
-                <pre><code><span class="tok-c">// backend: javajive v1.4+ · pure Go · zero JDK · inner-class resolved · 5 ms</span>
+                <pre><code><span class="tok-c">// backend: javajive v1.4.1 · pure Go · zero JDK · inner-class resolved · 5 ms</span>
 <span class="tok-b">package</span> org.abego.treelayout;
 
 <span class="tok-b">public interface</span> <span class="tok-k">Configuration</span>&lt;TreeNode <span class="tok-b">extends</span> Object&gt; {
@@ -204,8 +205,21 @@ L_entry_0: ;
 }</code></pre>
               </div>
 
+              <div class="live-pane" data-tab-panel="hero-stage" data-panel-id="st-dotnet" hidden>
+                <div class="live-cmd">$ reify source csharp-asyncstatemachine00.exe --func 'Reify.DotNet.AsyncStateMachine00::Main'</div>
+                <pre><code><span class="tok-c">// backend: reify.dotnet · ECMA-335 CIL → C# · try/finally · 23 ms</span>
+<span class="tok-b">public static void</span> Reify.DotNet.AsyncStateMachine00.<span class="tok-k">Main</span>(<span class="tok-k">string</span>[] args) {
+    <span class="tok-k">int</span> loc0 = <span class="tok-n">0</span>, loc1 = <span class="tok-b">default</span>;
+    <span class="tok-k">IEnumerator</span>&lt;<span class="tok-k">int</span>&gt; loc2 = YieldMachine(<span class="tok-n">25</span> + (<span class="tok-k">int</span>)args.Length).GetEnumerator();
+    <span class="tok-b">try</span> {
+        <span class="tok-b">while</span> (loc2.MoveNext()) { loc1 = loc2.get_Current(); loc0 += loc1; }
+    } <span class="tok-b">finally</span> { <span class="tok-b">if</span> (loc2) loc2.Dispose(); }
+    Console.WriteLine(String.Concat(<span class="tok-s">"CLR_YIELD="</span>, (<span class="tok-k">object</span>)loc0));
+}</code></pre>
+              </div>
+
               <div class="live-plate-foot">
-                <span>yaklang/reify + javajive</span>
+                <span>yaklang/reify + javajive v1.4.1 + dotnet CIL</span>
                 <span data-i18n="hero.plateFoot">每条回答附带原始字节、来源与覆盖率证明</span>
               </div>
             </div>
@@ -215,23 +229,23 @@ L_entry_0: ;
           <div class="fact-strip" aria-label="核心特性一览">
             <div class="fact">
               <span class="fact-k" data-i18n="fact.f1.k">分发形态</span>
-              <strong class="fact-v" data-i18n="fact.f1.v">v0.2.0 单二进制</strong>
-              <span class="fact-s" data-i18n="fact.f1.s">约 43 MiB · 零 JDK · DWARF 5 · 6 平台产物</span>
+              <strong class="fact-v" data-i18n="fact.f1.v">v0.4.0 单二进制</strong>
+              <span class="fact-s" data-i18n="fact.f1.s">零 JDK · DWARF 5 · 6 平台发布产物 · 22 实测样本</span>
             </div>
             <div class="fact">
               <span class="fact-k" data-i18n="fact.f2.k">多后端覆盖</span>
-              <strong class="fact-v">13 CPU · JVM · .NET</strong>
-              <span class="fact-s" data-i18n="fact.f2.s">ELF / PE / Mach-O / COFF / MZ · JAR / WAR / MR-JAR / APK</span>
+              <strong class="fact-v" data-i18n="fact.f2.v">24 架构 · JVM · .NET</strong>
+              <span class="fact-s" data-i18n="fact.f2.s">10 种原生/固件/WASM 加载器 · JAR / WAR / DEX / CIL</span>
             </div>
             <div class="fact">
               <span class="fact-k" data-i18n="fact.f3.k">Agent 接入面</span>
               <strong class="fact-v">31 CLI · 32 MCP</strong>
-              <span class="fact-s" data-i18n="fact.f3.s">CLI/MCP 等价门禁 · 异步取消 · 813 行 Skill 手册</span>
+              <span class="fact-s" data-i18n="fact.f3.s">CLI/MCP 等价门禁 · 异步取消 · 814 行 Skill 手册</span>
             </div>
             <div class="fact">
               <span class="fact-k" data-i18n="fact.f4.k">端到端验证门禁</span>
-              <strong class="fact-v" data-i18n="fact.f4.v">66/66 CI · 8 架构 QEMU</strong>
-              <span class="fact-s" data-i18n="fact.f4.s">UBSan+ASan 19/19 · JVM 8/8 · 100% 确定性</span>
+              <strong class="fact-v" data-i18n="fact.f4.v">8 架构 QEMU · L2 闭环</strong>
+              <span class="fact-s" data-i18n="fact.f4.s">19/19 UBSan+ASan · G01–G20 · .NET / P0 / P1 / P2 L2</span>
             </div>
           </div>
         </div>
@@ -348,46 +362,52 @@ L_entry_0: ;
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>/bin/ls</strong> (166 KB ELF64)</td>
-                  <td><code>detect --detail summary</code> · <code>lift</code> · <code>structs</code></td>
-                  <td class="num">5 ms · 1–5 ms · 0.68 s</td>
-                  <td data-i18n="perf.r1">247 符号、340 函数；28 个结构体完整恢复</td>
+                  <td><strong>libnode.so.108</strong> (46 MiB C++ ELF64)</td>
+                  <td data-i18n-html="perf.c1"><code>detect --detail summary</code> · 默认 <code>4096</code></td>
+                  <td class="num">354 ms · 538 ms</td>
+                  <td data-i18n-html="perf.r1">148,674 符号、86,328 函数；直出 JSON（2.15 MB）消除 4× DOM 往返（<code>G01</code>）</td>
                 </tr>
                 <tr>
-                  <td><strong>v8.dll</strong> (PE64 C++)</td>
-                  <td><code>structs</code> · <code>source</code></td>
-                  <td class="num">0.70 s</td>
-                  <td data-i18n-html="perf.r2">有界结构体恢复；虚表调用带 <code>/* indirect [v31+0x70] */</code> 槽位注释</td>
+                  <td><strong>libz3 · librsvg2</strong> (23 MiB C++ · 11 MiB Rust)</td>
+                  <td><code>detect --detail summary --no-cache</code></td>
+                  <td class="num">65 ms · 336 ms</td>
+                  <td data-i18n-html="perf.r2">恢复 43,862 / 30,816 函数，准确识别 <code>language=cpp</code> 与 <code>language=rust</code></td>
                 </tr>
                 <tr>
-                  <td><strong>/usr/bin/sunshine</strong> (23.7 MB ELF64)</td>
-                  <td><code>functions --limit -1</code> · <code>xref --addr</code></td>
-                  <td class="num">1.19 s · 4.6 s</td>
-                  <td data-i18n-html="perf.r3">19,682 函数（<code>.eh_frame</code> 18,964）；<code>xref</code> 扫描 20.1 MB 并给出 <code>coverage.complete</code></td>
-                </tr>
-                <tr>
-                  <td><strong>/usr/bin/opencode</strong> (273.5 MB Bun SEA)</td>
-                  <td><code>functions --limit -1</code> · <code>extract --addr</code></td>
-                  <td class="num">1.33 s · 174.6 ms</td>
-                  <td data-i18n-html="perf.r4">识别 <code>runtime=bun</code> 与 9,761 函数；定点提取 <code>.bun</code> 内嵌脚本</td>
-                </tr>
-                <tr>
-                  <td><strong>jd-gui.jar · tools.jar</strong> (JVM)</td>
-                  <td><code>java --max-classes</code> · <code>--class ... --source</code></td>
-                  <td class="num">38 ms · 213 ms</td>
-                  <td data-i18n="perf.r5">1,606 / 4,710 类枚举，单类源码反编译 5–120 ms，纯 Go 零 JDK</td>
-                </tr>
-                <tr>
-                  <td><strong>ECMA-335 70k-method DLL</strong> (.NET)</td>
-                  <td><code>detect --json</code></td>
-                  <td class="num">502 ms</td>
-                  <td data-i18n="perf.r6">70,000+ 方法 4-byte Coded Index 程序集，直接类型化 JSON 快路径提速 35.5%</td>
-                </tr>
-                <tr>
-                  <td><strong>15,000-state CFF binary</strong> (x64)</td>
+                  <td><strong>15,000-state CFF</strong> (<code>fla-15000</code>, x64)</td>
                   <td><code>source --no-cache</code></td>
-                  <td class="num">3.37 s</td>
-                  <td data-i18n="perf.r7">15,000 状态控制流平坦化函数，csource 渲染 CPU 降幅 65.0%（3.66 s → 1.28 s）</td>
+                  <td class="num">1.34–1.45 s</td>
+                  <td data-i18n="perf.r3">11.33 MB 伪 C 产出；较 v0.1（6.35 s）提速 4.4×，较 v0.2（3.37 s）再降 57%（G02）</td>
+                </tr>
+                <tr>
+                  <td><strong>libsqlite3</strong> (1.4 MiB PIC ELF64)</td>
+                  <td><code>detect</code> · <code>structs --max-structs 20</code></td>
+                  <td class="num">83 ms · 1.43 s</td>
+                  <td data-i18n="perf.r4">3,923 函数；有界扫描恢复 87 个结构体；darwin/arm64 /bin/ls 仅需 115 ms</td>
+                </tr>
+                <tr>
+                  <td><strong>/usr/bin/sunshine · opencode</strong> (23.7 MB · 273.5 MB)</td>
+                  <td><code>functions --limit -1</code> · <code>xref</code> / <code>extract</code></td>
+                  <td class="num">1.19 s · 1.33 s</td>
+                  <td data-i18n-html="perf.r5">19,682 / 9,761 函数；识别 <code>runtime=bun</code>，<code>xref</code> 扫描 20.1 MB 并给出 <code>coverage.complete</code></td>
+                </tr>
+                <tr>
+                  <td><strong>libreoffice-uno.jar · 433k-class WAR</strong> (JVM)</td>
+                  <td><code>java</code> · <code>BOOT-INF/classes</code></td>
+                  <td class="num">36 ms · 2.21 s</td>
+                  <td data-i18n="perf.r6">3,438 类枚举 36 ms；433,189 类嵌套 Deflate WAR 零静默截断，javajive v1.4.1 峰值 RSS 降 69%–72%</td>
+                </tr>
+                <tr>
+                  <td><strong>71k-method .NET DLL · C# CIL</strong> (.NET)</td>
+                  <td><code>detect</code> · <code>source --func</code></td>
+                  <td class="num">32 ms · 49 ms · 23 ms</td>
+                  <td data-i18n="perf.r7">71,000 方法 summary 32 ms / 默认 49 ms / 全量 536 ms；CIL 方法体 try/finally C# 反编译 23 ms</td>
+                </tr>
+                <tr>
+                  <td data-i18n-html="perf.t8"><strong>WASM · Cortex-M iHEX · ET_REL</strong> (P0 + 固件)</td>
+                  <td><code>source</code> · <code>detect --arch cortex-m</code> · <code>relocs</code></td>
+                  <td class="num">24 ms · 23 ms · 24 ms</td>
+                  <td data-i18n-html="perf.r8">WebAssembly Core 伪 C、Cortex-M 向量表与 <code>switch32.o</code> 34/34 <code>.rela.rodata</code> 重定位</td>
                 </tr>
               </tbody>
             </table>
@@ -408,53 +428,53 @@ L_entry_0: ;
           <div class="sec-head">
             <p class="sec-kicker" data-i18n="ver.kicker">VERIFICATION · DIFFERENTIAL TESTING · CI PROOF</p>
             <h2 data-i18n="ver.title">测试验证、差分评测与可信度证据</h2>
-            <p class="sec-lede" data-i18n="ver.lede">可信的反编译引擎必须经得起编译、消毒器执行与跨架构差分检验。v0.2.0 在三仓库建立了 66 项自动 CI 门禁、8 架构 QEMU 差分套件、UBSan/ASan 重编译验证与 pprof 性能基线，全部结果可本地复现。</p>
+            <p class="sec-lede" data-i18n="ver.lede">可信的反编译引擎必须经得起编译、消毒器执行与跨架构差分检验。v0.4.0 在 8 架构 QEMU 差分 CI 之上完成了 G01–G20 语义/性能攻坚、裸固件与 P0/P1/P2 12 类新目标 L0/L1/L2 验证、.NET SDK 端到端重编译与 javajive v1.4.1 379 产物真值回归，全部结果可本地复现。</p>
           </div>
 
           <!-- 4 KPI Proof Cards -->
           <div class="kpi-grid" aria-label="核心验证指标">
             <article class="kpi-card">
               <div class="kpi-head">
-                <span class="kpi-label" data-i18n="ver.k1.l">8 架构 QEMU 差分 CI</span>
-                <span class="kpi-delta">8 / 8 PASS</span>
+                <span class="kpi-label" data-i18n="ver.k1.l">8 架构 QEMU + P0/P1/P2</span>
+                <span class="kpi-delta">13 → 24 ARCH</span>
               </div>
-              <strong class="kpi-value">8 CPU Arches</strong>
-              <p class="kpi-sub" data-i18n="ver.k1.s">amd64 / 386 / arm64 / arm / riscv64 / mips64el / ppc64le / s390x：每次 PR 交叉编译 -O2 基准核并经 QEMU 差分检验。</p>
+              <strong class="kpi-value">24 Arch Parsers</strong>
+              <p class="kpi-sub" data-i18n="ver.k1.s">8 架构每 PR QEMU 差分 + eBPF/sBPF/WASM 与 9 款 P1/P2 嵌入式及 VLIW DSP（含并行提交 L2 编译执行校验）。</p>
             </article>
 
             <article class="kpi-card is-cerulean">
               <div class="kpi-head">
-                <span class="kpi-label" data-i18n="ver.k2.l">原生剥离 UBSan+ASan</span>
-                <span class="kpi-delta">0% → 100%</span>
+                <span class="kpi-label" data-i18n="ver.k2.l">原生剥离 UBSan+ASan &amp; G04–G20</span>
+                <span class="kpi-delta">L2 EQUIV PASS</span>
               </div>
-              <strong class="kpi-value">19 / 19 PASS</strong>
-              <p class="kpi-sub" data-i18n-html="ver.k2.s">剥离二进制经 <code>source --self-contained</code> 反编译，<code>clang -O1 -fsanitize=undefined,address</code> 零陷阱运行且 I/O SHA-256 完全等价。</p>
+              <strong class="kpi-value">19/19 + G04–G20</strong>
+              <p class="kpi-sub" data-i18n-html="ver.k2.s">覆盖有符号除模、128 位 DIV、计算跳转、NaN、VLA、冷热 CFG、<code>setjmp</code> 与 C++ Itanium EH，经 <code>clang -O1 -fsanitize=undefined,address</code> 闭环校验。</p>
             </article>
 
             <article class="kpi-card">
               <div class="kpi-head">
-                <span class="kpi-label" data-i18n="ver.k3.l">JVM 重编译与防御告警</span>
-                <span class="kpi-delta">8 / 8 PASS</span>
+                <span class="kpi-label" data-i18n="ver.k3.l">JVM v1.4.1 &amp; .NET CIL L2</span>
+                <span class="kpi-delta">-71.7% RSS</span>
               </div>
-              <strong class="kpi-value">100% javac</strong>
-              <p class="kpi-sub" data-i18n-html="ver.k3.s">Nestmate / Lambda+<code>$SwitchMap$</code> / Sealed+Record 同单元内联重编译 3/3 通过；交叉异常表 100% 输出 <code>crossing_exception_handlers</code>。</p>
+              <strong class="kpi-value">379 JAR · .NET L2</strong>
+              <p class="kpi-sub" data-i18n-html="ver.k3.s"><code>javajive v1.4.1</code> 验证 379 产物 / 1.60M 类 / 72 差分真值（Java 22–24）；<code>.NET</code> CIL 经真实 .NET SDK 编译→反编译→重编译执行一致。</p>
             </article>
 
             <article class="kpi-card is-crimson">
               <div class="kpi-head">
-                <span class="kpi-label" data-i18n="ver.k4.l">跨仓库 CI · 确定性 · SLA</span>
-                <span class="kpi-delta">66 / 66 GREEN</span>
+                <span class="kpi-label" data-i18n="ver.k4.l">实测样本 · 确定性 · 取消 SLA</span>
+                <span class="kpi-delta">22 SAMPLES</span>
               </div>
               <strong class="kpi-value">0 Crash · 100%</strong>
-              <p class="kpi-sub" data-i18n="ver.k4.s">javajive 5/5 · yaklang 51/51 · reify 10/10 全绿；双跑 SHA-256 100% 一致；100 ms 取消净收敛 P99 ~16.9 ms；MCP 并发 ping 0.41 ms。</p>
+              <p class="kpi-sub" data-i18n="ver.k4.s">data/index.json 22 份 v0.4.0 实测报告全通过；双跑 SHA-256 100% 一致；SIGINT 取消收敛 29.7 ms；MCP 并发 ping 0.41 ms。</p>
             </article>
           </div>
 
           <!-- 3-Tab Verification Evidence Workbench -->
-          <div class="tab-bar" role="tablist" aria-label="测试验证维度" data-tab-group="verify">
-            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="v-diff" data-i18n="ver.tab.diff">01 跨架构差分与语义回归</button>
-            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="v-jvm" data-i18n="ver.tab.jvm">02 JVM、.NET 与多容器测试</button>
-            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="v-perf" data-i18n="ver.tab.perf">03 pprof 热点与守护态 SLA</button>
+          <div class="tab-bar" role="tablist" aria-label="测试验证维度" data-i18n-aria="a11y.tab.verify" data-tab-group="verify">
+            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="v-diff" data-i18n="ver.tab.diff">01 跨架构差分、固件与语义回归</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="v-jvm" data-i18n="ver.tab.jvm">02 JVM v1.4.1、.NET CIL 与多容器</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="v-perf" data-i18n="ver.tab.perf">03 大样本性能演进与守护态 SLA</button>
           </div>
 
           <!-- Tab 1: Cross-Arch & Semantic Diff -->
@@ -465,7 +485,7 @@ L_entry_0: ;
                   <tr>
                     <th data-i18n="ver.t1.h1">测试套件 / 验证维度</th>
                     <th data-i18n="ver.t1.h2">覆盖范围与检验手段</th>
-                    <th class="num" data-i18n="ver.t1.h3">修复前 → 验证结果</th>
+                    <th class="num" data-i18n="ver.t1.h3">修复前 → v0.4.0 验证结果</th>
                     <th data-i18n="ver.t1.h4">CI / 复现入口</th>
                   </tr>
                 </thead>
@@ -477,27 +497,27 @@ L_entry_0: ;
                     <td><code>scripts/cross-arch-diff.sh</code></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.d2.n">15 目标跨平台结构体恢复</strong></td>
-                    <td data-i18n-html="ver.d2.s">ELF / PE / Mach-O × x86_64 / i386 / arm64 / armv7 / riscv64 / mips / mipsel / ppc64 / ppc64le / s390x / loong64 结构体字段与 <code>clang -fsyntax-only</code> 验证</td>
-                    <td class="num"><span class="delta-up">15 / 15 PASS</span></td>
-                    <td><code>TestCrossPlatformStructRecovery</code></td>
+                    <td><strong data-i18n="ver.d2.n">G04–G12 原生语义、重定位与跨 ISA</strong></td>
+                    <td data-i18n-html="ver.d2.s">负常量有符号除模、移位掩码、128 位 <code>DIV/IDIV</code>、PIE/No-PIE 计算跳转、SSE2 NaN、VLA/<code>alloca</code>、<code>ET_REL</code> 34/34 + 3/3、Thumb-2 <code>LSB=1</code> 与跨 ISA Linux syscall 垫片</td>
+                    <td class="num"><span class="delta-up" data-i18n="ver.d2.r">L2 等价全绿</span></td>
+                    <td><code>yaklang/yaklang#5718</code></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.d3.n">剥离原生伪 C + UBSan/ASan</strong></td>
-                    <td data-i18n-html="ver.d3.s">19 组剥离 C 基准（窄栈槽、并行交换、24-case 跳转表、函数指针回调、变参、ChaCha20、JSON、LZ4、XXHash64、1000 状态 CFF）经 <code>source --self-contained</code> + <code>clang -O1 -fsanitize=undefined,address</code> 运行比对 SHA-256</td>
+                    <td><strong data-i18n="ver.d3.n">G16–G20 控制流、异常表与化简</strong></td>
+                    <td data-i18n-html="ver.d3.s">重叠指令边界、<code>.text.unlikely</code> 冷热分支合并、<code>setjmp/longjmp</code>、C++ Itanium EH（LSDA + RAII 析构顺序）与连续栈写 <code>memset/memcpy</code> 合并</td>
+                    <td class="num"><span class="delta-up">G16–G20 PASS</span></td>
+                    <td><code>g16_g17 / g18_g19_g20_test.go</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong data-i18n="ver.d4.n">裸固件 + P0 / P1 / P2 扩展目标</strong></td>
+                    <td data-i18n-html="ver.d4.s"><code>raw/ihex/srec</code> + Cortex-M 向量表、<code>eBPF/sBPF/WASM</code> 与 9 款嵌入式/VLIW DSP（含 <code>Hexagon</code> / <code>TMS320C6x</code> 并行读写提交 L2 检验）</td>
+                    <td class="num">13 → <span class="delta-up" data-i18n="ver.d4.r">24 架构 PASS</span></td>
+                    <td><code>firmware / p0 / p1_p2_test.go</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong data-i18n="ver.d5.n">19 组剥离 C UBSan+ASan &amp; CLI/MCP 等价</strong></td>
+                    <td data-i18n-html="ver.d5.s">19 组剥离 C 基准经 <code>source --self-contained</code> + <code>clang -O1 -fsanitize=undefined,address</code> SHA-256 一致；CLI 与 MCP 32 工具逐字节对齐</td>
                     <td class="num">0/19 → <span class="delta-up">19/19 (100%)</span></td>
-                    <td><code>csource/ga_ws1_regression_test.go</code></td>
-                  </tr>
-                  <tr>
-                    <td><strong data-i18n="ver.d4.n">跳转表恢复与 CFG 回灌</strong></td>
-                    <td data-i18n-html="ver.d4.s">多架构 LowIR 跳转表回灌 SSA switch 分支，过滤非索引 IAT/PLT 桩误报（<code>k05_jumptable24</code> &amp; <code>k05_pe32</code>）</td>
-                    <td class="num">3/43, 2/42 → <span class="delta-up">3/3, 2/2 (100%)</span></td>
-                    <td><code>ga_ws1_jumptable_test.go</code></td>
-                  </tr>
-                  <tr>
-                    <td><strong data-i18n="ver.d5.n">CLI / MCP 全契约等价与并发竞态</strong></td>
-                    <td data-i18n-html="ver.d5.s">27 组 CLI 与 MCP JSON 逐字节对齐（含 <code>disasm</code> 分页与 <code>output_bytes</code>），三仓库核心与后端包 <code>go test -race</code> 零数据竞争</td>
-                    <td class="num"><span class="delta-up">66 / 66 CI GREEN</span></td>
                     <td><code>TestCLIAndMCPAreEquivalent</code></td>
                   </tr>
                 </tbody>
@@ -513,39 +533,39 @@ L_entry_0: ;
                   <tr>
                     <th data-i18n="ver.t2.h1">模块 / 样本类别</th>
                     <th data-i18n="ver.t2.h2">测试要点与契约断言</th>
-                    <th class="num" data-i18n="ver.t2.h3">修复前 → 验证结果</th>
+                    <th class="num" data-i18n="ver.t2.h3">修复前 → v0.4.0 验证结果</th>
                     <th data-i18n="ver.t2.h4">回归测试文件</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td><strong data-i18n="ver.j1.n">JVM 内部类 / Record / Lambda 内联</strong></td>
-                    <td data-i18n-html="ver.j1.s">基于 <code>InnerClasses</code> / <code>NestMembers</code> 将二进制 <code>$</code> 精确还原为源码 <code>.</code>（保留合法 <code>$local</code> 标识符），自动折叠 <code>$SwitchMap$</code> 并内联同编译单元成员类</td>
-                    <td class="num">0/3 → <span class="delta-up">3/3 javac PASS</span></td>
-                    <td><code>inline_unit_members_test.go</code></td>
+                    <td><strong data-i18n="ver.j1.n">javajive v1.4.1 大规模真值与 RSS 重构</strong></td>
+                    <td data-i18n-html="ver.j1.s">Stage B 内存重构（<code>TwidereX.jar</code> 1,793→508 MB、<code>smarttube.jar</code> 2,073→638 MB），支持 Java 22–24、同单元内部类/Record/Lambda 内联与 <code>crossing_exception_handlers</code> 诊断</td>
+                    <td class="num"><span class="delta-up" data-i18n="ver.j1.r">379 产物 · 1.60M 类 · 72/72</span></td>
+                    <td><code>javajive v1.4.1</code></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.j2.n">交叉重叠异常表防御诊断</strong></td>
-                    <td data-i18n-html="ver.j2.s">检测严格交叉区间 <code>a.Start &lt; b.Start &lt; a.End &lt; b.End</code>，结构化输出 <code>crossing_exception_handlers</code>、源码降级注释与 <code>partial: true</code>（拒绝静默丢弃）</td>
-                    <td class="num">0% → <span class="delta-up">100% 显式告警</span></td>
-                    <td><code>TestDetectCrossingExceptionHandlers</code></td>
-                  </tr>
-                  <tr>
-                    <td><strong data-i18n="ver.j3.n">MR-JAR / Fat-JAR / WAR 与歧义保护</strong></td>
-                    <td data-i18n-html="ver.j3.s">JEP 238 <code>META-INF/versions/&lt;N&gt;</code>（支持 <code>--jdk-version</code>）、内存流式递归索引 <code>BOOT-INF/lib</code> 与 <code>WEB-INF/lib</code>、同名类歧义显式报错、超限类拒绝截断</td>
-                    <td class="num">WAR 0 类 → <span class="delta-up">8/8 PASS</span></td>
+                    <td><strong data-i18n="ver.j2.n">Deflate WAR 预算与 BOOT-INF/classes 优先</strong></td>
+                    <td data-i18n-html="ver.j2.s">433,189 类嵌套 Deflate WAR 流式索引零静默截断，<code>BOOT-INF/classes</code> 覆盖同名 <code>BOOT-INF/lib/*.jar</code>，JEP 238 <code>--jdk-version</code> 与懒加载 Fat-JAR / 独立 DEX</td>
+                    <td class="num" data-i18n-html="ver.j2.r">静默截断 → <span class="delta-up">433,189/433,189 (2.21 s)</span></td>
                     <td><code>internal/backend/java/ga_ws2_test.go</code></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.j4.n">跨架构剥离加载器与编译器溯源</strong></td>
-                    <td data-i18n-html="ver.j4.s">大端 <code>.eh_frame</code>/build-id、<code>.ARM.exidx</code>、ELFv1 <code>.opd</code>、Mach-O 2-pass <code>__TEXT</code>、DOS16 MZ（<code>[None]→[None,39]</code>）、COFF 大 <code>.bss</code>（3/3）、PE Rich Header（<code>GCC MinGW-W64</code>）与剥离 Rust 检测</td>
-                    <td class="num"><span class="delta-up">8 组字节级单测全绿</span></td>
-                    <td><code>ga_ws3_*_test.go</code> (8 files)</td>
+                    <td><strong data-i18n="ver.j3.n">.NET CIL 方法体反编译与 SDK 重编译 L2</strong></td>
+                    <td data-i18n-html="ver.j3.s">ECMA-335 Tiny/Fat IL 解码、求值栈 SSA、泛型 <code>MethodSpec</code>/<code>MVAR</code>、<code>add.ovf</code> 溢出检查、<code>try/catch/finally</code>；真实 .NET SDK 编译→反编译→重编译执行完全一致</td>
+                    <td class="num" data-i18n-html="ver.j3.r">仅元数据 → <span class="delta-up">C# L2 重编译 PASS</span></td>
+                    <td><code>internal/backend/dotnet/cil_test.go</code></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.j5.n">.NET ECMA-335 70k+ 方法加速</strong></td>
-                    <td data-i18n-html="ver.j5.s">4-byte Coded Index 切片预分配 + 零 <code>fmt</code> Token 格式化 + 直接类型化 JSON 路径（<code>TestWS4DirectJSONParity</code> 锁死字节一致）</td>
-                    <td class="num">779 ms → <span class="delta-up">502 ms (-35.5%)</span></td>
+                    <td><strong data-i18n="ver.j4.n">10 加载器 · Build-ID · Mach-O Fat 切片</strong></td>
+                    <td data-i18n-html="ver.j4.s">新增 <code>raw/ihex/srec/wasm</code>（6→10 加载器）、<code>.note.gnu.build-id</code> 外部调试符号、Mach-O Universal <code>--arch</code> 切片选择、大端 <code>.eh_frame</code>、PE Rich Header 与 COFF 大 <code>.bss</code></td>
+                    <td class="num">6 → <span class="delta-up" data-i18n="ver.j4.r">10 加载器全绿</span></td>
+                    <td><code>ga_ws3 / firmware / debugfile</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong data-i18n="ver.j5.n">.NET 71k 方法 Coded Index 加速</strong></td>
+                    <td data-i18n-html="ver.j5.s">71,000 方法 4-byte Coded Index 程序集预分配 + 直接类型化 JSON 快路径（<code>TestWS4DirectJSONParity</code> 锁死字节一致）</td>
+                    <td class="num">779 ms → <span class="delta-up" data-i18n="ver.j5.r">32 ms summary / 49 ms 默认</span></td>
                     <td><code>internal/cli/ga_ws4_test.go</code></td>
                   </tr>
                 </tbody>
@@ -560,41 +580,41 @@ L_entry_0: ;
                 <thead>
                   <tr>
                     <th data-i18n="ver.t3.h1">热点 / 运行态指标</th>
-                    <th data-i18n="ver.t3.h2">测试负载与优化机制</th>
-                    <th class="num" data-i18n="ver.t3.h3">优化前</th>
-                    <th class="num" data-i18n="ver.t3.h4">优化后 / 实测</th>
+                    <th data-i18n="ver.t3.h2">测试负载与 v0.4.0 优化机制</th>
+                    <th class="num" data-i18n="ver.t3.h3">历史基线</th>
+                    <th class="num" data-i18n="ver.t3.h4">v0.4.0 实测</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td><strong data-i18n="ver.p1.n">15k 状态平坦化 C 渲染</strong></td>
-                    <td data-i18n-html="ver.p1.s"><code>fla_cmptree_15000</code>：无锁局部缓存、O(1) <code>nameToID</code> 消除 O(N²) <code>declaredType</code>、<code>WithSkipSourceMap</code> 与静态单例 <code>*CType</code></td>
-                    <td class="num">6,345 ms · CPU 3.66 s</td>
-                    <td class="num"><span class="delta-up">3,367 ms (-46.9%) · CPU 1.28 s (-65.0%)</span></td>
+                    <td><strong data-i18n="ver.p1.n">15k 状态平坦化 C 提升（G02）</strong></td>
+                    <td data-i18n-html="ver.p1.s"><code>fla-15000 --no-cache</code>：局部稠密切片替代 <code>map[int64]</code>、O(log N) 重叠检索、可达调用闭包裁剪与无锁局部缓存</td>
+                    <td class="num">v0.1 6,345 ms · v0.2 3,367 ms</td>
+                    <td class="num"><span class="delta-up" data-i18n="ver.p1.r">1,339–1,447 ms（提速 4.4×）</span></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.p2.n">15k 状态 Heap 分配削峰</strong></td>
-                    <td data-i18n-html="ver.p2.s"><code>buildSourceMap</code> + <code>markSource</code>（132.6 MB → 0 MB）、<code>recoveredID</code> 单图负深度编码（62.6 MB → &lt; 5.5 MB）</td>
-                    <td class="num">1,343.5 MB alloc</td>
-                    <td class="num"><span class="delta-up">1,109.9 MB (-233.7 MB)</span></td>
+                    <td><strong data-i18n="ver.p2.n">46 MiB 大镜像 detect 直出（G01）</strong></td>
+                    <td data-i18n-html="ver.p2.s"><code>libnode.so.108</code>（148k 符号 / 86k 函数）：CLI/MCP 默认 4096 上限对齐 + 强类型直出 JSON，消灭 4× <code>map[string]any</code> DOM 往返</td>
+                    <td class="num">49–84 MB JSON · 1.67 GiB alloc</td>
+                    <td class="num"><span class="delta-up">354 ms summary · 538 ms (2.15 MB)</span></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.p3.n">整程序结构体恢复与推断</strong></td>
-                    <td data-i18n-html="ver.p3.s"><code>sqlite3_mega structs</code>：每函数 <code>valByID</code> 推断缓存 + 非破坏性迭代路径压缩并查集</td>
-                    <td class="num">CPU 4.64 s · infer 0.71 s</td>
-                    <td class="num"><span class="delta-up">CPU 3.98 s (-14.2%) · infer 0.46 s (-35.2%)</span></td>
+                    <td><strong data-i18n="ver.p3.n">JVM 大包 Stage B 内存重构</strong></td>
+                    <td data-i18n-html="ver.p3.s"><code>javajive v1.4.1</code>：分阶段释放 SSA 管线、有界加权 <code>JarFS</code> 缓存、零泄漏 <code>frontier.high</code> 与确定性 RPO min-heap</td>
+                    <td class="num">1,793 / 2,073 MB RSS</td>
+                    <td class="num"><span class="delta-up" data-i18n="ver.p3.r">508 / 638 MB (-69.2% 至 -71.7%)</span></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.p4.n">CLI 100 ms 取消收敛</strong></td>
-                    <td data-i18n-html="ver.p4.s"><code>sqlite3_mega --no-cache --timeout 100ms</code>（20 次，全 <code>rc=6</code>），在边界扫描 / SSA / 渲染织入 <code>ctx.Err()</code> 检查点</td>
-                    <td class="num">基线 P99 164.0 ms</td>
-                    <td class="num"><span class="delta-up">净收敛 P50 ~11 ms · P99 ~16.9 ms</span></td>
+                    <td><strong data-i18n="ver.p4.n">整程序有界结构体恢复</strong></td>
+                    <td data-i18n-html="ver.p4.s"><code>libsqlite3</code>（1.4 MiB PIC）与 <code>/bin/ls</code>（darwin/arm64）：每函数 <code>valByID</code> 推断缓存 + 非破坏性路径压缩并查集</td>
+                    <td class="num">v0.1 /bin/ls 300 s</td>
+                    <td class="num"><span class="delta-up" data-i18n="ver.p4.r">libsqlite3 1.43 s (87 结构体) · ls 115 ms</span></td>
                   </tr>
                   <tr>
-                    <td><strong data-i18n="ver.p5.n">MCP 300 次压测与真取消</strong></td>
-                    <td data-i18n-html="ver.p5.s">读写解耦异步派发 + 规范化数字 JSON-RPC ID + <code>notifications/cancelled</code> 即时取消；双跑 <code>--deterministic</code> SHA-256 6/6</td>
-                    <td class="num">顺序阻塞</td>
-                    <td class="num"><span class="delta-up">300/300 · ping 0.41 ms · RSS 34.57 MiB</span></td>
+                    <td><strong data-i18n="ver.p5.n">取消收敛 SLA 与 MCP 守护态</strong></td>
+                    <td data-i18n-html="ver.p5.s">读写解耦异步派发 + <code>notifications/cancelled</code> 即时取消；<code>G15</code> SIGINT 收敛与双跑 <code>--deterministic</code> SHA-256 100% 校验</td>
+                    <td class="num" data-i18n="ver.p5.b">基线取消 P99 164 ms</td>
+                    <td class="num"><span class="delta-up">SIGINT 29.7 ms · ping 0.41 ms · 34.6 MiB</span></td>
                   </tr>
                 </tbody>
               </table>
@@ -608,7 +628,7 @@ L_entry_0: ;
                   <span data-i18n="common.copy">复制</span>
                 </button>
               </div>
-              <pre id="code-verify-repro"><code><span class="tok-c" data-i18n="code.v1"># 1. 全量单元与竞态检测（含 CLI/MCP 等价与直接 JSON 一致性门禁）</span>
+              <pre id="code-verify-repro"><code><span class="tok-c" data-i18n="code.v1"># 1. 全量单元与竞态检测（含固件 / .NET CIL / P0-P2 / CLI-MCP 等价门禁）</span>
 go test -race -count=1 ./...
 
 <span class="tok-c" data-i18n="code.v2"># 2. 跨架构 QEMU 差分反编译（支持 8 架构：amd64 386 arm64 arm riscv64 mips64el ppc64le s390x）</span>
@@ -622,7 +642,7 @@ diff &lt;(./bin/reify detect /bin/ls --json --deterministic | sha256sum) \
           </div>
 
           <p class="note-bar" data-i18n-html="ver.note">
-            透明说明：以上 66/66 CI 门禁与 8 架构 QEMU 差分均来自公开 GitHub Actions 记录（<code>javajive#46</code>、<code>yaklang#5715</code>、<code>reify#3</code>）；原生 19/19 UBSan+ASan、JVM 8/8 与 <code>pprof</code> 指标来自确定性语料源码实测，引擎代码不含任何样本特判或地址硬编码。详见 <a href="https://github.com/yaklang/reify/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">CHANGELOG.md</a> 与 <a href="https://github.com/yaklang/reify/blob/main/docs/VERIFICATION.md" target="_blank" rel="noreferrer">docs/VERIFICATION.md</a>。
+            透明说明：以上 <code>v0.4.0</code> 验证均来自公开提交与 GitHub Actions 记录（<code>yaklang#5718</code>、<code>javajive v1.4.1</code>、<code>reify#7</code>）以及 <code>data/index.json</code> 中 22 份提交的实测 JSON 报告；引擎代码不含任何样本特判或地址硬编码。详见 <a href="https://github.com/yaklang/reify/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">CHANGELOG.md</a> 与 <a href="https://github.com/yaklang/reify/blob/main/docs/VERIFICATION.md" target="_blank" rel="noreferrer">docs/VERIFICATION.md</a>。
           </p>
         </div>
       </div>
@@ -643,13 +663,14 @@ diff &lt;(./bin/reify detect /bin/ls --json --deterministic | sha256sum) \
             <p class="sec-lede" data-i18n-html="dec.lede">通过 <code>lift --mode asm|lowir|ssair|source</code> 统一输出原生四层表示（<code>disasm</code> / <code>source</code> 为模式快捷入口），并配套结构体恢复、纯 Go Java 反编译与 <code>--sourcemap</code> / <code>trace</code> 机器码溯源。</p>
           </div>
 
-          <div class="tab-bar" role="tablist" aria-label="反编译层级切换" data-tab-group="decompile">
+          <div class="tab-bar" role="tablist" aria-label="反编译层级切换" data-i18n-aria="a11y.tab.decompile" data-tab-group="decompile">
             <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="wb-asm">01 ASM</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-lowir">02 LowIR</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-ssair">03 SSAIR</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-source" data-i18n="wb.tab.source">04 伪 C 与溯源</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-structs" data-i18n="wb.tab.structs">05 结构体</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-java">06 Java</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="wb-dotnet">07 .NET CIL</button>
           </div>
 
           <!-- 01 ASM -->
@@ -668,7 +689,7 @@ diff &lt;(./bin/reify detect /bin/ls --json --deterministic | sha256sum) \
 0x3053  48 8d 3d 77 bf 01 00      lea rdi, ptr [rip+0x1bf77]  <span class="tok-c">; string:"sort_type != sort_version"</span>
 0x305a  ff 15 70 4d 02 00         call qword ptr [rip+0x24d70]  <span class="tok-c">; relocation:__assert_fail</span>
 Instructions: 5</code></pre>
-              <div class="code-foot" data-i18n-html="wb.asm.foot">内置 13 种 CPU 解码器；支持 <code>--annotate calls,imports,strings</code>、<code>--annotate-only</code>、<code>--funcs</code> 批量合并与 <code>--lines</code> 分页。</div>
+              <div class="code-foot" data-i18n-html="wb.asm.foot">内置 24 种架构解码器（13 核心 CPU + eBPF/sBPF/WASM + 9 款嵌入式与 VLIW DSP）；支持 <code>--annotate calls,imports,strings</code>、<code>--annotate-only</code>、<code>--funcs</code> 批量合并与 <code>--lines</code> 分页。</div>
             </div>
           </div>
 
@@ -688,7 +709,7 @@ block b1 @ 0x341e
   0x3422  store v5, v1 [write_memory]
   0x3426  v10:i64 = intrinsic @flags.sub, v7, v8, v9 [write_register]
   0x342d  v14:ptr64 = add v12, v13  <span class="tok-c">// 0xffffffffffffff78</span></code></pre>
-              <div class="code-foot" data-i18n="wb.lowir.foot">架构中立机器语义层（1 ms）：显式建模 ABI 寄存器、帧指针、标志位与栈金丝雀，所有 13 个架构 parser 输出统一结构。</div>
+              <div class="code-foot" data-i18n="wb.lowir.foot">架构中立机器语义层（1 ms）：显式建模 ABI 寄存器、帧指针、标志位与栈金丝雀，24 个注册架构 parser 输出统一结构。</div>
             </div>
           </div>
 
@@ -782,7 +803,7 @@ L_entry_0: ;
           <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-java" hidden>
             <div class="code-card">
               <div class="code-head"><span>$ reify java jd-gui-1.6.6.jar --class org.abego.treelayout.Configuration --source --json</span></div>
-              <pre><code><span class="tok-c">// backend: yaklang/javajive v1.4+ · pure Go · zero JDK · 1,606 total_classes · 5 ms</span>
+              <pre><code><span class="tok-c">// backend: yaklang/javajive v1.4.1 · pure Go · zero JDK · 1,606 total_classes · 5 ms</span>
 <span class="tok-b">package</span> org.abego.treelayout;
 
 <span class="tok-b">public interface</span> <span class="tok-k">Configuration</span>&lt;TreeNode <span class="tok-b">extends</span> Object&gt; {
@@ -791,7 +812,41 @@ L_entry_0: ;
     <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenLevels(<span class="tok-k">int</span> var0);
     <span class="tok-b">public abstract</span> <span class="tok-k">double</span> getGapBetweenNodes(TreeNode var0, TreeNode var1);
 }</code></pre>
-              <div class="code-foot" data-i18n-html="wb.java.foot">纯 Go 解析 <code>.class/.jar/.war/.jmod/.apk/.dex</code>，支持内部类/Record/Lambda 同单元内联、JEP 238 <code>--jdk-version</code>、Spring Boot/WAR 嵌套 JAR 与交叉异常表 <code>crossing_exception_handlers</code> 告警。</div>
+              <div class="code-foot" data-i18n-html="wb.java.foot">纯 Go <code>javajive v1.4.1</code> 解析 <code>.class/.jar/.war/.jmod/.apk/.dex</code>（支持 Java 22–24、内部类/Record/Lambda 内联、JEP 238 <code>--jdk-version</code>、<code>BOOT-INF/classes</code> 遮蔽优先与交叉异常表诊断）。</div>
+            </div>
+          </div>
+
+          <!-- 07 .NET CIL -->
+          <div class="tab-panel" data-tab-panel="decompile" data-panel-id="wb-dotnet" hidden>
+            <div class="code-card">
+              <div class="code-head"><span>$ reify source csharp-asyncstatemachine00.exe --func 'Reify.DotNet.AsyncStateMachine00::Main'</span></div>
+              <pre><code><span class="tok-c">// backend: reify.dotnet · ECMA-335 Tiny/Fat IL → SSA → C# · 23 ms</span>
+<span class="tok-b">public static void</span> Reify.DotNet.AsyncStateMachine00.<span class="tok-k">Main</span>(<span class="tok-k">string</span>[] args)
+{
+    <span class="tok-k">int</span> loc0 = <span class="tok-n">0</span>, loc1 = <span class="tok-b">default</span>;
+    System.Collections.Generic.<span class="tok-k">IEnumerator</span>&lt;<span class="tok-k">int</span>&gt; loc2 =
+        Reify.DotNet.AsyncStateMachine00.YieldMachine((<span class="tok-n">25</span> + ((<span class="tok-k">int</span>)args.Length))).GetEnumerator();
+    <span class="tok-b">try</span>
+    {
+        <span class="tok-b">goto</span> IL_0023;
+IL_0018:
+        loc1 = loc2.get_Current();
+        loc0 = (loc0 + loc1);
+IL_0023:
+        <span class="tok-b">if</span> (loc2.MoveNext()) { <span class="tok-b">goto</span> IL_0018; }
+        <span class="tok-b">goto</span> IL_0040;
+    }
+    <span class="tok-b">finally</span>
+    {
+        <span class="tok-b">if</span> (!(loc2)) { <span class="tok-b">goto</span> IL_003f; }
+        loc2.Dispose();
+IL_003f:
+    }
+IL_0040:
+    System.Console.WriteLine(System.String.Concat(<span class="tok-s">"CLR_YIELD="</span>, (<span class="tok-k">object</span>)(loc0)));
+    <span class="tok-b">return</span>;
+}</code></pre>
+              <div class="code-foot" data-i18n-html="wb.dotnet.foot">支持 ECMA-335 泛型（<code>MethodSpec</code>/<code>TypeSpec</code>/<code>MVAR</code>）、<code>add.ovf</code> 溢出检查与 <code>try/catch/finally</code>；经真实 .NET SDK 编译→反编译→重编译执行闭环验证。</div>
             </div>
           </div>
         </div>
@@ -813,10 +868,10 @@ L_entry_0: ;
             <p class="sec-lede" data-i18n="cap.lede">31 条 CLI 命令与 32 个 MCP 工具共用同一服务层与 JSON 契约，并如实标注每种目标形态的能力边界。</p>
           </div>
 
-          <div class="tab-bar" role="tablist" aria-label="能力与命令维度" data-tab-group="support">
+          <div class="tab-bar" role="tablist" aria-label="能力与命令维度" data-i18n-aria="a11y.tab.support" data-tab-group="support">
             <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="sup-cmd" data-i18n="sup.tab.cmd">命令体系（31 CLI · 32 MCP）</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="sup-lang" data-i18n="sup.tab.lang">语言与真实边界</button>
-            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="sup-env" data-i18n="sup.tab.env">平台产物 · 13 架构 · 容器格式</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="sup-env" data-i18n="sup.tab.env">平台产物 · 24 架构 · 10+ 格式</button>
           </div>
 
           <!-- TAB 1: Command Surface -->
@@ -926,26 +981,38 @@ L_entry_0: ;
                   <tr>
                     <td><strong>Java / Kotlin / Scala</strong></td>
                     <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
-                    <td data-i18n-html="lang.java.ok">纯 Go <code>javajive</code> v1.4+ 零 JDK，支持同单元内部类/Record/Lambda 内联重编译、JEP 238 MR-JAR、<code>BOOT-INF/lib</code> &amp; <code>WEB-INF/lib</code> 嵌套归档、APK/DEX/JMOD 与交叉异常表诊断。</td>
-                    <td data-i18n="lang.java.lim">Kotlin/Scala 还原为 Java 形态；重度混淆或高于 Java 21 预览字节码会显式降级或拒绝。</td>
+                    <td data-i18n-html="lang.java.ok">纯 Go <code>javajive v1.4.1</code> 零 JDK：支持 Java 22–24 字节码、同单元内部类/Record/Lambda 内联、JEP 238 MR-JAR、<code>BOOT-INF/classes</code> 优先与 433k 类嵌套 Deflate WAR、APK/DEX/JMOD（379 产物 / 1.60M 类 / 72 差分真值）。</td>
+                    <td data-i18n="lang.java.lim">Kotlin/Scala 还原为 Java 形态；重度混淆或交叉异常表显式输出 <code>crossing_exception_handlers</code> 并标记 <code>partial: true</code>。</td>
                   </tr>
                   <tr>
-                    <td><strong>C# / .NET (ECMA-335)</strong></td>
+                    <td><strong>C# / .NET (ECMA-335 CIL)</strong></td>
                     <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
-                    <td data-i18n-html="lang.dotnet.ok">纯 Go 解析 CLI/.NET 元数据表（含 70k+ 方法 4-byte Coded Index，<code>detect --json</code> 实测 502 ms）与类型/方法符号列表。</td>
-                    <td data-i18n="lang.dotnet.lim">当前覆盖元数据画像与符号索引，暂不做 CIL 到 C# 高级源码反编译。</td>
+                    <td data-i18n-html="lang.dotnet.ok">纯 Go 解析元数据表（71k 方法 4-byte Coded Index <code>detect</code> 32 ms summary / 49 ms 默认），完整解码 Tiny/Fat IL 方法体、泛型、<code>add.ovf</code> 与 <code>try/catch/finally</code> 并输出可重编译 C#（.NET SDK L2 验证）。</td>
+                    <td data-i18n="lang.dotnet.lim">编译器生成的 <code>async/await</code> 与 <code>yield</code> 状态机保留底层 IL/goto 形态；混合模式本机代码走 native 后端。</td>
                   </tr>
                   <tr>
                     <td><strong>C++</strong></td>
-                    <td><span class="tag tag-supported" data-i18n="st.supported">支持</span></td>
-                    <td data-i18n-html="lang.cpp.ok">支持 PE MSVC 名净化、PE Rich Header / COFF / Mach-O 编译器溯源、虚表槽位注释 <code>/* indirect [v31+0x70] */</code> 与间接尾调用分析。</td>
-                    <td data-i18n-html="lang.cpp.lim">暂无完整 RTTI/异常表语义；大型 C++ 方法伪 C 需以 <code>disasm</code> + <code>table</code> + <code>search</code> 为主。</td>
+                    <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
+                    <td data-i18n-html="lang.cpp.ok">支持 Itanium EH（LSDA + landing pads + RAII 析构，G19）、<code>ET_REL</code> 虚表重定位、PE MSVC 名净化、PE Rich Header 溯源与虚表槽位注释（<code>46 MiB libnode</code> 354 ms、<code>23 MiB libz3</code> 65 ms）。</td>
+                    <td data-i18n-html="lang.cpp.lim">复杂模板与大型 C++ 方法仍建议结合 <code>disasm</code> + <code>table</code> + <code>search</code> 核对。</td>
                   </tr>
                   <tr>
                     <td><strong>Go / Rust</strong></td>
-                    <td><span class="tag tag-supported" data-i18n="st.supported">支持</span></td>
-                    <td data-i18n="lang.gr.ok">支持 Go pclntab、Rust demangle 与剥离 Rust 特征检测（动态运行时导入 + 有界 .rodata 特征），PE 下不再误报。</td>
-                    <td data-i18n="lang.gr.lim">大样本端到端结构体恢复持续完善中；剥离 Rust 函数名依赖特征扫描。</td>
+                    <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
+                    <td data-i18n-html="lang.gr.ok">支持 Go pclntab（<code>go1.27</code> 62 ms）、Rust demangle 与剥离 Rust 特征检测（<code>11 MiB librsvg2</code> 336 ms 准确识别 <code>language=rust</code>，30,816 函数）。</td>
+                    <td data-i18n="lang.gr.lim">超大 Go/Rust 二进制结构体恢复持续完善中；剥离符号后函数名依赖扫描与 <code>.eh_frame</code>。</td>
+                  </tr>
+                  <tr>
+                    <td><strong>eBPF / sBPF / WebAssembly Core</strong></td>
+                    <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
+                    <td data-i18n-html="lang.vm.ok">严格隔离 RFC 9669 <code>eBPF</code> 与 Solana <code>sBPF</code> 方言；解析 <code>.wasm</code> Core 1.0 操作数栈、<code>br_table</code>、<code>call_indirect</code> 与线性内存并输出伪 C（L2 验证）。</td>
+                    <td data-i18n-html="lang.vm.lim">WASM 扩展提案（SIMD/GC/线程）与未实现扩展操作码显式输出 <code>*-unsupported-opcode</code> 并降级。</td>
+                  </tr>
+                  <tr>
+                    <td><strong data-i18n="lang.fw.n">裸固件 · 嵌入式 &amp; VLIW DSP</strong></td>
+                    <td><span class="tag tag-verified" data-i18n="st.verified">已验证</span></td>
+                    <td data-i18n-html="lang.fw.ok">支持 <code>raw/ihex/srec</code> + Cortex-M 向量表（<code>--loader</code>/<code>--arch</code>/<code>--base-addr</code>）与 9 款 P1/P2 架构（含 <code>Hexagon</code> / <code>TMS320C6x</code> 并行读写提交语义），L0/L1/L2 与 CLI/MCP 确定性一致。</td>
+                    <td data-i18n-html="lang.fw.lim">Raw Binary 必须显式指定 <code>--loader raw --arch</code>；浮点/向量 DSP 扩展按真实样本持续补齐。</td>
                   </tr>
                   <tr>
                     <td><strong data-i18n="lang.pk.n">加壳 / 高熵加密镜像</strong></td>
@@ -954,7 +1021,7 @@ L_entry_0: ;
                     <td data-i18n-html="lang.pk.lim">不做动态脱壳；密文区 <code>source</code> 主动熔断并报 <code>region-not-code</code> / <code>decode-error</code>。</td>
                   </tr>
                   <tr>
-                    <td><strong>PDB / 脚本语言</strong></td>
+                    <td><strong data-i18n="lang.no.n">PDB / 脚本语言</strong></td>
                     <td><span class="tag tag-no" data-i18n="st.unsupported">不支持</span></td>
                     <td data-i18n="lang.no.ok">Windows PDB 符号文件与动态脚本语言（PHP / Python / JS）暂无后端读取器。</td>
                     <td data-i18n-html="lang.no.lim">显式返回 <code>unsupported_input</code>（退出码 4），不伪造输出。</td>
@@ -973,55 +1040,67 @@ L_entry_0: ;
                   <span>DWARF 5</span>
                 </div>
                 <ul class="status-rows">
-                  <li><code>linux/amd64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
-                  <li><code>linux/arm64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>linux/amd64 · arm64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>darwin/arm64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>darwin/amd64</code><span class="tag tag-supported" data-i18n="st.supported">支持</span></li>
                   <li><code>windows/amd64</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
-                  <li><code>darwin/amd64 · arm64</code><span class="tag tag-supported" data-i18n="st.supported">支持</span></li>
                   <li><code>windows/arm64</code><span class="tag tag-supported" data-i18n="st.supported">支持</span></li>
                 </ul>
-                <p data-i18n-html="env.host.n">构建默认启用 <code>GOEXPERIMENT=dwarf5</code>，可直接读取现代发行版外部 DWARF 5 调试符号。</p>
+                <p data-i18n-html="env.host.n">构建默认启用 <code>GOEXPERIMENT=dwarf5</code>，可直接读取现代发行版外部 DWARF 5 与 Build-ID 调试符号；Release 流程产出全部 6 平台压缩包与 <code>sha256sums.txt</code>。</p>
               </article>
 
               <article class="tri-card tri-card-neutral">
                 <div class="tri-card-head">
-                  <h3 data-i18n="env.arch.t">目标架构（13 CPU + JVM + .NET）</h3>
+                  <h3 data-i18n="env.arch.t">目标架构（24 解析器 + JVM + .NET）</h3>
                   <span>yaklang + javajive</span>
                 </div>
                 <div class="chip-grid">
                   <span class="arch-chip is-ver">amd64</span>
                   <span class="arch-chip is-ver">x86</span>
                   <span class="arch-chip is-ver">arm64</span>
-                  <span class="arch-chip is-ver">arm</span>
+                  <span class="arch-chip is-ver">arm / Thumb-2</span>
                   <span class="arch-chip is-ver">riscv64</span>
                   <span class="arch-chip is-ver">mips64</span>
                   <span class="arch-chip is-ver">ppc64</span>
                   <span class="arch-chip is-ver">s390x</span>
                   <span class="arch-chip is-ver">JVM</span>
                   <span class="arch-chip is-ver">.NET CIL</span>
+                  <span class="arch-chip is-ver">eBPF / sBPF</span>
+                  <span class="arch-chip is-ver">WebAssembly</span>
+                  <span class="arch-chip is-ver">Xtensa</span>
+                  <span class="arch-chip is-ver">TriCore</span>
+                  <span class="arch-chip is-ver">sw_64</span>
+                  <span class="arch-chip is-ver">C-SKY V2</span>
+                  <span class="arch-chip is-ver">V850 / RH850</span>
+                  <span class="arch-chip is-ver">ARCv2</span>
+                  <span class="arch-chip is-ver">PPC VLE</span>
+                  <span class="arch-chip is-ver">Hexagon</span>
+                  <span class="arch-chip is-ver">TMS320C6x</span>
                   <span class="arch-chip">x86_16</span>
                   <span class="arch-chip">riscv32</span>
                   <span class="arch-chip">mips</span>
                   <span class="arch-chip">ppc</span>
                   <span class="arch-chip">loong64</span>
                 </div>
-                <p data-i18n="env.arch.n">绿色标签架构已纳入每 PR 8 架构 QEMU 差分 CI / JVM 与 .NET 回归门禁；其余 5 种架构均具备独立解码器、边界恢复与上游跨平台单测。</p>
+                <p data-i18n="env.arch.n">v0.4.0 将注册架构解析器从 13 扩至 24（含 PPC VLE 模式），叠加 JVM 与 .NET CIL；绿色标签已纳入 8 架构 QEMU 差分 CI 或 L2 重编译/执行回归门禁。</p>
               </article>
 
               <article class="tri-card tri-card-neutral">
                 <div class="tri-card-head">
-                  <h3 data-i18n="env.fmt.t">文件容器格式</h3>
-                  <span>magic dispatch</span>
+                  <h3 data-i18n="env.fmt.t">文件与固件容器（10+ 加载器）</h3>
+                  <span>magic + explicit</span>
                 </div>
                 <ul class="status-rows">
-                  <li><code>ELF64 / ELF32</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
-                  <li><code>PE / PE32+ / .NET CLI</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
-                  <li><code>.class / .jar / .war / MR-JAR</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>ELF64 / ELF32 / ET_REL</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>PE / PE32+ / .NET CIL</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
                   <li><code>Mach-O / fat / COFF / MZ / ar</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
-                  <li><code>APK / DEX / JMOD</code><span class="tag tag-supported" data-i18n="st.supported">支持</span></li>
+                  <li><code>Raw / Intel HEX / SREC (Cortex-M)</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>WebAssembly (.wasm)</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
+                  <li><code>.class / .jar / .war / MR-JAR / DEX</code><span class="tag tag-verified" data-i18n="st.verified">已验证</span></li>
                   <li><code data-i18n="env.fmt.pk">加壳 / 加密镜像</code><span class="tag tag-dataplane" data-i18n="st.dataplane">仅数据面</span></li>
                   <li><code>PDB</code><span class="tag tag-no" data-i18n="st.unsupported">不支持</span></li>
                 </ul>
-                <p data-i18n-html="env.fmt.n">PE 采用原生节标志位并支持 COFF 大 <code>.bss</code> 惰性映射；不支持格式显式返回 <code>unsupported_input</code>。</p>
+                <p data-i18n-html="env.fmt.n">原生与固件加载器由 6 扩至 10；Raw 固件显式校验 <code>--loader raw --arch</code> 参数，不支持格式明确返回 <code>unsupported_input</code>。</p>
               </article>
             </div>
           </div>
@@ -1044,7 +1123,7 @@ L_entry_0: ;
             <p class="sec-lede" data-i18n="in.lede">单一静态二进制即可运行，复制命令接入终端、MCP 客户端或任意支持 Agent Skill 的编程助手。</p>
           </div>
 
-          <div class="tab-bar" role="tablist" aria-label="安装与接入方式" data-tab-group="quickstart">
+          <div class="tab-bar" role="tablist" aria-label="安装与接入方式" data-i18n-aria="a11y.tab.quickstart" data-tab-group="quickstart">
             <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="qs-cli" data-i18n="qs.tab.cli">1. CLI 单二进制安装</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="qs-mcp" data-i18n="qs.tab.mcp">2. MCP Server（32 工具）</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="qs-skill" data-i18n="qs.tab.skill">3. Agent Skill 手册</button>
@@ -1066,7 +1145,7 @@ curl -fsSL \
   https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 
 <span class="tok-c" data-i18n="code.c2"># 可通过环境变量指定版本或安装路径：</span>
-<span class="tok-c"># REIFY_VERSION=v0.2.0 REIFY_INSTALL_DIR=/usr/local/bin</span></code></pre>
+<span class="tok-c"># REIFY_VERSION=v0.4.0 REIFY_INSTALL_DIR=/usr/local/bin</span></code></pre>
                 <div class="code-foot" data-i18n="qs.cli.relNote">自动识别 linux/darwin 与 amd64/arm64 并校验 sha256sums.txt；Windows 下载 .zip 解压即可。</div>
               </div>
 
@@ -1086,7 +1165,7 @@ GOEXPERIMENT=dwarf5 go build -trimpath -ldflags "-s -w" -o bin/reify ./cmd/reify
 ./bin/reify search /bin/ls --value "GNU coreutils" --substring --with-refs --json
 ./bin/reify lift /bin/ls --func sub_0x3040 --mode source --code-only --line-addresses
 ./bin/reify trace /bin/ls --addr 0x341e --json</code></pre>
-                <div class="code-foot" data-i18n="qs.cli.srcNote">需 Go 1.25+、cgo 与 PCRE2；热构建约 5 秒，stripped 静态二进制约 43 MiB。</div>
+                <div class="code-foot" data-i18n="qs.cli.srcNote">需 Go 1.25+、cgo 与 PCRE2；热构建约 0.6–5 秒，单文件包含全部 24 架构解析器、javajive v1.4.1 与 .NET CIL 反编译器。</div>
               </div>
             </div>
           </div>
@@ -1158,7 +1237,7 @@ printf '%s\n' \
                 <pre id="code-skill-install"><code><span class="tok-c" data-i18n="code.s0"># 0. 确认 reify 已在 PATH（二进制需先单独安装）</span>
 reify version
 
-<span class="tok-c" data-i18n="code.s1"># 1. 跨 Agent 安装 813 行操作手册</span>
+<span class="tok-c" data-i18n="code.s1"># 1. 跨 Agent 安装 814 行操作手册</span>
 npx skills add yaklang/reify --skill reify -g -y</code></pre>
                 <div class="code-foot" data-i18n-html="qs.sk.instNote">仅复制 <code>skills/reify/SKILL.md</code>，不会自动下载二进制。</div>
               </div>
@@ -1206,7 +1285,7 @@ npx skills add yaklang/reify --skill reify -g -y</code></pre>
             <a class="doc-card" href="https://github.com/yaklang/reify/blob/main/skills/reify/SKILL.md" target="_blank" rel="noreferrer">
               <span class="doc-path">skills/reify/SKILL.md</span>
               <strong data-i18n="doc.d4.t">Agent Skill 速查手册</strong>
-              <span data-i18n="doc.d4.d">813 行问题到命令对照与 23 条取证食谱</span>
+              <span data-i18n="doc.d4.d">814 行问题到命令对照与 23 条取证食谱</span>
             </a>
           </div>
         </div>
@@ -1222,19 +1301,19 @@ npx skills add yaklang/reify --skill reify -g -y</code></pre>
             <img src="assets/img/logo.svg" width="24" height="24" alt="">
             <span class="brand-wordmark">reify</span>
           </a>
-          <p data-i18n="foot.desc">专为 AI Agent 设计的二进制逆向与反编译框架。单一静态二进制，复用 yaklang/reify 与 javajive，MIT 许可证。</p>
+          <p data-i18n="foot.desc">专为 AI Agent 设计的二进制逆向与反编译框架。单一静态二进制，复用 yaklang/reify、javajive v1.4.1 与内置 .NET CIL 后端，MIT 许可证。</p>
         </div>
         <div class="colophon-links">
           <a href="https://github.com/yaklang/reify" target="_blank" rel="noreferrer">GitHub</a>
           <a href="https://github.com/yaklang/reify/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">CHANGELOG.md</a>
           <a href="https://github.com/yaklang/reify/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">ARCHITECTURE.md</a>
           <a href="https://github.com/yaklang/reify/blob/main/docs/VERIFICATION.md" target="_blank" rel="noreferrer">VERIFICATION.md</a>
-          <a href="https://github.com/yaklang/yaklang" target="_blank" rel="noreferrer">yaklang/reify ↗</a>
-          <a href="https://yaklang.io/javajive/" target="_blank" rel="noreferrer">javajive ↗</a>
+          <a href="https://github.com/yaklang/yaklang" target="_blank" rel="noreferrer">yaklang/yaklang ↗</a>
+          <a href="https://javajive.yaklang.com/" target="_blank" rel="noreferrer">javajive ↗</a>
         </div>
       </div>
       <div class="colophon-bottom">
-        <span>github.com/yaklang/reify · v0.2.0 · schema_version 1</span>
+        <span>github.com/yaklang/reify · v0.4.0 · schema_version 1</span>
         <span data-i18n="foot.note">单一静态二进制 · 零外部依赖 · 纯静态展示页</span>
       </div>
     </div>

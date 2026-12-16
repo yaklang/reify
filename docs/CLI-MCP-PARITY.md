@@ -1,6 +1,6 @@
 # CLI / MCP 等价清单
 
-日期：2026-12-11。
+日期：2026-12-16（`v0.4.0`）。
 
 ## 数量
 
@@ -103,7 +103,10 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `functions --count` | `count` | 只返回计数 |
 | `imports --with-plt` | `with_plt` | 额外扫描 PLT 边界；`plt`/`got` 默认已由 loader 连接；`module` 是 `library` 的别名 |
 | `debuglink --verify` | `verify` | 校验目标文件与 CRC32 |
-| `detect --limit/--offset` | `limit`/`offset` | 默认返回全部函数；`limit` 同时限制符号与函数，`offset` 跳过函数 |
+| `detect --limit/--offset` | `limit`/`offset` | 默认上限 `4096`（函数与重定位预览，保持大镜像紧凑流式直出）；显式 `--limit -1` 输出全部；`offset` 跳过函数 |
+| `--loader` / `--arch` / `--bits` / `--endian` / `--base-addr` | `loader` / `arch` / `bits` / `endian` / `base_addr` | 裸固件（`raw`/`ihex`/`srec`）、Cortex-M、Mach-O fat 切片与嵌入式/DSP 架构选择；缺失或冲突返回 `usage_error` |
+| `source --self-contained` | `self_contained` | 自动打包入口可达的传递内部被调函数与桥接 `main`，产出可独立编译的伪 C 单元 |
+| `java --jdk-version` | `jdk_version` | JEP 238 Multi-Release JAR 版本选择覆盖 |
 | `table --allow-zero-rows` | `allow_zero_rows` | 默认第一个全零行结束扫描并写 `terminated`/`terminator` |
 | `calls --all` | `all` | 返回全量调用边 |
 | `calls --reverse` | `reverse` | 反向遍历调用者 |

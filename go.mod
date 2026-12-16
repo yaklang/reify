@@ -6,11 +6,11 @@ go 1.25.0
 // the main module must repeat it.
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 
-// Pin the commit of yaklang PR #5718 (fix/v0.4.0-ga-convergence) until it lands.
+// Pin merged main commit of yaklang (PR #5718, e70c0b5dea47) and javajive v1.4.1.
 require (
 	github.com/itchyny/gojq v0.12.8
 	github.com/yaklang/javajive v1.4.1
-	github.com/yaklang/yaklang v1.4.9-beta9.0.20261215061113-d0991fc573ff
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261215065909-e70c0b5dea47
 )
 
 require (

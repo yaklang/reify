@@ -8,35 +8,46 @@
   <a href="https://github.com/yaklang/reify/actions/workflows/ci.yml"><img
     src="https://github.com/yaklang/reify/actions/workflows/ci.yml/badge.svg"
     alt="CI status"></a>
+  <a href="https://github.com/yaklang/reify/actions/workflows/cross-arch-diff.yml"><img
+    src="https://github.com/yaklang/reify/actions/workflows/cross-arch-diff.yml/badge.svg"
+    alt="Cross-arch QEMU diff CI"></a>
+  <a href="https://reify.yaklang.com"><img
+    src="https://img.shields.io/badge/site-reify.yaklang.com-1b4d7e"
+    alt="Official Website"></a>
 </p>
 
-<p align="center"><strong>Backend-backed, AI-native reverse-engineering entry point.</strong></p>
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://reify.yaklang.com">Website (reify.yaklang.com)</a></p>
 
-`reify` is the entry layer for agents and tools that inspect binaries. It calls
-[yaklang reify](https://github.com/yaklang/yaklang) for native images and
-[javajive](https://github.com/yaklang/javajive) for Java bytecode, then returns
-one stable JSON envelope over the CLI, an MCP server, and an agent skill.
+<p align="center"><strong>Backend-backed, AI-native reverse-engineering entry point (v0.4.0).</strong></p>
 
-This repository does **not** implement a parser, struct-recovery pass, lifter,
-or decompiler. Those capabilities belong to the backends; reify selects the
-right one, bounds the request, and makes the result reproducible.
+`reify` is the single-binary entry layer for agents and tools that inspect binaries. It dispatches
+native, firmware, eBPF/sBPF, WebAssembly, and embedded/DSP images to
+[yaklang reify](https://github.com/yaklang/yaklang) (**24 registered architecture parsers, 10 container/firmware loaders**),
+Java/JVM archives to [javajive](https://github.com/yaklang/javajive) (**v1.4.1, pure Go, zero JDK**), and
+`.NET` ECMA-335 assemblies to its built-in CIL metadata & method-body decompiler, then returns
+one deterministic JSON envelope (`schema_version: 1`) over the CLI, an MCP server, and an agent skill.
 
-The surface is 31 CLI commands and 32 MCP tools. Both share the same envelope,
+Native/JVM parsing, lifting, struct recovery, and Java decompilation live in their upstream
+backends; `reify` selects the right backend, bounds every request, adds `.NET CIL` decompilation,
+and makes every answer byte-traceable and reproducible.
+
+The surface is **31 CLI commands** and **32 MCP tools**. Both share the same envelope,
 the same limits, and the same exit codes.
 
 ## Why another layer
 
 | Concern | Owner |
 | --- | --- |
-| ELF / PE / Mach-O loading, symbols, disassembly, LowIR, SSA | yaklang `common/yak/reify` |
+| ELF / PE / Mach-O / COFF / ar / MZ / Raw / iHEX / SREC / WASM loading, 24 arch parsers, disassembly, LowIR, SSA, pseudo-C | yaklang `common/yak/reify` |
 | Struct recovery | yaklang `common/yak/reify/core/structrecover` |
-| Java class parsing and decompilation | `yaklang/javajive` |
-| Selection, limits, JSON envelope, MCP, skill, evidence | this repository |
+| Java `.class` / `.jar` / `.war` / MR-JAR / Fat-JAR / `.jmod` / `.apk` / `.dex` indexing & decompilation (Java 22–24) | `yaklang/javajive` (`v1.4.1`) |
+| `.NET` ECMA-335 metadata, Tiny/Fat CIL decoding, evaluation-stack SSA & C# decompilation | `internal/backend/dotnet` |
+| Selection, limits, JSON envelope, durable SQLite project store, MCP, skill, evidence | this repository |
 
 The dependency direction is fixed:
 
 ```text
-cmd/reify  ->  internal/cli  ->  internal/service  ->  internal/backend/{native,java}
+cmd/reify  ->  internal/cli  ->  internal/service  ->  internal/backend/{native,java,dotnet}
 MCP server ->  internal/mcp  ->  internal/service
                                       ->  schema
 ```
@@ -75,12 +86,12 @@ on `PATH`; the shell installer covers Linux and macOS only.
 
 ### Pinned dependencies
 
-`go.mod` pins public `github.com/yaklang/yaklang` and
+`go.mod` pins public merged `github.com/yaklang/yaklang` and
 `github.com/yaklang/javajive` versions and needs no local checkout:
 
 ```text
-github.com/yaklang/yaklang    v1.4.9-beta9.0.20261211064010-34af7e4dee6d
-github.com/yaklang/javajive   v1.3.1
+github.com/yaklang/yaklang    v1.4.9-beta9.0.20261215065909-e70c0b5dea47
+github.com/yaklang/javajive   v1.4.1
 ```
 
 One remote replacement maps `github.com/mattn/go-sqlite3` to
@@ -289,13 +300,29 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
   --jq '.xrefs | group_by(.function_name) | map({name:.[0].function_name, n:length})'
 ```
 
-### Java
+### Java, .NET CIL, WebAssembly and bare-metal firmware
 
 ```sh
+# Java / MR-JAR / Fat-JAR / WAR / Java 22-24 (pure Go, zero JDK)
 JAR=/path/to/app.jar
 reify java "$JAR" --json
-reify java "$JAR" --class com.example.App --json
-reify java "$JAR" --class com.example.App --source --json
+reify java "$JAR" --jdk-version 21 --class com.example.App --source --json
+
+# .NET ECMA-335 CIL metadata + C# method-body decompilation
+reify detect app.exe --detail summary --json
+reify source app.exe --func 'Namespace.Program::Main' --json
+
+# WebAssembly Core 1.0 & eBPF / sBPF
+reify source module.wasm --func add1 --json
+reify disasm prog.bpf.o --json
+
+# Bare-metal firmware (Raw Binary, Intel HEX, Motorola S-Record, Cortex-M)
+reify detect firmware.bin --loader raw --arch cortex-m --bits 32 --endian little --base-addr 0x08000000 --json
+reify detect firmware.hex --arch cortex-m --json
+reify disasm firmware.srec --arch cortex-m --func Reset_Handler --json
+
+# Self-contained C export (bundles transitive reachable callees)
+reify source "$FILE" --self-contained --no-cache
 ```
 
 ### Durable projects
@@ -357,7 +384,7 @@ a warning.
 | Selection | `--fields A,B` | Keep these fields in list records and the envelope |
 | Filtering | `--filter K=V` | Operators `=`, `!=`, `>=`, `<=`, `>`, `<`, `contains`, `~`, `!~`; `key!=value` and `key=!value` exclude |
 | Ordering | `--sort FIELD[:asc\|desc]` | Sort before paging |
-| Paging | `--limit N`, `--offset N` | Default 200; `0` keeps 200; `-1` means all; `detect` and `symbols` default to all |
+| Paging | `--limit N`, `--offset N` | Default 200 (`0` keeps 200); `-1` means all; `detect` defaults to `4096` functions/relocations (`--limit -1` for all); `symbols` defaults to all |
 | Slicing | `--lines A-B` | 1-based and inclusive for `disasm`; `A-` runs to the last line |
 | Shape | `--summary` | Keep counts and first/last samples of large lists |
 | Detail | `--detail summary\|body\|full` | CLI default is `full`; MCP default is `summary` |
@@ -369,8 +396,11 @@ a warning.
 Exit codes: `0` ok, `1` internal, `2` usage, `3` input not found, `4`
 unsupported input, `5` backend failure, `6` timeout.
 
-Backends: native ELF/PE/Mach-O/COFF/ar through yaklang `common/yak/reify`;
-`.class`/`.jar`/`.war`/`.zip` through `github.com/yaklang/javajive`.
+Backends: native/firmware/eBPF/sBPF/WebAssembly/embedded & VLIW DSP
+(`ELF`/`PE`/`Mach-O`/`COFF`/`ar`/`MZ`/`raw`/`ihex`/`srec`/`wasm`, **24 architecture parsers**)
+through yaklang `common/yak/reify`; `.class`/`.jar`/`.war`/`MR-JAR`/`.jmod`/`.apk`/`.dex`
+through `github.com/yaklang/javajive` (`v1.4.1`); `.NET` ECMA-335 metadata & CIL-to-C#
+decompilation through `internal/backend/dotnet`.
 
 ## Execution rules
 
@@ -446,15 +476,34 @@ python3 -m json.tool data/index.json >/dev/null
 scripts/collect-binary-data.sh --out /mnt/data/scan-outputs/reify-data
 ```
 
+## Measured v0.4.0 baseline
+
+All numbers below are measured directly on `reify v0.4.0` (`--no-cache`, `go1.25.0 X:dwarf5`;
+full JSON reports and SHA-256 hashes are committed in `data/index.json` and `data/reports/`):
+
+| Workload | Command | Measured (`v0.4.0`) | Highlights |
+| --- | --- | --- | --- |
+| `libnode.so.108` (46 MiB C++ ELF64) | `detect --detail summary` / default `4096` | `354 ms` / `538 ms` | `148,674` symbols, `86,328` functions; direct JSON (`2.15 MB`) eliminates 4× DOM round-trips (`G01`) |
+| `libz3` (23 MiB C++ ELF64) | `detect --detail summary` | `65 ms` | `43,862` functions recovered |
+| `librsvg2` (11 MiB Rust ELF64) | `detect --detail summary` | `336 ms` | `30,816` functions, `language=rust` |
+| `15,000`-state CFF (`fla-15000`) | `source --no-cache` | `1.34–1.45 s` | `11.33 MB` C output; **4.4× faster** than v0.1 (`6.35 s`) and **-57%** vs v0.2 (`3.37 s`) (`G02`) |
+| `libsqlite3` (1.4 MiB PIC ELF64) | `detect` / `structs --max-structs 20` | `83 ms` / `1.43 s` | `3,923` functions; `87` structs recovered with bounded scan |
+| `71,000`-method `.NET` DLL | `detect --detail summary` / default / `--limit -1` | `32 ms` / `49 ms` / `536 ms` | 4-byte Coded Index fast path; full CIL method-body C# decompile verified via `.NET` SDK L2 test |
+| `libreoffice-uno.jar` (2.2 MiB JAR) | `java --max-classes 50` | `36 ms` | `3,438` classes via pure-Go `javajive v1.4.1` (`-69%` to `-72%` peak RSS, `379` artifacts / `1.60M` classes / `72` oracles) |
+| Deflated Spring Boot WAR (`G03`) | `java` + `BOOT-INF/classes` shadow | `2.21 s` | `433,189 / 433,189` classes indexed accurately with zero silent truncation |
+| `ET_REL` `switch32.o` / `vtable.o` | `relocs --limit -1` | `24 ms` | `34/34` `.rela.rodata` + jump table and `3/3` vtable relocations (`G10`) |
+| `WASM` / Cortex-M `iHEX` / `.NET CIL` | `source` / `detect` | `23–24 ms` | End-to-end CLI & MCP parity + L2 equivalence tests across P0/P1/P2 targets |
+
 ## Verification
 
 - `go test -count=1 ./...`
 - `go vet ./...`
 - `gofmt -l` must be empty
 - `GOEXPERIMENT=dwarf5 go build -trimpath -o bin/reify ./cmd/reify`
-- `scripts/mcp-smoke.py ./bin/reify` exercises initialize, `tools/list`, detect,
-  structs and Java over stdio
-- `data/schema.json` validates `data/index.json`
+- `scripts/mcp-smoke.py ./bin/reify` exercises initialize, `tools/list` (32 tools), detect,
+  imports, debuglink, reachability, and boundary checks over stdio
+- `scripts/cross-arch-diff.sh` validates 8 Linux CPU architectures under QEMU (`amd64`, `386`, `arm64`, `arm`, `riscv64`, `mips64el`, `ppc64le`, `s390x`)
+- `data/schema.json` validates `data/index.json` (22 live `v0.4.0` sample reports)
 
 The measured baseline and known failures are in
 [VERIFICATION.md](docs/VERIFICATION.md). A timeout is recorded as
@@ -462,20 +511,19 @@ The measured baseline and known failures are in
 
 ## Limits
 
-- No PDB, CIL, APK or DEX backend.
+- No Windows PDB reader yet; dynamic scripting languages (PHP/Python/JS/TS) return `unsupported_input`.
+- `.NET CIL` supports ECMA-335 metadata, Tiny/Fat method bodies, generics, checked overflow, and `try`/`catch`/`finally` C# decompilation; compiler-generated `async`/`await` and `yield` state machines remain in lowered IL/goto form, and mixed-mode native code uses the native backend.
+- Android `APK` / `DEX` supports container/magic detection and indexing; full Dalvik method-body lifting continues to evolve in upstream `javajive`.
+- WebAssembly Core 1.0, eBPF/sBPF, and P1/P2 embedded & VLIW DSP targets degrade unimplemented extension opcodes with structured `*-unsupported-opcode` diagnostics (`OpTrap`).
 - `xref` covers direct instruction, relocation, GOT/PLT and data-pointer
-  references. There is no full call graph, binary diff or persistent index;
-  unavailable fields carry a reason.
-- `structs` is whole-program and can be slow; use `--detail summary` and
-  `--save`.
+  references. There is no full call graph or binary diff yet; unavailable fields carry a reason.
+- `structs` defaults to a bounded scan (`512` functions / `512 KiB`) with explicit `partial: true` diagnostics; use `--func` / `--addr` / `--callees` for targeted recovery.
 - `branch-target-outside-region` owner labels are partial when the target is
   outside the selected boundary subset.
 - Bun/Node SEA/Deno uses `sections` + `search` + `extract` + `dump`; there is
   no `bun` subcommand. The embedded module table is heuristic.
 - Large targets can exceed the per-call deadline; raise `--timeout` or page
   the request.
-- darwin and windows-arm64 builds are marked `unverified` until the release
-  workflow produces them.
 
 ## Documentation
 
@@ -493,9 +541,10 @@ The measured baseline and known failures are in
 
 ## Related
 
+- Official website — https://reify.yaklang.com
 - ssa.to — https://ssa.to
 - yaklang — https://github.com/yaklang/yaklang
-- javajive — https://github.com/yaklang/javajive
+- javajive — https://github.com/yaklang/javajive (https://javajive.yaklang.com)
 - Releases — https://github.com/yaklang/reify/releases
 
 ## License

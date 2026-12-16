@@ -13,40 +13,33 @@ reify 是**入口层**，不是解析器。它负责四件事：
 
 | 能力 | 实现方 | 本仓库职责 |
 | --- | --- | --- |
-| ELF/PE/Mach-O/COFF/ar 加载，符号、反汇编、LowIR、SSA、结构恢复、伪 C | `github.com/yaklang/yaklang/common/yak/reify` | 调用公开 API，映射 schema |
-| Java `.class` 解析、类枚举、反编译 | `github.com/yaklang/javajive` | 枚举 `.jar`/`.war`/目录，调用公开 API，映射 schema |
+| ELF/PE/Mach-O/COFF/ar/MZ/Raw/iHEX/SREC/WASM 加载、24 架构解析、符号、反汇编、LowIR、SSA、结构恢复、伪 C | `github.com/yaklang/yaklang/common/yak/reify` | 调用公开 API，能力协商与参数校验，映射 schema |
+| Java `.class`/`.jar`/`.war`/MR-JAR/Fat-JAR/`.jmod`/`.apk`/`.dex` 解析、类枚举与反编译（Java 22–24） | `github.com/yaklang/javajive`（`v1.4.1`） | 归档枚举与预算控制，调用公开 API，映射 schema |
+| `.NET` ECMA-335 元数据解析、Tiny/Fat CIL 方法体解码、求值栈 SSA 与 C# 反编译 | `internal/backend/dotnet` | 纯 Go ECMA-335 解析与反编译，通过统一 CLI/MCP schema 输出 |
 
-`reify` 没有解析器、结构恢复 pass、lifter 或反编译器。能力质量与准确性问题
-属于上表的后端。
-
-解析、反汇编、SSA、结构恢复、反编译只调用：
-
-- `github.com/yaklang/yaklang/common/yak/reify`
-- `github.com/yaklang/javajive`
-
-本仓库不复制这两者的实现，也不读它们的私有字段。
+原生与 JVM 后端算法均保留在上游仓库，本仓库不复制其实现，也不读其私有字段。
 
 ## 分层
 
 ```text
-┌──────────────────────────────────────────────────────────────┐
-│ 入口层                                                       │
-│                                                              │
-│  cmd/reify ──► internal/cli ──┐                              │
-│  MCP client ─► internal/mcp ──┼──► internal/service          │
-│  AI agent ───► skills/reify   │      (detect, dispatch,      │
-│                               │       limits, detail, IDs)   │
-└───────────────────────────────┼──────────────────────────────┘
-                                │
-                 ┌──────────────┴───────────────┐
-                 ▼                              ▼
-        internal/backend/native        internal/backend/java
-        (ELF/PE/Mach-O/COFF/ar)        (.class/.jar/.war/.zip)
-                 │                              │
-                 ▼                              ▼
-        yaklang common/yak/reify        github.com/yaklang/javajive
-        loader → asm2lowir →            classparser → decompiler
-        lowir2ssa → structrecover
+┌────────────────────────────────────────────────────────────────────┐
+│ 入口层                                                             │
+│                                                                    │
+│  cmd/reify ──► internal/cli ──┐                                    │
+│  MCP client ─► internal/mcp ──┼──► internal/service                │
+│  AI agent ───► skills/reify   │      (detect, dispatch,            │
+│                               │       limits, detail, cache, IDs)  │
+└───────────────────────────────┼───────────────────────┬────────────┘
+                                │                       │
+                 ┌──────────────┴──────────────┐        │
+                 ▼                             ▼        ▼
+     internal/backend/native       internal/backend/java  internal/backend/dotnet
+     (10 loaders · 24 arches)      (.class/.jar/.war/dex) (.NET ECMA-335 CIL)
+                 │                             │
+                 ▼                             ▼
+     yaklang common/yak/reify       github.com/yaklang/javajive v1.4.1
+     loader → asm2lowir →           classparser → decompiler
+     lowir2ssa → structrecover
 ```
 
 公开 facade 是根包 `github.com/yaklang/reify`。外部调用者只依赖：
@@ -57,19 +50,19 @@ report, err := reify.Structs(ctx, "/bin/ls", reify.Options{})
 
 `internal/service` 同时被 CLI 和 MCP 调用，因此两条入口的字段、限制、错误码不会漂移。
 依赖方向固定为 `internal/cli` / `internal/mcp` → `internal/service` →
-`internal/backend/{native,java}` → yaklang reify / javajive。CLI 和 MCP 不直接
+`internal/backend/{native,java,dotnet}` → yaklang reify / javajive。CLI 和 MCP 不直接
 import 后端，也没有解析或恢复代码。
 
 ## 输入分派
 
 | 输入 | 判定 | 后端 |
 | --- | --- | --- |
-| ELF / PE / Mach-O / COFF / ar / MZ | 魔数，MZ 需要 PE 头 | yaklang reify |
-| `.class` | `CAFEBABE` + 合法 major version | javajive |
-| `.jar` / `.war` / `.zip` | ZIP 中央目录里有 `.class` | javajive |
+| ELF / PE / Mach-O / COFF / ar / MZ / WASM | 魔数识别（含 eBPF / sBPF / `.wasm`） | yaklang reify |
+| Raw Binary / Intel HEX / Motorola S-Record | `--loader raw --arch ...` 或 HEX/SREC 格式识别 | yaklang reify |
+| `.NET` PE (ECMA-335) | PE CLR Header (`IMAGE_COR20_HEADER`) + BSJB | `internal/backend/dotnet` |
+| `.class` / `.jar` / `.war` / MR-JAR / `.jmod` / `.apk` / `.dex` | `CAFEBABE`（major 45–68）、ZIP 归档含 `.class`/嵌套 JAR 或 `dex\n` 魔数 | javajive (`v1.4.1`) |
 | 目录 | 有界探测 `.class` / `.jar` / native 魔数 | javajive 或拒绝 |
-| APK / DEX | ZIP 里有 `.dex` 且没有 `.class` | 拒绝，`unsupported_input` |
-| 其他 | - | 拒绝，`unsupported_input` |
+| 其他（如 PDB、动态脚本） | - | 拒绝，`unsupported_input` |
 
 `CAFEBABE` 同时是 Java class 和 Mach-O fat 的魔数。判定顺序：先看 Java 的
 minor/major（major 45–100），否则看 fat header 的架构数（1–64）。
@@ -186,17 +179,14 @@ stdout 只写协议消息；日志写 stderr。
 {"jsonrpc":"2.0","id":1,"result":{
   "protocolVersion":"2025-06-18",
   "capabilities":{"tools":{"listChanged":false}},
-  "serverInfo":{"name":"reify","version":"0.1.0"},
+  "serverInfo":{"name":"reify","version":"0.4.0"},
   "instructions":"..."
 }}
 ```
 
 ### tools/list
 
-当前 18 个数据工具。除 `reify_explain` 需要 `path` 和 `address`，其余工具的
-`inputSchema.required` 只要求 `path`。完整参数 schema 由 `reify mcp` 的
-`tools/list` 返回；工具集合与 CLI 的差异由
-[CLI-MCP-PARITY.md](CLI-MCP-PARITY.md) 的一致性测试约束。
+当前 **32 个 MCP 工具**（26 个单命令数据工具 + 6 个 `reify_project_*` 持久库工具）。除 `reify_explain` 需要 `path` 和 `address`、项目库管理类工具按需接收 `store`/`id` 外，其余分析工具的 `inputSchema.required` 只要求 `path`。完整工具目录与参数映射见 [CLI-MCP-PARITY.md](CLI-MCP-PARITY.md)（由 `internal/command/spec.go` 与 `TestToolCatalogueMatchesCommandSpec` 强约束）。
 
 | 工具 | 参数 | 后端 |
 | --- | --- | --- |
@@ -284,20 +274,19 @@ printf '%s\n' \
 
 ## 依赖与版本
 
-`go.mod` 使用可拉取的版本：
+`go.mod` 使用可公开拉取的已合入主分支版本：
 
 ```go
 require (
-    github.com/yaklang/javajive v1.3.1
-    github.com/yaklang/yaklang v0.0.0-20261209075842-59afbba890e6
+    github.com/itchyny/gojq v0.12.8
+    github.com/yaklang/javajive v1.4.1
+    github.com/yaklang/yaklang v1.4.9-beta9.0.20261215065909-e70c0b5dea47
 )
 
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 ```
 
-yaklang 最新 tag 还没有 `core/structrecover`，因此固定到
-`feature/reify/struct-recover` 的提交 `59afbba890e6`；javajive 使用最新
-tag `v1.3.1`。除 sqlite3 外没有本地 `replace`，没有绝对路径。
+`yaklang` 固定到主分支合入提交 `e70c0b5dea47`（PR #5718，包含 `v0.4.0` 全部 24 架构解析器、10 加载器与 `G16`–`G20` 修复）；`javajive` 固定到正式 release tag `v1.4.1`。除 sqlite3 外没有本地 `replace`，没有绝对路径。
 
 风险：
 

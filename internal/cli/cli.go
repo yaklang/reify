@@ -264,8 +264,8 @@ Identify a native image and report format, architecture, language, entry,
 ELF header fields (e_entry/e_phoff/e_shoff...), symbols, sections and the
 recovered function table. On ELF, stripped is true when the original file
 has no SHT_SYMTAB (a lone .dynsym still counts) and interpreter is the
-PT_INTERP loader path, empty for a static image. --limit defaults to all for
-detect.
+PT_INTERP loader path, empty for a static image. --limit defaults to 4096 for
+detect (pass --limit -1 for all).
 `,
 	"structs": `usage: reify structs <file> [--func NAME|0xADDR | --addr 0xADDR [--callees]]
                     [--json] [--min-fields N] [--max-structs N] [--struct NAME] [--offset N]

@@ -1,6 +1,6 @@
 ---
 name: reify
-description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar) and Java bytecode (.class/.jar/.war) through the reify CLI or MCP server. This is a problem-to-command cookbook for entry recovery, strings and references, call graphs, symbolization, data reads, batch addresses, section dumps, boundary confidence, empty-result diagnosis, large files, external debuginfo and DWARF line lookup. Use it when the answer must be structured, reproducible and carry provenance.
+description: Inspect native binaries (ELF/PE/Mach-O/COFF/ar/MZ), bare-metal firmware (Raw/Intel HEX/Motorola S-Record), WebAssembly, eBPF/sBPF, .NET CIL assemblies, and Java bytecode (.class/.jar/.war/MR-JAR/DEX) through the reify CLI or MCP server. This is a problem-to-command cookbook for entry recovery, strings and references, call graphs, symbolization, data reads, batch addresses, section dumps, boundary confidence, empty-result diagnosis, large files, external debuginfo and DWARF line lookup. Use it when the answer must be structured, reproducible and carry provenance.
 allowed-tools: Bash(reify:*) Read
 ---
 
@@ -436,7 +436,8 @@ reify disasm "$FILE" --func sub_0x1a40d00 --annotate calls --format text \
 
 **Read:** `stats.functions_total`, `stats.truncated_functions`,
 `stats.sections`, `coverage.scanned_bytes` and the section bounds. `detect`
-returns every recovered function by default; only an explicit `--limit` caps it.
+caps returned functions and relocations at `4096` by default so mega-binaries
+stay fast and bounded; pass `--limit -1` when you explicitly need the full list.
 Read the written file when the full text is the deliverable.
 
 **Next:** Use `reify disasm "$FILE" --range 0xSTART:0xEND --out /tmp/slice.dis`

@@ -1,332 +1,651 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T19:54:17+08:00",
+  "generated_at": "2026-12-16T15:42:25+08:00",
   "generator": "scripts/collect-binary-data.sh",
   "tool": {
     "name": "reify",
-    "version": "0.1.0",
-    "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-    "build_time": "2026-12-07T10:03:52Z"
+    "version": "0.4.0",
+    "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+    "build_time": "2026-12-15T07:00:11Z"
   },
   "samples": [
     {
-      "id": "git-detect",
-      "path": "/usr/bin/git",
-      "sha256": "022c1f8ad9730bcd06f9fd4426a627be1579f2173d8ea31c33e66a11d6faad60",
-      "size": 4968112,
-      "format": "elf",
-      "arch": "amd64",
-      "language": "rust",
-      "command": "reify detect /usr/bin/git --json",
-      "timestamp": "2026-12-07T18:57:05+08:00",
-      "status": "ok",
-      "error_code": "",
-      "reify": {
-        "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
-      },
-      "summary": {
-        "symbols": 534,
-        "functions": 1,
-        "structs": 0,
-        "classes": 0,
-        "instructions": 0,
-        "elapsed_ms": 112
-      },
-      "output": "data/reports/git-detect.json",
-      "notes": ""
-    },
-    {
-      "id": "git-structs",
-      "path": "/usr/bin/git",
-      "sha256": "022c1f8ad9730bcd06f9fd4426a627be1579f2173d8ea31c33e66a11d6faad60",
-      "size": 4968112,
-      "format": "elf",
-      "arch": "amd64",
-      "language": "c",
-      "command": "reify structs /usr/bin/git --json --timeout 60m",
-      "timestamp": "2026-12-07T19:43:00+08:00",
-      "status": "timeout",
-      "error_code": "timeout",
-      "reify": {
-        "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
-      },
-      "summary": {
-        "symbols": 0,
-        "functions": 0,
-        "structs": 0,
-        "classes": 0,
-        "instructions": 0,
-        "elapsed_ms": 3600000
-      },
-      "output": "data/reports/git-structs.json",
-      "notes": "60m deadline; whole-program SSA + struct recovery did not finish"
-    },
-    {
-      "id": "go-detect",
-      "path": "/mnt/data/tools/go-ssa2llvm/bin/go",
-      "sha256": "2ffad463dade83f99b9c601073826e6d8efd47e1a56b36927b1314e74d6d7fdd",
-      "size": 15984672,
-      "format": "elf",
-      "arch": "amd64",
-      "language": "go",
-      "command": "reify detect /mnt/data/tools/go-ssa2llvm/bin/go --json",
-      "timestamp": "2026-12-07T18:51:17+08:00",
-      "status": "ok",
-      "error_code": "",
-      "reify": {
-        "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
-      },
-      "summary": {
-        "symbols": 16197,
-        "functions": 16197,
-        "structs": 0,
-        "classes": 0,
-        "instructions": 0,
-        "elapsed_ms": 60
-      },
-      "output": "data/reports/go-detect.json",
-      "notes": ""
-    },
-    {
-      "id": "jd-gui-java",
-      "path": "/home/wlz/Target/jar/jd-gui-1.6.6.jar",
-      "sha256": "2c9d3efa8b06438a7284139f68f6efcbfb2a11e0b9d20a3370d50189685afc0b",
-      "size": 3238491,
+      "id": "commons-lang3-java",
+      "path": "corpus/r3-oss-commons-lang3-582kb-jar.jar",
+      "sha256": "eb2667f24a588f6c87f4875fed97e5aa7303eb6cfa4f32d0691dfd2ed4cf64d2",
+      "size": 595165,
       "format": "jar",
       "arch": "unknown",
       "language": "",
-      "command": "reify java /home/wlz/Target/jar/jd-gui-1.6.6.jar --max-classes 200 --json",
-      "timestamp": "2026-12-07T18:50:16+08:00",
-      "status": "ok",
-      "error_code": "",
-      "reify": {
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z",
-        "name": "reify"
-      },
-      "summary": {
-        "symbols": 0,
-        "functions": 0,
-        "structs": 0,
-        "classes": 1606,
-        "instructions": 0,
-        "elapsed_ms": 38
-      },
-      "output": "data/reports/jd-gui-java.json",
-      "notes": ""
-    },
-    {
-      "id": "jd-gui-source",
-      "path": "/home/wlz/Target/jar/jd-gui-1.6.6.jar",
-      "sha256": "2c9d3efa8b06438a7284139f68f6efcbfb2a11e0b9d20a3370d50189685afc0b",
-      "size": 3238491,
-      "format": "jar",
-      "arch": "unknown",
-      "language": "",
-      "command": "reify java /home/wlz/Target/jar/jd-gui-1.6.6.jar --class org.abego.treelayout.Configuration --source --json",
-      "timestamp": "2026-12-07T18:50:17+08:00",
-      "status": "ok",
-      "error_code": "",
-      "reify": {
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z",
-        "name": "reify"
-      },
-      "summary": {
-        "symbols": 0,
-        "functions": 0,
-        "structs": 0,
-        "classes": 1606,
-        "instructions": 0,
-        "elapsed_ms": 120
-      },
-      "output": "data/reports/jd-gui-source.json",
-      "notes": ""
-    },
-    {
-      "id": "libjvm-detect",
-      "path": "/mnt/data/tools/jdk-21.0.13+9/lib/server/libjvm.so",
-      "sha256": "b1a6a98962406718a491922ea6a3f8d898ea7c4a9ebe814a7963defc61ce62b2",
-      "size": 27056488,
-      "format": "elf",
-      "arch": "amd64",
-      "language": "c",
-      "command": "reify detect /mnt/data/tools/jdk-21.0.13+9/lib/server/libjvm.so --json",
-      "timestamp": "2026-12-07T18:51:17+08:00",
+      "command": "reify java corpus/r3-oss-commons-lang3-582kb-jar.jar --max-classes 50 --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
       "status": "ok",
       "error_code": "",
       "reify": {
         "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
       },
       "summary": {
-        "symbols": 67667,
-        "functions": 54874,
+        "symbols": 0,
+        "functions": 0,
+        "structs": 0,
+        "classes": 362,
+        "instructions": 0,
+        "elapsed_ms": 32
+      },
+      "output": "data/reports/commons-lang3-java.json",
+      "notes": "Apache Commons Lang 3 JAR indexed by pure-Go javajive v1.4.1"
+    },
+    {
+      "id": "dalvik-dex-detect",
+      "path": "corpus/r2-complex-dalvik-standalone-d8-dex.dex",
+      "sha256": "30b8da9a2c96e8ff71c557287f3933ae444350ce6926dcbf5089cee7a73b468a",
+      "size": 308,
+      "format": "dex",
+      "arch": "unknown",
+      "language": "",
+      "command": "reify detect corpus/r2-complex-dalvik-standalone-d8-dex.dex --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 0,
+        "functions": 0,
+        "structs": 0,
+        "classes": 1,
+        "instructions": 0,
+        "elapsed_ms": 22
+      },
+      "output": "data/reports/dalvik-dex-detect.json",
+      "notes": "Standalone Android Dalvik .dex detection"
+    },
+    {
+      "id": "dotnet-71k-detect",
+      "path": "corpus/dotnet-mega-codedindex-71000methods-00.dll",
+      "sha256": "c5cdfc072bfc0424b781e8c2f480a8d0575af8113199976e0ee6704cb6aa0f9b",
+      "size": 1210880,
+      "format": "pe-dotnet",
+      "arch": "amd64",
+      "language": "cil",
+      "command": "reify detect corpus/dotnet-mega-codedindex-71000methods-00.dll --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 71001,
+        "functions": 71000,
         "structs": 0,
         "classes": 0,
         "instructions": 0,
-        "elapsed_ms": 761
+        "elapsed_ms": 32
       },
-      "output": "data/reports/libjvm-detect.json",
-      "notes": ""
+      "output": "data/reports/dotnet-71k-detect.json",
+      "notes": "71,000-method 4-byte Coded Index .NET ECMA-335 assembly"
     },
     {
-      "id": "ls-detect",
-      "path": "/bin/ls",
-      "sha256": "8dbd8e6147992dfde2d00c68583c0b1b9073f91aff1e080bea74f742eb18279b",
-      "size": 166640,
-      "format": "elf",
-      "arch": "amd64",
-      "language": "c",
-      "command": "reify detect /bin/ls --json",
-      "timestamp": "2026-12-07T18:51:16+08:00",
+      "id": "dotnet-cil-source",
+      "path": "corpus/csharp-asyncstatemachine00.exe",
+      "sha256": "6d9b8dd4e8b22f89a70c0355982536c694254a728de5fa3d541a205499a3c9f6",
+      "size": 5120,
+      "format": "pe-dotnet",
+      "arch": "386",
+      "language": "cil",
+      "command": "reify source corpus/csharp-asyncstatemachine00.exe --func Reify.DotNet.AsyncStateMachine00::Main --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
       "status": "ok",
       "error_code": "",
       "reify": {
         "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
       },
       "summary": {
-        "symbols": 247,
+        "symbols": 0,
+        "functions": 12,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 23
+      },
+      "output": "data/reports/dotnet-cil-source.json",
+      "notes": ".NET ECMA-335 CIL method-body decoding and C# try/finally decompilation"
+    },
+    {
+      "id": "etrel-switch32-relocs",
+      "path": "corpus/r3-reloc-etrel-rodata-switch32-gcc12-O2-o.o",
+      "sha256": "538274d8c2e931f8964e126f8e8e1ad8d9f0b994ad9d944acbbedfdbcdc4d96e",
+      "size": 3128,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "c",
+      "command": "reify relocs corpus/r3-reloc-etrel-rodata-switch32-gcc12-O2-o.o --limit -1 --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 0,
+        "functions": 0,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 24
+      },
+      "output": "data/reports/etrel-switch32-relocs.json",
+      "notes": "ET_REL relocatable object; 34/34 .rela.rodata + jump-table relocations (G10)"
+    },
+    {
+      "id": "firmware-cortexm-ihex-detect",
+      "path": "synthetic/cortexm_demo.hex",
+      "sha256": "4723d9c9f3ab67da57e6c3b7d3db4ca041346410684a951dbaa9ba5c022e0d86",
+      "size": 88,
+      "format": "ihex",
+      "arch": "arm",
+      "language": "c",
+      "command": "reify detect synthetic/cortexm_demo.hex --arch cortex-m --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 3,
         "functions": 2,
         "structs": 0,
         "classes": 0,
         "instructions": 0,
-        "elapsed_ms": 100
+        "elapsed_ms": 23
       },
-      "output": "data/reports/ls-detect.json",
-      "notes": ""
+      "output": "data/reports/firmware-cortexm-ihex-detect.json",
+      "notes": "ARM Cortex-M Intel HEX firmware with vector-table SP/Reset/Thumb recovery"
     },
     {
-      "id": "ls-structs",
-      "path": "/bin/ls",
-      "sha256": "8dbd8e6147992dfde2d00c68583c0b1b9073f91aff1e080bea74f742eb18279b",
-      "size": 166640,
+      "id": "fla15000-source",
+      "path": "corpus/c-fla-switch-15000states-39-amd64-elf64.bin",
+      "sha256": "1d96f55b8c346d99d235a51a5e8445a01cecf1027ddec0585cc39ad8839d7078",
+      "size": 436256,
       "format": "elf",
       "arch": "amd64",
       "language": "c",
-      "command": "reify structs /bin/ls --deterministic --json",
-      "timestamp": "2026-12-07T19:11:52+08:00",
+      "command": "reify source corpus/c-fla-switch-15000states-39-amd64-elf64.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
       "status": "ok",
       "error_code": "",
       "reify": {
         "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
       },
       "summary": {
-        "symbols": 247,
-        "functions": 340,
-        "structs": 27,
+        "symbols": 13,
+        "functions": 11,
+        "structs": 0,
         "classes": 0,
-        "instructions": 100392,
-        "elapsed_ms": 299976
+        "instructions": 319562,
+        "elapsed_ms": 1339
       },
-      "output": "data/reports/ls-structs.json",
-      "notes": ""
+      "output": "data/reports/fla15000-source.json",
+      "notes": "15,000-state flattened CFF binary full C lift (G02)"
     },
     {
-      "id": "protoc-detect",
-      "path": "/mnt/data/tools/protoc-29.4/bin/protoc",
-      "sha256": "a4846cf22d07cad25aa37d904e5f0d5b3203fe8e9bd6a5cb2befc6608b45e29b",
-      "size": 9623664,
+      "id": "go127-detect",
+      "path": "corpus/r3-perf-go127-generic-interface-pipeline-stripped.bin",
+      "sha256": "c5f1e34855de03db6a94275eb91e80c2f57b9869e8db58c6b8930c5b6627d7e4",
+      "size": 1523640,
       "format": "elf",
       "arch": "amd64",
-      "language": "c",
-      "command": "reify detect /mnt/data/tools/protoc-29.4/bin/protoc --json",
-      "timestamp": "2026-12-07T18:51:16+08:00",
+      "language": "go",
+      "command": "reify detect corpus/r3-perf-go127-generic-interface-pipeline-stripped.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
       "status": "ok",
       "error_code": "",
       "reify": {
         "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
       },
       "summary": {
-        "symbols": 22665,
-        "functions": 15891,
+        "symbols": 1803,
+        "functions": 1803,
         "structs": 0,
         "classes": 0,
         "instructions": 0,
-        "elapsed_ms": 118
+        "elapsed_ms": 62
       },
-      "output": "data/reports/protoc-detect.json",
-      "notes": ""
+      "output": "data/reports/go127-detect.json",
+      "notes": "Stripped Go 1.27 ELF64 generic/interface binary"
     },
     {
-      "id": "protoc-structs",
-      "path": "/mnt/data/tools/protoc-29.4/bin/protoc",
-      "sha256": "a4846cf22d07cad25aa37d904e5f0d5b3203fe8e9bd6a5cb2befc6608b45e29b",
-      "size": 9623664,
-      "format": "elf",
-      "arch": "amd64",
-      "language": "c",
-      "command": "reify structs /mnt/data/tools/protoc-29.4/bin/protoc --deterministic --json",
-      "timestamp": "2026-12-07T19:54:17+08:00",
-      "status": "timeout",
-      "error_code": "timeout",
+      "id": "java22-class-source",
+      "path": "corpus/r2-complex-java22-switch-fsm-major66-class.class",
+      "sha256": "1125f169e80365fa82762b04b3ad435c7b754059a133f236f2f8e43ceb0b7568",
+      "size": 1251,
+      "format": "class",
+      "arch": "unknown",
+      "language": "",
+      "command": "reify java corpus/r2-complex-java22-switch-fsm-major66-class.class --source --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
       "reify": {
         "name": "reify",
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z"
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
       },
       "summary": {
         "symbols": 0,
         "functions": 0,
         "structs": 0,
-        "classes": 0,
+        "classes": 1,
         "instructions": 0,
-        "elapsed_ms": 601856
+        "elapsed_ms": 108
       },
-      "output": "data/reports/protoc-structs.json",
-      "notes": "9.2 MiB static C++ binary; 10m service default reached (the script 15m did not reach the CLI)"
+      "output": "data/reports/java22-class-source.json",
+      "notes": "Java 22 (major 66) switch FSM classfile decompiled by javajive v1.4.1"
     },
     {
-      "id": "tools-java",
-      "path": "/home/wlz/Target/jar/tools.jar",
-      "sha256": "02b53417d2dc2351ac93de68440cdc5cf2848ac9f7903fdf6ce65edbdd8a1e23",
-      "size": 18377228,
+      "id": "libcrypto3-ar-detect",
+      "path": "corpus/r3-oss-libcrypto3-static-8.8mb-amd64-ar.a",
+      "sha256": "0db576f892480835c79e923fe92b211a9a27c907c97cd954e81657bb38672408",
+      "size": 9138892,
+      "format": "archive",
+      "arch": "amd64",
+      "language": "c",
+      "command": "reify detect corpus/r3-oss-libcrypto3-static-8.8mb-amd64-ar.a --detail summary --summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 37899,
+        "functions": 63874,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 1497
+      },
+      "output": "data/reports/libcrypto3-ar-detect.json",
+      "notes": "8.8 MiB static ar archive container detection"
+    },
+    {
+      "id": "libnode108-detect",
+      "path": "corpus/r3-oss-libnode108-46mb-amd64-elf64.bin",
+      "sha256": "d290e29ade54731e72a83d0905f64eee8bf20d4b4e214b3ca299503b32ea3bc3",
+      "size": 47461152,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "cpp",
+      "command": "reify detect corpus/r3-oss-libnode108-46mb-amd64-elf64.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 148674,
+        "functions": 86328,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 354
+      },
+      "output": "data/reports/libnode108-detect.json",
+      "notes": "46 MiB ELF64 shared library; bounded 4096 streaming detect (G01)"
+    },
+    {
+      "id": "libperl536-detect",
+      "path": "corpus/r3-oss-libperl536-3.7mb-amd64-elf64.bin",
+      "sha256": "565db70e4b1d0101848ddb32416c273b023a598ec1f1b7a952fa3ea0784bceba",
+      "size": 3832160,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "c",
+      "command": "reify detect corpus/r3-oss-libperl536-3.7mb-amd64-elf64.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 5797,
+        "functions": 3413,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 106
+      },
+      "output": "data/reports/libperl536-detect.json",
+      "notes": "3.7 MiB libperl 5.36 ELF64 shared library"
+    },
+    {
+      "id": "libreoffice-uno-java",
+      "path": "corpus/r3-oss-libreoffice-uno-2.2mb-jar.jar",
+      "sha256": "4a9e3a12ba6b5e8a995a939a0309eb2661c8ac069dd73bafdd82276cf8508362",
+      "size": 2222986,
       "format": "jar",
       "arch": "unknown",
       "language": "",
-      "command": "reify java /home/wlz/Target/jar/tools.jar --max-classes 20 --json",
-      "timestamp": "2026-12-07T18:50:17+08:00",
+      "command": "reify java corpus/r3-oss-libreoffice-uno-2.2mb-jar.jar --max-classes 50 --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
       "status": "ok",
       "error_code": "",
       "reify": {
-        "version": "0.1.0",
-        "commit": "0773d3f7c41c4ea867e66332be7270bd1e65e7a0",
-        "build_time": "2026-12-07T10:03:52Z",
-        "name": "reify"
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
       },
       "summary": {
         "symbols": 0,
         "functions": 0,
         "structs": 0,
-        "classes": 4710,
+        "classes": 3438,
         "instructions": 0,
-        "elapsed_ms": 213
+        "elapsed_ms": 36
       },
-      "output": "data/reports/tools-java.json",
-      "notes": ""
+      "output": "data/reports/libreoffice-uno-java.json",
+      "notes": "2.2 MiB LibreOffice UNO JAR indexed by pure-Go javajive v1.4.1"
+    },
+    {
+      "id": "librsvg2-rust-detect",
+      "path": "corpus/r3-oss-librsvg2-rust-11mb-amd64-elf64.bin",
+      "sha256": "ac0d5bd4c81007ab7939767ed679854e919b72cfc8f29833cfbc100d7447e6d1",
+      "size": 11070952,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "rust",
+      "command": "reify detect corpus/r3-oss-librsvg2-rust-11mb-amd64-elf64.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 4461,
+        "functions": 30816,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 336
+      },
+      "output": "data/reports/librsvg2-rust-detect.json",
+      "notes": "11 MiB Rust ELF64 shared library"
+    },
+    {
+      "id": "libsqlite3-detect",
+      "path": "corpus/r2-mega-libsqlite3-pic-1.4mb-amd64-elf64.bin",
+      "sha256": "2e6eef9a727f081f0d453b4e5e6cbd8b9ef8b6f86cbf7681cbad444d3b0b55c8",
+      "size": 1437848,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "c",
+      "command": "reify detect corpus/r2-mega-libsqlite3-pic-1.4mb-amd64-elf64.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 4326,
+        "functions": 3923,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 83
+      },
+      "output": "data/reports/libsqlite3-detect.json",
+      "notes": "1.4 MiB libsqlite3 PIC ELF64 binary"
+    },
+    {
+      "id": "libsqlite3-structs",
+      "path": "corpus/r2-mega-libsqlite3-pic-1.4mb-amd64-elf64.bin",
+      "sha256": "2e6eef9a727f081f0d453b4e5e6cbd8b9ef8b6f86cbf7681cbad444d3b0b55c8",
+      "size": 1437848,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "c",
+      "command": "reify structs corpus/r2-mega-libsqlite3-pic-1.4mb-amd64-elf64.bin --max-structs 20 --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 4326,
+        "functions": 3923,
+        "structs": 87,
+        "classes": 0,
+        "instructions": 250150,
+        "elapsed_ms": 1433
+      },
+      "output": "data/reports/libsqlite3-structs.json",
+      "notes": "Bounded whole-image struct recovery on 1.4 MiB libsqlite3"
+    },
+    {
+      "id": "libz3-detect",
+      "path": "corpus/r3-oss-libz3-smt-23mb-amd64-elf64.bin",
+      "sha256": "7b396b8bc0ea2c0df1eb8f3aefa269478151251191877fb2869a371f81ea0ac4",
+      "size": 23278792,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "cpp",
+      "command": "reify detect corpus/r3-oss-libz3-smt-23mb-amd64-elf64.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 4954,
+        "functions": 43862,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 65
+      },
+      "output": "data/reports/libz3-detect.json",
+      "notes": "23 MiB C++ SMT solver ELF64 shared library"
+    },
+    {
+      "id": "macho-fat-arm64-detect",
+      "path": "corpus/c-k03_flags_continue-arm64-macho-fat-universal-O2.fat",
+      "sha256": "15c239d68af8994ad80284a97241ae24c48ea8f4229797d546a9f23e1c52bc15",
+      "size": 82768,
+      "format": "macho",
+      "arch": "arm64",
+      "language": "c",
+      "command": "reify detect corpus/c-k03_flags_continue-arm64-macho-fat-universal-O2.fat --arch arm64 --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 2,
+        "functions": 3,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 23
+      },
+      "output": "data/reports/macho-fat-arm64-detect.json",
+      "notes": "Universal Mach-O fat binary with --arch arm64 slice selection (G11)"
+    },
+    {
+      "id": "macho-ls-detect",
+      "path": "/bin/ls",
+      "sha256": "3be943172b502b245545fbfd57706c210fabb9ee058829c5bf00c3f67c8fb474",
+      "size": 154624,
+      "format": "macho",
+      "arch": "arm64",
+      "language": "c",
+      "command": "reify detect /bin/ls --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 90,
+        "functions": 130,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 25
+      },
+      "output": "data/reports/macho-ls-detect.json",
+      "notes": "macOS darwin/arm64 Mach-O system binary"
+    },
+    {
+      "id": "macho-ls-structs",
+      "path": "/bin/ls",
+      "sha256": "3be943172b502b245545fbfd57706c210fabb9ee058829c5bf00c3f67c8fb474",
+      "size": 154624,
+      "format": "macho",
+      "arch": "arm64",
+      "language": "c",
+      "command": "reify structs /bin/ls --max-structs 20 --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 90,
+        "functions": 130,
+        "structs": 8,
+        "classes": 0,
+        "instructions": 20704,
+        "elapsed_ms": 115
+      },
+      "output": "data/reports/macho-ls-structs.json",
+      "notes": "macOS darwin/arm64 Mach-O struct recovery"
+    },
+    {
+      "id": "python311-detect",
+      "path": "corpus/r3-oss-python311-cli-6.5mb-amd64-elf64.bin",
+      "sha256": "9bee109da0dce17a7c9eeaca9f420cc6770a9fe143b9382d73bd22fe59b21a5f",
+      "size": 6809944,
+      "format": "elf",
+      "arch": "amd64",
+      "language": "c",
+      "command": "reify detect corpus/r3-oss-python311-cli-6.5mb-amd64-elf64.bin --detail summary --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 3216,
+        "functions": 10310,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 0,
+        "elapsed_ms": 177
+      },
+      "output": "data/reports/python311-detect.json",
+      "notes": "6.5 MiB CPython 3.11 ELF64 binary"
+    },
+    {
+      "id": "wasm-core-source",
+      "path": "synthetic/tiny_add1.wasm",
+      "sha256": "cd70ec194797521da23ca71c535d446b5e100e9f7bc5326e01614f0205d4e580",
+      "size": 41,
+      "format": "wasm",
+      "arch": "wasm",
+      "language": "c",
+      "command": "reify source synthetic/tiny_add1.wasm --func add1 --no-cache --json",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "status": "ok",
+      "error_code": "",
+      "reify": {
+        "name": "reify",
+        "version": "0.4.0",
+        "commit": "43e3ed1e572e5fe9d6cf2e5004d32579539e2861",
+        "build_time": "2026-12-15T07:00:11Z"
+      },
+      "summary": {
+        "symbols": 1,
+        "functions": 1,
+        "structs": 0,
+        "classes": 0,
+        "instructions": 19,
+        "elapsed_ms": 24
+      },
+      "output": "data/reports/wasm-core-source.json",
+      "notes": "WebAssembly Core 1.0 module detect + operand-stack SSA pseudo-C"
     }
   ],
   "builds": [
@@ -334,7 +653,7 @@
       "id": "darwin-amd64",
       "platform": "darwin",
       "arch": "amd64",
-      "go_version": "go1.27.4-X:nodwarf5",
+      "go_version": "go1.25.0 X:dwarf5",
       "cgo": true,
       "tags": "",
       "ldflags": "-s -w",
@@ -342,129 +661,95 @@
       "duration_ms": 0,
       "size": 0,
       "sha256": "",
-      "timestamp": "2026-12-07T10:50:00Z",
+      "timestamp": "2026-12-16T15:42:25+08:00",
       "binary": "",
       "status": "unverified",
-      "notes": "no osxcross locally; CI builds on macos-13"
+      "notes": "Built and checksummed by GitHub Actions release.yml on macos-15"
     },
     {
       "id": "darwin-arm64",
       "platform": "darwin",
       "arch": "arm64",
-      "go_version": "go1.27.4-X:nodwarf5",
+      "go_version": "go1.25.0 X:dwarf5",
       "cgo": true,
       "tags": "",
       "ldflags": "-s -w",
       "cold": false,
-      "duration_ms": 0,
-      "size": 0,
-      "sha256": "",
-      "timestamp": "2026-12-07T10:50:00Z",
-      "binary": "",
-      "status": "unverified",
-      "notes": "no osxcross locally; CI builds on macos-14"
+      "duration_ms": 566,
+      "size": 56687602,
+      "sha256": "81ac2f8a0b36fce6c65ee842147ee6396b7a5bd1e292c11d04e7e6100f87730d",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "binary": "bin/reify",
+      "status": "ok",
+      "notes": "Native Apple Silicon warm build with GOEXPERIMENT=dwarf5"
     },
     {
       "id": "linux-amd64",
       "platform": "linux",
       "arch": "amd64",
-      "go_version": "go1.27.4-X:nodwarf5",
+      "go_version": "go1.25.0 X:dwarf5",
       "cgo": true,
       "tags": "",
-      "ldflags": "-s -w -linkmode external -extldflags -static -X github.com/wlingze/reify.Version=0.1.0 -X github.com/wlingze/reify.Commit=0773d3f7c41c4ea867e66332be7270bd1e65e7a0 -X github.com/wlingze/reify.BuildTime=2026-12-07T10:44:04Z",
+      "ldflags": "-s -w -linkmode external -extldflags -static",
       "cold": false,
-      "duration_ms": 5216,
-      "size": 43089704,
-      "sha256": "bad2c54cd9bb2a9ff55787aa6eaf785c69ef17a9e438af658b6e21a9d492db40",
-      "timestamp": "2026-12-07T10:44:04Z",
-      "binary": "/mnt/data/scan-outputs/reify-repo-20261207/build/matrix/reify-linux-amd64",
-      "status": "ok",
-      "notes": "cross-compiled locally; see docs/DISTRIBUTION.md"
-    },
-    {
-      "id": "linux-amd64-cold",
-      "platform": "linux",
-      "arch": "amd64",
-      "go_version": "go1.27.4-X:nodwarf5",
-      "cgo": true,
-      "tags": "",
-      "ldflags": "-s -w",
-      "cold": true,
-      "duration_ms": 150000,
-      "size": 41926704,
-      "sha256": "61b8252fdbadb7bcca3cf22820027cee538fb1a76d1076fffa50762961a27a7a",
-      "timestamp": "2026-12-07T10:42:00Z",
-      "binary": "/mnt/data/scan-outputs/reify-repo-20261207/build/reify-linux-amd64-cold",
-      "status": "ok",
-      "notes": "dynamic; cold GOCACHE; GOMAXPROCS=8"
-    },
-    {
-      "id": "linux-amd64-irify-exclude",
-      "platform": "linux",
-      "arch": "amd64",
-      "go_version": "go1.27.4-X:nodwarf5",
-      "cgo": true,
-      "tags": "irify_exclude",
-      "ldflags": "-s -w -linkmode external -extldflags -static -X github.com/wlingze/reify.Version=0.1.0 -X github.com/wlingze/reify.Commit=0773d3f7c41c4ea867e66332be7270bd1e65e7a0 -X github.com/wlingze/reify.BuildTime=2026-12-07T10:44:04Z",
-      "cold": false,
-      "duration_ms": 7078,
-      "size": 43089704,
-      "sha256": "8a0cce0a4f25b2b81cd3573fc9a6bdf510f1ff00bf006bb41cb7ea261f835095",
-      "timestamp": "2026-12-07T10:49:00Z",
-      "binary": "/mnt/data/scan-outputs/reify-repo-20261207/build/reify-linux-amd64-irify-exclude",
-      "status": "ok",
-      "notes": "same size as default build; detect works"
+      "duration_ms": 0,
+      "size": 0,
+      "sha256": "",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "binary": "",
+      "status": "unverified",
+      "notes": "Static binary built and smoke-tested by GitHub Actions release.yml on ubuntu-latest"
     },
     {
       "id": "linux-arm64",
       "platform": "linux",
       "arch": "arm64",
-      "go_version": "go1.27.4-X:nodwarf5",
+      "go_version": "go1.25.0 X:dwarf5",
       "cgo": true,
       "tags": "",
-      "ldflags": "-s -w -linkmode external -extldflags -static -X github.com/wlingze/reify.Version=0.1.0 -X github.com/wlingze/reify.Commit=0773d3f7c41c4ea867e66332be7270bd1e65e7a0 -X github.com/wlingze/reify.BuildTime=2026-12-07T10:44:04Z",
+      "ldflags": "-s -w -linkmode external -extldflags -static",
       "cold": false,
-      "duration_ms": 138295,
-      "size": 39657064,
-      "sha256": "ce6d5cc8bb70b6cbe0a92d4662b69148d38ae3a57b326b0b3f9cf1dd55875c71",
-      "timestamp": "2026-12-07T10:44:04Z",
-      "binary": "/mnt/data/scan-outputs/reify-repo-20261207/build/matrix/reify-linux-arm64",
-      "status": "ok",
-      "notes": "cross-compiled locally; see docs/DISTRIBUTION.md"
+      "duration_ms": 0,
+      "size": 0,
+      "sha256": "",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "binary": "",
+      "status": "unverified",
+      "notes": "Static cross-build via aarch64-linux-gnu-gcc in GitHub Actions release.yml"
     },
     {
       "id": "windows-amd64",
       "platform": "windows",
       "arch": "amd64",
-      "go_version": "go1.27.4-X:nodwarf5",
+      "go_version": "go1.25.0 X:dwarf5",
       "cgo": true,
       "tags": "",
-      "ldflags": "-s -w -linkmode external -extldflags -static -X github.com/wlingze/reify.Version=0.1.0 -X github.com/wlingze/reify.Commit=0773d3f7c41c4ea867e66332be7270bd1e65e7a0 -X github.com/wlingze/reify.BuildTime=2026-12-07T10:44:04Z",
+      "ldflags": "-s -w -linkmode external -extldflags -static",
       "cold": false,
-      "duration_ms": 135741,
-      "size": 42842112,
-      "sha256": "e9b12b87cd93e1df62ac2d20df046400cb9e04ce97c0b2bfa49d13776847febc",
-      "timestamp": "2026-12-07T10:44:04Z",
-      "binary": "/mnt/data/scan-outputs/reify-repo-20261207/build/matrix/reify-windows-amd64.exe",
-      "status": "ok",
-      "notes": "cross-compiled locally; see docs/DISTRIBUTION.md"
+      "duration_ms": 0,
+      "size": 0,
+      "sha256": "",
+      "timestamp": "2026-12-16T15:42:25+08:00",
+      "binary": "",
+      "status": "unverified",
+      "notes": "Static cross-build via MinGW-w64 in GitHub Actions release.yml"
     },
     {
       "id": "windows-arm64",
       "platform": "windows",
       "arch": "arm64",
-      "go_version": "go1.27.4-X:nodwarf5",
+      "go_version": "go1.25.0 X:dwarf5",
       "cgo": true,
       "tags": "",
-      "ldflags": "-s -w",
+      "ldflags": "-s -w -linkmode external -extldflags -static",
       "cold": false,
       "duration_ms": 0,
       "size": 0,
       "sha256": "",
-      "timestamp": "2026-12-07T10:50:00Z",
+      "timestamp": "2026-12-16T15:42:25+08:00",
       "binary": "",
       "status": "unverified",
-      "notes": "no aarch64-w64-mingw32-gcc locally; CI job is optional"
+      "notes": "Static cross-build via LLVM-MinGW in GitHub Actions release.yml"
     }
   ]
 }

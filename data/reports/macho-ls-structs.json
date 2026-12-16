@@ -1,0 +1,1181 @@
+{
+  "arch": "arm64",
+  "backend": "yaklang.reify",
+  "bits": 64,
+  "boundary_issues": [],
+  "byte_order": "little",
+  "calls": [],
+  "command": "structs",
+  "constants": [],
+  "data_files": [],
+  "detail": "summary",
+  "diagnostics": [
+    {
+      "code": "fat-slice-selected",
+      "message": "selected the CpuArm64 slice at file offset 0x10000 from 2 slices",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100001544 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x1000019e8 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100002310 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x1000023e8 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100002c98 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100003058 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100003850 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100003b8c reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100003ce8 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100003e1c reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x10000406c reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100004088 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x10000414c reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100004168 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x1000041d8 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x1000041f4 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100004210 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x10000422c reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100004258 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "block-falls-off-region",
+      "message": "block at 0x100004284 reaches the end of the decoded region",
+      "severity": "warning"
+    },
+    {
+      "code": "lowir2ssa-jump-table",
+      "message": "jump at 0x100000b30 is an unresolved jump-table dispatch",
+      "severity": "warning"
+    }
+  ],
+  "entry": {
+    "address": 4294969696,
+    "file_offset": 67936,
+    "section": "__TEXT,__text",
+    "source": "image_header"
+  },
+  "entry_point": 4294969696,
+  "extracts": [],
+  "fdes": [],
+  "format": "macho",
+  "functions": [],
+  "imports": [],
+  "incomplete": [],
+  "input": {
+    "abs_path": "/bin/ls",
+    "fingerprint": "0c8ac594fe7016dbd8a2e85ff7ff4ba988ffa08ea6aad41abe7b5d3d67bbf739",
+    "path": "/bin/ls",
+    "size": 154624
+  },
+  "instructions": [],
+  "jump_tables": [],
+  "kind": "native",
+  "language": "c",
+  "ok": true,
+  "os": "darwin",
+  "program_headers": [],
+  "reachability": [],
+  "related_functions": [],
+  "relocations": [],
+  "schema_version": 1,
+  "sections": [
+    {
+      "address": 4294969088,
+      "executable": true,
+      "file_backed": true,
+      "file_offset": 67328,
+      "file_size": 15252,
+      "flags": [
+        "tls",
+        "0x80000000"
+      ],
+      "flags_raw": 2147484672,
+      "memory_size": 15252,
+      "name": "__TEXT,__text",
+      "offset": 67328,
+      "size": 15252,
+      "type_name": "SHT_NULL",
+      "vaddr": 4294969088,
+      "writable": false
+    },
+    {
+      "address": 4294984340,
+      "executable": true,
+      "file_backed": true,
+      "file_offset": 82580,
+      "file_size": 1344,
+      "flags": [
+        "tls",
+        "0x80000008"
+      ],
+      "flags_raw": 2147484680,
+      "memory_size": 1344,
+      "name": "__TEXT,__auth_stubs",
+      "offset": 82580,
+      "size": 1344,
+      "type_name": "SHT_NULL",
+      "vaddr": 4294984340,
+      "writable": false
+    },
+    {
+      "address": 4294985688,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 83928,
+      "file_size": 269,
+      "flags": [],
+      "flags_raw": 0,
+      "memory_size": 269,
+      "name": "__TEXT,__const",
+      "offset": 83928,
+      "size": 269,
+      "type_name": "SHT_NULL",
+      "vaddr": 4294985688,
+      "writable": false
+    },
+    {
+      "address": 4294985957,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 84197,
+      "file_size": 1283,
+      "flags": [
+        "alloc"
+      ],
+      "flags_raw": 2,
+      "memory_size": 1283,
+      "name": "__TEXT,__cstring",
+      "offset": 84197,
+      "size": 1283,
+      "type_name": "SHT_NULL",
+      "vaddr": 4294985957,
+      "writable": false
+    },
+    {
+      "address": 4294987240,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 85480,
+      "file_size": 208,
+      "flags": [],
+      "flags_raw": 0,
+      "memory_size": 208,
+      "name": "__TEXT,__unwind_info",
+      "offset": 85480,
+      "size": 208,
+      "type_name": "SHT_NULL",
+      "vaddr": 4294987240,
+      "writable": false
+    },
+    {
+      "address": 4295000064,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 98304,
+      "file_size": 672,
+      "flags": [
+        "alloc",
+        "exec"
+      ],
+      "flags_raw": 6,
+      "memory_size": 672,
+      "name": "__DATA_CONST,__auth_got",
+      "offset": 98304,
+      "size": 672,
+      "type_name": "SHT_NULL",
+      "vaddr": 4295000064,
+      "writable": true
+    },
+    {
+      "address": 4295000736,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 98976,
+      "file_size": 48,
+      "flags": [
+        "alloc",
+        "exec"
+      ],
+      "flags_raw": 6,
+      "memory_size": 48,
+      "name": "__DATA_CONST,__got",
+      "offset": 98976,
+      "size": 48,
+      "type_name": "SHT_NULL",
+      "vaddr": 4295000736,
+      "writable": true
+    },
+    {
+      "address": 4295000784,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 99024,
+      "file_size": 616,
+      "flags": [],
+      "flags_raw": 0,
+      "memory_size": 616,
+      "name": "__DATA_CONST,__const",
+      "offset": 99024,
+      "size": 616,
+      "type_name": "SHT_NULL",
+      "vaddr": 4295000784,
+      "writable": true
+    },
+    {
+      "address": 4295016448,
+      "executable": false,
+      "file_backed": true,
+      "file_offset": 114688,
+      "file_size": 32,
+      "flags": [],
+      "flags_raw": 0,
+      "memory_size": 32,
+      "name": "__DATA,__data",
+      "offset": 114688,
+      "size": 32,
+      "type_name": "SHT_NULL",
+      "vaddr": 4295016448,
+      "writable": true
+    },
+    {
+      "address": 4295016480,
+      "executable": false,
+      "file_backed": false,
+      "file_offset": 65536,
+      "file_size": 0,
+      "flags": [
+        "write"
+      ],
+      "flags_raw": 1,
+      "memory_size": 176,
+      "name": "__DATA,__common",
+      "offset": 65536,
+      "size": 176,
+      "type_name": "SHT_NULL",
+      "vaddr": 4295016480,
+      "writable": true
+    },
+    {
+      "address": 4295016656,
+      "executable": false,
+      "file_backed": false,
+      "file_offset": 65536,
+      "file_size": 0,
+      "flags": [
+        "write"
+      ],
+      "flags_raw": 1,
+      "memory_size": 344,
+      "name": "__DATA,__bss",
+      "offset": 65536,
+      "size": 344,
+      "type_name": "SHT_NULL",
+      "vaddr": 4295016656,
+      "writable": true
+    }
+  ],
+  "stack": [],
+  "stats": {
+    "batch_failed": 0,
+    "batch_ok": 0,
+    "batch_skipped": 0,
+    "boundaries": {
+      "call_target": 80,
+      "duplicates": 1,
+      "eh_frame": 0,
+      "entry": 1,
+      "function_start": 50,
+      "init_array": 0,
+      "plt": 0,
+      "scan": 0,
+      "symbol": 0
+    },
+    "boundary_issues_total": 0,
+    "calls_total": 0,
+    "classes_total": 0,
+    "clipped": true,
+    "constant_groups": 0,
+    "constants_total": 0,
+    "dynamic_symbols_total": 0,
+    "elapsed_ms": 90,
+    "fde_total": 0,
+    "functions_returned": 130,
+    "functions_total": 130,
+    "imports_total": 0,
+    "instructions": 20704,
+    "lift_ms": 79,
+    "limit": 0,
+    "lowir_blocks": 819,
+    "lowir_functions": 50,
+    "lowir_values": 14675,
+    "output_bytes": 16525,
+    "project_bytes": 0,
+    "projects_total": 0,
+    "reachability_total": 0,
+    "recover_ms": 10,
+    "relocations_total": 0,
+    "report_bytes": 0,
+    "report_entries": 0,
+    "returned": 8,
+    "sections": 11,
+    "strings_total": 0,
+    "structs_total": 8,
+    "symbols_returned": 90,
+    "symbols_total": 90,
+    "total": 130,
+    "truncated_functions": 0,
+    "truncated_symbols": 0,
+    "xrefs_total": 0
+  },
+  "strings": [],
+  "structs": [
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 470,
+          "kind": "pointer",
+          "name": "field_0x0_ptr",
+          "offset": 0,
+          "pointer_depth": 1,
+          "pointer_to": 9151,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 5,
+          "kind": "pointer",
+          "name": "field_0x8_ptr",
+          "offset": 8,
+          "pointer_depth": 1,
+          "pointer_to": 9465,
+          "read": true,
+          "size": 8,
+          "write": true
+        }
+      ],
+      "functions": [
+        "sub_0x100000700",
+        "sub_0x10000070c",
+        "sub_0x10000071c",
+        "sub_0x100000790",
+        "sub_0x100000804",
+        "sub_0x100000878",
+        "sub_0x1000008ec",
+        "sub_0x100000924",
+        "sub_0x100000960",
+        "sub_0x1000016c8",
+        "sub_0x1000019ec",
+        "sub_0x100001a6c",
+        "sub_0x100002550",
+        "sub_0x100002d38",
+        "sub_0x100003134",
+        "sub_0x10000326c",
+        "sub_0x100003354",
+        "sub_0x1000037ec",
+        "sub_0x100003834",
+        "sub_0x1000038b0",
+        "sub_0x100003a44",
+        "sub_0x100003b90",
+        "sub_0x100003cec",
+        "sub_0x100003e20",
+        "sub_0x100004070"
+      ],
+      "hits": 475,
+      "id": "struct:recovered_0x10",
+      "name": "recovered_0x10",
+      "score": 950,
+      "size": 16,
+      "stack": false
+    },
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 4,
+          "kind": "pointer",
+          "name": "field_0x0_ptr",
+          "offset": 0,
+          "pointer_depth": 1,
+          "pointer_to": 12626,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 7,
+          "kind": "pointer",
+          "name": "field_0x8_ptr",
+          "offset": 8,
+          "pointer_depth": 1,
+          "pointer_to": 5799,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 12,
+          "kind": "pointer",
+          "name": "field_0x10_ptr",
+          "offset": 16,
+          "pointer_depth": 1,
+          "pointer_to": 4477,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 10,
+          "kind": "pointer",
+          "name": "field_0x18_ptr",
+          "offset": 24,
+          "pointer_depth": 1,
+          "pointer_to": 8201,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 12,
+          "kind": "pointer",
+          "name": "field_0x20_ptr",
+          "offset": 32,
+          "pointer_depth": 1,
+          "pointer_to": 6496,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 6,
+          "kind": "pointer",
+          "name": "field_0x28_ptr",
+          "offset": 40,
+          "pointer_depth": 1,
+          "pointer_to": 8241,
+          "read": true,
+          "size": 8
+        },
+        {
+          "confidence": 1,
+          "hits": 4,
+          "kind": "int",
+          "name": "field_0x30_i32",
+          "offset": 48,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "uint",
+          "name": "field_0x34_u8",
+          "offset": 52,
+          "read": true,
+          "size": 1
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x42_i16",
+          "offset": 66,
+          "pointer_to": 5372,
+          "read": true,
+          "size": 2
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "int",
+          "name": "field_0x56_i16",
+          "offset": 86,
+          "read": true,
+          "size": 2
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "int",
+          "name": "field_0x58_i16",
+          "offset": 88,
+          "read": true,
+          "size": 2
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "pointer",
+          "name": "field_0x60_ptr",
+          "offset": 96,
+          "pointer_depth": 1,
+          "pointer_to": 5427,
+          "read": true,
+          "size": 8
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "uint",
+          "name": "field_0x68_u8",
+          "offset": 104,
+          "read": true,
+          "size": 1
+        }
+      ],
+      "functions": [
+        "sub_0x100000790",
+        "sub_0x100000960",
+        "sub_0x1000016c8",
+        "sub_0x100001a6c",
+        "sub_0x100002314",
+        "sub_0x100002550",
+        "sub_0x100003134",
+        "sub_0x10000326c",
+        "sub_0x100003354",
+        "sub_0x1000038b0"
+      ],
+      "hits": 64,
+      "id": "struct:recovered_0x69",
+      "interior": true,
+      "name": "recovered_0x69",
+      "recursive": true,
+      "score": 288,
+      "size": 105,
+      "stack": false
+    },
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 6,
+          "kind": "int",
+          "name": "field_0x0_i32",
+          "offset": 0,
+          "read": true,
+          "size": 4,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 9,
+          "kind": "int",
+          "name": "field_0x4_i16",
+          "offset": 4,
+          "read": true,
+          "size": 2
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "int",
+          "name": "field_0x6_i16",
+          "offset": 6,
+          "read": true,
+          "size": 2
+        },
+        {
+          "confidence": 0,
+          "hits": 37,
+          "kind": "struct",
+          "name": "field_0x8_sub",
+          "nested": {
+            "confidence": 0,
+            "fields": [
+              {
+                "confidence": 1,
+                "hits": 3,
+                "kind": "int",
+                "name": "field_0x0_i64",
+                "offset": 0,
+                "read": true,
+                "size": 8,
+                "unsigned": true
+              },
+              {
+                "confidence": 1,
+                "count": 5,
+                "hits": 15,
+                "kind": "array",
+                "name": "field_0x8_arr",
+                "offset": 8,
+                "read": true,
+                "size": 4,
+                "stride": 4,
+                "write": true
+              },
+              {
+                "confidence": 1,
+                "hits": 6,
+                "kind": "uint",
+                "name": "field_0x1c_u8",
+                "offset": 28,
+                "read": true,
+                "size": 1,
+                "write": true
+              },
+              {
+                "confidence": 1,
+                "count": 3,
+                "hits": 10,
+                "kind": "array",
+                "name": "field_0x20_arr",
+                "offset": 32,
+                "read": true,
+                "size": 4,
+                "stride": 4,
+                "write": true
+              }
+            ],
+            "hits": 0,
+            "id": "struct:",
+            "size": 88,
+            "stack": false
+          },
+          "offset": 8,
+          "read": true,
+          "size": 88,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "pointer",
+          "name": "field_0x60_ptr",
+          "offset": 96,
+          "pointer_depth": 1,
+          "pointer_to": 7908,
+          "read": true,
+          "size": 8
+        },
+        {
+          "confidence": 1,
+          "hits": 3,
+          "kind": "int",
+          "name": "field_0x68_i64",
+          "offset": 104,
+          "read": true,
+          "size": 8
+        },
+        {
+          "confidence": 1,
+          "count": 4,
+          "hits": 1,
+          "kind": "array",
+          "name": "field_0x74_arr",
+          "offset": 116,
+          "read": true,
+          "size": 1,
+          "stride": 1
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x7c_i32",
+          "offset": 124,
+          "read": true,
+          "size": 4
+        }
+      ],
+      "functions": [
+        "sub_0x10000071c",
+        "sub_0x100000790",
+        "sub_0x100000804",
+        "sub_0x100000878",
+        "sub_0x100000960",
+        "sub_0x1000016c8",
+        "sub_0x100001a6c",
+        "sub_0x100002314",
+        "sub_0x1000023ec",
+        "sub_0x100002514",
+        "sub_0x100002550",
+        "sub_0x100002d38",
+        "sub_0x10000326c",
+        "sub_0x100003354"
+      ],
+      "hits": 61,
+      "id": "struct:recovered_0x80",
+      "name": "recovered_0x80",
+      "score": 91.5,
+      "size": 128,
+      "stack": false
+    },
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 8,
+          "kind": "pointer",
+          "name": "field_0x0_ptr",
+          "offset": 0,
+          "pointer_depth": 1,
+          "pointer_to": 7491,
+          "read": true,
+          "size": 8
+        },
+        {
+          "confidence": 1,
+          "hits": 4,
+          "kind": "int",
+          "name": "field_0x8_i64",
+          "offset": 8,
+          "read": true,
+          "size": 8,
+          "unsigned": true
+        },
+        {
+          "confidence": 1,
+          "hits": 3,
+          "kind": "int",
+          "name": "field_0x10_i32",
+          "offset": 16,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x14_i32",
+          "offset": 20,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 5,
+          "kind": "int",
+          "name": "field_0x18_i32",
+          "offset": 24,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x1c_i32",
+          "offset": 28,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "int",
+          "name": "field_0x20_i32",
+          "offset": 32,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 5,
+          "kind": "int",
+          "name": "field_0x24_i32",
+          "offset": 36,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x28_i32",
+          "offset": 40,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 3,
+          "kind": "int",
+          "name": "field_0x2c_i32",
+          "offset": 44,
+          "pointer_to": 7903,
+          "read": true,
+          "size": 4
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x30_i32",
+          "offset": 48,
+          "read": true,
+          "size": 4
+        }
+      ],
+      "functions": [
+        "sub_0x100002314",
+        "sub_0x100002550",
+        "sub_0x100002d38",
+        "sub_0x10000326c",
+        "sub_0x100003354"
+      ],
+      "hits": 34,
+      "id": "struct:recovered_0x34",
+      "interior": true,
+      "name": "recovered_0x34",
+      "score": 51,
+      "size": 52,
+      "stack": false
+    },
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "int",
+          "name": "field_0x0_i64",
+          "offset": 0,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "int",
+          "name": "field_0x8_i64",
+          "offset": 8,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 6,
+          "kind": "uint",
+          "name": "field_0x10_u8",
+          "offset": 16,
+          "pointer_to": 3027,
+          "read": true,
+          "size": 1,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 3,
+          "kind": "uint",
+          "name": "field_0x14_u8",
+          "offset": 20,
+          "read": true,
+          "size": 1,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 4,
+          "kind": "pointer",
+          "name": "field_0x18_ptr",
+          "offset": 24,
+          "pointer_depth": 1,
+          "pointer_to": 10977,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "pointer",
+          "name": "field_0x20_ptr",
+          "offset": 32,
+          "pointer_depth": 1,
+          "pointer_to": 6517,
+          "read": true,
+          "size": 8
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "pointer",
+          "name": "field_0x28_ptr",
+          "offset": 40,
+          "pointer_depth": 1,
+          "pointer_to": 6503,
+          "read": true,
+          "size": 8
+        }
+      ],
+      "functions": [
+        "sub_0x100000960",
+        "sub_0x1000016c8",
+        "sub_0x1000019ec",
+        "sub_0x100001a6c",
+        "sub_0x100003354",
+        "sub_0x10000409c",
+        "sub_0x1000040f4",
+        "sub_0x100004178"
+      ],
+      "hits": 19,
+      "id": "struct:recovered_0x30",
+      "name": "recovered_0x30",
+      "score": 47.5,
+      "size": 48,
+      "stack": false
+    },
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 33,
+          "kind": "uint",
+          "name": "field_0x0_u8",
+          "offset": 0,
+          "read": true,
+          "size": 1,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "uint",
+          "name": "field_0x1_u8",
+          "offset": 1,
+          "read": true,
+          "size": 1
+        }
+      ],
+      "functions": [
+        "sub_0x100000960",
+        "sub_0x1000016c8",
+        "sub_0x1000019ec",
+        "sub_0x100001a6c",
+        "sub_0x100002550",
+        "sub_0x100002d38",
+        "sub_0x100003688",
+        "sub_0x100003a44",
+        "sub_0x100003b90",
+        "sub_0x100003e20"
+      ],
+      "hits": 34,
+      "id": "struct:recovered_0x2",
+      "name": "recovered_0x2",
+      "score": 34,
+      "size": 2,
+      "stack": false
+    },
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 11,
+          "kind": "int",
+          "name": "field_0x0_i32",
+          "offset": 0,
+          "read": true,
+          "size": 4,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 3,
+          "kind": "uint",
+          "name": "field_0x4_u8",
+          "offset": 4,
+          "read": true,
+          "size": 1,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 4,
+          "kind": "int",
+          "name": "field_0x8_i32",
+          "offset": 8,
+          "read": true,
+          "size": 4,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 9,
+          "kind": "int",
+          "name": "field_0x10_i64",
+          "offset": 16,
+          "read": true,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "uint",
+          "name": "field_0x18_u8",
+          "offset": 24,
+          "read": true,
+          "size": 1,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 4,
+          "kind": "uint",
+          "name": "field_0x24_u8",
+          "offset": 36,
+          "read": true,
+          "size": 1,
+          "write": true
+        }
+      ],
+      "functions": [
+        "sub_0x100000960",
+        "sub_0x1000016c8",
+        "sub_0x100001a6c",
+        "sub_0x100002314",
+        "sub_0x1000023ec",
+        "sub_0x100002550",
+        "sub_0x100003134",
+        "sub_0x100003354",
+        "sub_0x1000038b0"
+      ],
+      "hits": 33,
+      "id": "struct:recovered_0x25",
+      "name": "recovered_0x25",
+      "score": 33,
+      "size": 37,
+      "stack": false
+    },
+    {
+      "confidence": 1,
+      "fields": [
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x18_i64",
+          "offset": 24,
+          "size": 8,
+          "write": true
+        },
+        {
+          "confidence": 1,
+          "hits": 1,
+          "kind": "int",
+          "name": "field_0x30_i64",
+          "offset": 48,
+          "read": true,
+          "size": 8
+        },
+        {
+          "confidence": 1,
+          "hits": 2,
+          "kind": "int",
+          "name": "field_0x38_i32",
+          "offset": 56,
+          "pointer_to": 14580,
+          "read": true,
+          "size": 4
+        }
+      ],
+      "functions": [
+        "sub_0x1000040f4",
+        "sub_0x100004178"
+      ],
+      "hits": 4,
+      "id": "struct:recovered_0x3c",
+      "interior": true,
+      "name": "recovered_0x3c",
+      "score": 4,
+      "size": 60,
+      "stack": false
+    }
+  ],
+  "symbols": [],
+  "truncated": [
+    "symbols",
+    "functions",
+    "stack"
+  ],
+  "xrefs": []
+}

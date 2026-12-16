@@ -8,35 +8,44 @@
   <a href="https://github.com/yaklang/reify/actions/workflows/ci.yml"><img
     src="https://github.com/yaklang/reify/actions/workflows/ci.yml/badge.svg"
     alt="CI status"></a>
+  <a href="https://github.com/yaklang/reify/actions/workflows/cross-arch-diff.yml"><img
+    src="https://github.com/yaklang/reify/actions/workflows/cross-arch-diff.yml/badge.svg"
+    alt="Cross-arch QEMU diff CI"></a>
+  <a href="https://reify.yaklang.com"><img
+    src="https://img.shields.io/badge/site-reify.yaklang.com-1b4d7e"
+    alt="Official Website"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
+<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://reify.yaklang.com">官网 (reify.yaklang.com)</a></p>
 
-<p align="center"><strong>后端驱动、面向 AI 的二进制逆向入口。</strong></p>
+<p align="center"><strong>后端驱动、面向 AI 的二进制逆向与反编译入口（v0.4.0）。</strong></p>
 
-`reify` 是代理与工具使用的入口层。原生镜像调用
-[yaklang reify](https://github.com/yaklang/yaklang)，Java 字节码调用
-[javajive](https://github.com/yaklang/javajive)，再通过 CLI、MCP 与 skill
-返回同一份稳定的 JSON 信封。
+`reify` 是面向 AI Agent 与安全工具的单二进制逆向入口层。原生镜像、裸固件、
+eBPF/sBPF、WebAssembly 以及嵌入式/VLIW DSP 目标调用
+[yaklang reify](https://github.com/yaklang/yaklang)（**24 个注册架构解析器、10 种容器与固件加载器**），
+Java/JVM 归档调用 [javajive](https://github.com/yaklang/javajive)（**v1.4.1，纯 Go 零 JDK**），
+`.NET` ECMA-335 程序集走内置 CIL 元数据与方法体反编译后端，统一通过 CLI、MCP 与
+Agent Skill 返回确定性 JSON 信封（`schema_version: 1`）。
 
-本仓库**不实现**解析器、结构恢复、lift 或反编译器。这些能力属于后端；
-reify 只负责选择后端、限制请求范围、保证结果可复现。
+原生与 JVM 的解析、提升、结构恢复与 Java 反编译由上游后端负责；`reify` 负责输入
+分派、请求边界控制、`.NET CIL` 反编译与字节级可复现输出。
 
-当前公开 31 个 CLI 命令与 32 个 MCP 工具。两者的信封、限制与退出码一致。
+当前公开 **31 个 CLI 命令**与 **32 个 MCP 工具**。两者的信封、限制与退出码一致。
 
 ## 为什么需要入口层
 
 | 关注点 | 归属 |
 | --- | --- |
-| ELF / PE / Mach-O 加载、符号、反汇编、LowIR、SSA | yaklang `common/yak/reify` |
+| ELF / PE / Mach-O / COFF / ar / MZ / Raw / iHEX / SREC / WASM 加载、24 架构解析、反汇编、LowIR、SSA、伪 C | yaklang `common/yak/reify` |
 | 结构恢复 | yaklang `common/yak/reify/core/structrecover` |
-| Java class 解析与反编译 | `yaklang/javajive` |
-| 选择、限制、JSON 信封、MCP、skill、证据 | 本仓库 |
+| Java `.class` / `.jar` / `.war` / MR-JAR / Fat-JAR / `.jmod` / `.apk` / `.dex` 索引与反编译（Java 22–24） | `yaklang/javajive`（`v1.4.1`） |
+| `.NET` ECMA-335 元数据、Tiny/Fat CIL 方法体解码、求值栈 SSA 与 C# 反编译 | `internal/backend/dotnet` |
+| 后端分派、限额、JSON 信封、持久 SQLite 项目库、MCP、skill、证据 | 本仓库 |
 
 依赖方向固定：
 
 ```text
-cmd/reify  ->  internal/cli  ->  internal/service  ->  internal/backend/{native,java}
+cmd/reify  ->  internal/cli  ->  internal/service  ->  internal/backend/{native,java,dotnet}
 MCP server ->  internal/mcp  ->  internal/service
                                       ->  schema
 ```
@@ -75,12 +84,12 @@ Linux 与 macOS。
 
 ### 固定依赖
 
-`go.mod` 固定公开的 `github.com/yaklang/yaklang` 与
+`go.mod` 固定公开已合入主分支的 `github.com/yaklang/yaklang` 与
 `github.com/yaklang/javajive` 版本，不需要本地 checkout：
 
 ```text
-github.com/yaklang/yaklang    v1.4.9-beta9.0.20261211064010-34af7e4dee6d
-github.com/yaklang/javajive   v1.3.1
+github.com/yaklang/yaklang    v1.4.9-beta9.0.20261215065909-e70c0b5dea47
+github.com/yaklang/javajive   v1.4.1
 ```
 
 另有一条远端替换：`github.com/mattn/go-sqlite3` 指向
@@ -285,13 +294,29 @@ reify xref "$FILE" --addresses 0x3040,0x3050 --json --progress=false \
   --jq '.xrefs | group_by(.function_name) | map({name:.[0].function_name, n:length})'
 ```
 
-### Java
+### Java、.NET CIL、WebAssembly 与裸固件
 
 ```sh
+# Java / MR-JAR / Fat-JAR / WAR / Java 22-24（纯 Go 零 JDK）
 JAR=/path/to/app.jar
 reify java "$JAR" --json
-reify java "$JAR" --class com.example.App --json
-reify java "$JAR" --class com.example.App --source --json
+reify java "$JAR" --jdk-version 21 --class com.example.App --source --json
+
+# .NET ECMA-335 CIL 元数据与 C# 方法体反编译
+reify detect app.exe --detail summary --json
+reify source app.exe --func 'Namespace.Program::Main' --json
+
+# WebAssembly Core 1.0 与 eBPF / sBPF
+reify source module.wasm --func add1 --json
+reify disasm prog.bpf.o --json
+
+# 裸固件加载（Raw Binary / Intel HEX / Motorola S-Record / Cortex-M）
+reify detect firmware.bin --loader raw --arch cortex-m --bits 32 --endian little --base-addr 0x08000000 --json
+reify detect firmware.hex --arch cortex-m --json
+reify disasm firmware.srec --arch cortex-m --func Reset_Handler --json
+
+# 自包含伪 C 导出（自动打包传递可达内部被调函数）
+reify source "$FILE" --self-contained --no-cache
 ```
 
 ### 持久项目
@@ -350,7 +375,7 @@ reify --help
 | 选择 | `--fields A,B` | 只保留列表记录与信封中的这些字段 |
 | 过滤 | `--filter K=V` | 运算符 `=`、`!=`、`>=`、`<=`、`>`、`<`、`contains`、`~`、`!~`；`key!=value` 与 `key=!value` 为排除 |
 | 排序 | `--sort FIELD[:asc\|desc]` | 分页前排序 |
-| 分页 | `--limit N`、`--offset N` | 默认 200；`0` 仍为 200；`-1` 表示全部；`detect` 与 `symbols` 默认全部 |
+| 分页 | `--limit N`、`--offset N` | 默认 200（`0` 仍为 200）；`-1` 表示全部；`detect` 默认上限 `4096`（`--limit -1` 输出全部）；`symbols` 默认全部 |
 | 切片 | `--lines A-B` | `disasm` 的 1 基闭区间；`A-` 到最后一行 |
 | 概览 | `--summary` | 保留计数与大列表的首尾样本 |
 | 细节 | `--detail summary\|body\|full` | CLI 默认 `full`；MCP 默认 `summary` |
@@ -362,8 +387,11 @@ reify --help
 退出码：`0` 成功，`1` 内部错误，`2` 用法错误，`3` 输入不存在，`4` 不支持的
 输入，`5` 后端失败，`6` 超时。
 
-后端：原生 ELF/PE/Mach-O/COFF/ar 走 yaklang `common/yak/reify`；
-`.class`/`.jar`/`.war`/`.zip` 走 `github.com/yaklang/javajive`。
+后端：原生/固件/eBPF/sBPF/WebAssembly/嵌入式与 VLIW DSP
+（`ELF`/`PE`/`Mach-O`/`COFF`/`ar`/`MZ`/`raw`/`ihex`/`srec`/`wasm`，**24 个注册架构解析器**）
+走 yaklang `common/yak/reify`；`.class`/`.jar`/`.war`/`MR-JAR`/`.jmod`/`.apk`/`.dex`
+走 `github.com/yaklang/javajive`（`v1.4.1`）；`.NET` ECMA-335 元数据与 CIL-to-C# 反编译走
+`internal/backend/dotnet`。
 
 ## 执行准则
 
@@ -433,31 +461,49 @@ python3 -m json.tool data/index.json >/dev/null
 scripts/collect-binary-data.sh --out /mnt/data/scan-outputs/reify-data
 ```
 
+## v0.4.0 实测指标基线
+
+下表数据均在 `reify v0.4.0`（`--no-cache`、`go1.25.0 X:dwarf5`）上实测产出，完整 JSON
+报告与 SHA-256 哈希提交在 `data/index.json` 与 `data/reports/`：
+
+| 样本负载 | 命令 | `v0.4.0` 实测 | 关键特征与提升 |
+| --- | --- | --- | --- |
+| `libnode.so.108`（46 MiB C++ ELF64） | `detect --detail summary` / 默认 `4096` | `354 ms` / `538 ms` | `148,674` 符号、`86,328` 函数；直出 JSON（`2.15 MB`）消除 4 次 DOM 往返（`G01`） |
+| `libz3`（23 MiB C++ ELF64） | `detect --detail summary` | `65 ms` | 恢复 `43,862` 个函数 |
+| `librsvg2`（11 MiB Rust ELF64） | `detect --detail summary` | `336 ms` | `30,816` 个函数，准确识别 `language=rust` |
+| `15,000` 状态平坦化（`fla-15000`） | `source --no-cache` | `1.34–1.45 s` | 产出 `11.33 MB` 伪 C；较 v0.1（`6.35 s`）提速 **4.4×**，较 v0.2（`3.37 s`）降耗 **57%**（`G02`） |
+| `libsqlite3`（1.4 MiB PIC ELF64） | `detect` / `structs --max-structs 20` | `83 ms` / `1.43 s` | `3,923` 函数；有界扫描恢复 `87` 个结构体 |
+| `71,000` 方法 `.NET` DLL | `detect --detail summary` / 默认 / `--limit -1` | `32 ms` / `49 ms` / `536 ms` | 4-byte Coded Index 快路径；完整 CIL 方法体 C# 反编译经 `.NET` SDK L2 重编译验证 |
+| `libreoffice-uno.jar`（2.2 MiB JAR） | `java --max-classes 50` | `36 ms` | `3,438` 类，纯 Go `javajive v1.4.1`（Stage B 峰值 RSS 降幅 `69%–72%`，`379` 产物 / `1.60M` 类 / `72` 差分真值） |
+| Deflate 嵌套 WAR（`G03`） | `java` + `BOOT-INF/classes` 遮蔽优先 | `2.21 s` | `433,189 / 433,189` 类零静默截断索引 |
+| `ET_REL` `switch32.o` / `vtable.o` | `relocs --limit -1` | `24 ms` | 恢复 `34/34` `.rela.rodata` + 跳转表与 `3/3` 虚表重定位（`G10`） |
+| `WASM` / Cortex-M `iHEX` / `.NET CIL` | `source` / `detect` | `23–24 ms` | 覆盖固件、P0、P1/P2 目标的 CLI/MCP 等价与 L2 编译执行闭环 |
+
 ## 验证
 
 - `go test -count=1 ./...`
 - `go vet ./...`
 - `gofmt -l` 必须为空
 - `GOEXPERIMENT=dwarf5 go build -trimpath -o bin/reify ./cmd/reify`
-- `scripts/mcp-smoke.py ./bin/reify` 覆盖 initialize、`tools/list`、detect、
-  structs 与 Java
-- `data/schema.json` 校验 `data/index.json`
+- `scripts/mcp-smoke.py ./bin/reify` 通过 stdio 覆盖 initialize、`tools/list`（32 工具）、
+  detect、imports、debuglink、reachability 与边界检查
+- `scripts/cross-arch-diff.sh` 覆盖 8 种 Linux CPU 架构 QEMU 差分（`amd64`、`386`、`arm64`、`arm`、`riscv64`、`mips64el`、`ppc64le`、`s390x`）
+- `data/schema.json` 校验 `data/index.json`（22 份 `v0.4.0` 实测样本报告）
 
 实测基线与已知失败见 [VERIFICATION.md](docs/VERIFICATION.md)。超时记录为
 `status=timeout`，绝不报告为成功。
 
 ## 限制
 
-- 没有 PDB、CIL、APK 或 DEX 后端。
-- `xref` 覆盖直接指令、重定位、GOT/PLT 与数据指针引用。没有完整调用图、
-  二进制 diff 或持久索引；不可用字段会带原因。
-- `structs` 是整程序分析，可能很慢；使用 `--detail summary` 与 `--save`。
-- 目标落在选定边界子集之外时，`branch-target-outside-region` 的 owner 标签
-  是部分结果。
-- Bun/Node SEA/Deno 使用 `sections` + `search` + `extract` + `dump`；没有
-  `bun` 子命令。内嵌模块表是启发式结果。
+- 暂无 Windows PDB 读取器；动态脚本语言（PHP/Python/JS/TS）显式返回 `unsupported_input`。
+- `.NET CIL` 已支持 ECMA-335 元数据、Tiny/Fat 方法体解码、泛型、溢出检查与 `try`/`catch`/`finally` C# 反编译；编译器生成的 `async`/`await` 与 `yield` 状态机仍以底层 IL/goto 形态呈现，混合模式本机代码走 native 后端。
+- Android `APK` / `DEX` 支持容器/魔数识别与索引；完整 Dalvik 方法体反编译仍在 `javajive` 持续演进中。
+- WebAssembly Core 1.0、eBPF/sBPF 及 P1/P2 嵌入式与 VLIW DSP 架构对未实现扩展操作码输出结构化 `*-unsupported-opcode` 诊断并降级为 `OpTrap`。
+- `xref` 覆盖直接指令、重定位、GOT/PLT 与数据指针引用；尚无全量调用图或二进制 diff，不可用字段均带原因。
+- `structs` 默认执行有界扫描（`512` 函数 / `512 KiB`）并透明标记 `partial: true`；大镜像建议使用 `--func` / `--addr` / `--callees` 定向恢复。
+- 目标落在选定边界子集之外时，`branch-target-outside-region` 的 owner 标签为部分结果。
+- Bun/Node SEA/Deno 使用 `sections` + `search` + `extract` + `dump`；没有 `bun` 子命令，内嵌模块表为启发式结果。
 - 大目标可能超过单次调用超时；调大 `--timeout` 或分页请求。
-- darwin 与 windows-arm64 产物在发布流程产出前标记为 `unverified`。
 
 ## 文档
 
@@ -475,9 +521,10 @@ scripts/collect-binary-data.sh --out /mnt/data/scan-outputs/reify-data
 
 ## 相关链接
 
+- 官网 — https://reify.yaklang.com
 - ssa.to — https://ssa.to
 - yaklang — https://github.com/yaklang/yaklang
-- javajive — https://github.com/yaklang/javajive
+- javajive — https://github.com/yaklang/javajive（官网：https://javajive.yaklang.com）
 - Releases — https://github.com/yaklang/reify/releases
 
 ## License

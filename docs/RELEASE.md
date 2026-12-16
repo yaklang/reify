@@ -28,13 +28,12 @@ Security。每条写行为变化和迁移影响，不写“优化了体验”。
 4. MCP 冒烟：`initialize`、`tools/list`、`reify_detect` 各一次。
 5. `docs/SUPPORT.md` 的状态与新能力一致。
 
-## CI 与 release 草稿
+## CI 与 release 流程
 
-`.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 是草稿。两个
-workflow 直接使用 `go.mod` 固定的公开版本：
+`.github/workflows/ci.yml`、`.github/workflows/cross-arch-diff.yml`、`.github/workflows/pages.yml` 与 `.github/workflows/release.yml` 直接使用 `go.mod` 固定的公开主分支版本：
 
-- yaklang：提交 `59afbba890e6`（最新 tag 还没有 `core/structrecover`）。
-- javajive：tag `v1.3.1`。
+- yaklang：提交 `e70c0b5dea47`（`v1.4.9-beta9.0.20261215065909-e70c0b5dea47`，PR #5718）。
+- javajive：tag `v1.4.1`。
 
 CI 不依赖本机绝对路径，也不需要 `YAKLANG_REF`/`JAVAJIVE_REF`。需要测试
 未发布分支时，临时用 `go mod edit -replace`，不要提交回 `go.mod`。
@@ -102,8 +101,7 @@ gh run watch <run-id>
 
 手动触发只上传 workflow artifact（`gh run download <run-id>`），不创建 release。
 
-远端已创建：`https://github.com/yaklang/reify`，默认分支 `main`。workflow 文件和
-install 脚本已推送；依赖由 `go.mod` 固定，不需要仓库变量。未打 tag。
+远端：`https://github.com/yaklang/reify`，官网：`https://reify.yaklang.com`（由 `.github/workflows/pages.yml` 从 `main` 自动部署）。依赖由 `go.mod` 固定，不需要仓库变量。
 
 ## 产物验证
 

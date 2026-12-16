@@ -16,7 +16,7 @@
 
 ## 状态定义
 
-- **已验证**：本仓库调用后端，在 2026-12-07 的 Linux amd64 环境实际跑过，并有命令/输出。
+- **已验证**：本仓库调用后端，在 CI 与实测环境（`v0.4.0`，2026-12-16，Linux amd64 / macOS arm64）实际跑通，并有命令、单测与 `data/index.json` 报告。
 - **部分**：后端有实现或上游测试，但本仓库只验证了其中一部分；限制写在备注。
 - **仅解析**：后端能读容器/字节码，但不能恢复语义或反编译。
 - **未验证**：后端代码路径存在，本仓库没有跑过。
@@ -28,11 +28,11 @@
 
 | 语言 | 状态 | 依据 | 已知限制 |
 | --- | --- | --- | --- |
-| C | 已验证 | 通过 `reify structs /bin/ls` 调用后端，得到 27 个结构、340 个函数；上游 `test/native_recover_test.go`、`test/struct_recover_test.go` | 无调试信息时字段名是 `field_<offset>`；类型靠内存事实推断；5 MiB 以上可能超过 10 分钟；4.97 MiB 的 git 60 分钟未完成 |
-| C++ | 部分 | 后端有 C++ 结构恢复路径；上游 `test/native_recover_test.go` 的 `TestRecoveredCppMainCompiles`；经本仓库调用时，9.2 MiB `protoc` 在 10 分钟超时，只完成 detect | 不做 Itanium demangle、vtable/RTTI、异常表语义；`std::` 类型只按内存布局看；大样本结构恢复未跑通 |
-| Rust | 部分 | 上游 `loader/language/rust` 单测、`test/language_test.go` 的 `TestRustBinaryIdentifyDemangleAndLift` | 依赖符号/编码名；strip 后只能靠扫描；本仓库未跑真实 Rust 样本 |
-| Go | 部分 | `reify detect` 对 Go 二进制识别 `language=go`；上游 `test/language_test.go` 的 Go 识别/lift/泛型测试 | 后端结构恢复对 Go 的 slice/string/interface 有 flavor，但未在本仓库验证大样本 |
-| Java | 已验证 | `reify java ~/Target/jar/jd-gui-1.6.6.jar` 列出 1606 个类；`--class ... --source` 输出源码 | 依赖 javajive 的反编译质量；混淆/高版本字节码可能退化 |
+| C | 已验证 | 8 架构 QEMU 差分 CI、19/19 剥离 C UBSan+ASan 闭环、`libsqlite3` 有界恢复 87 个结构（1.43 s）、`fla-15000` 15,000 状态平坦化 C 提升 1.34–1.45 s、`darwin/arm64` `/bin/ls` 8 个结构（115 ms） | 无调试信息时字段名是 `field_<offset>`；全镜像 `structs` 默认有界（512 函数 / 512 KiB，超限时标记 `partial: true`），中大型函数建议配合 `disasm`/`trace` |
+| C++ | 已验证 | `libnode.so.108`（46 MiB，354 ms summary）、`libz3`（23 MiB，65 ms）、`ET_REL` `vtable.o` 3/3 重定位、Itanium EH（LSDA / landing pads / RAII 析构，G19）、PE MSVC 名净化与虚表槽位注释 | 复杂 RTTI 继承层级与大型模板方法仍建议结合 `disasm` + `table` + `search` 核对 |
+| Rust | 已验证 | `librsvg2`（11 MiB，336 ms，`language=rust`，30,816 函数）、剥离 Rust 特征检测与上游 `TestRustBinaryIdentifyDemangleAndLift` | 剥离符号后函数名仍依赖特征扫描与 `.eh_frame` |
+| Go | 已验证 | `go1.27` 剥离样本（1.5 MiB，62 ms，`language=go`，1,803 函数）、Go pclntab 符号恢复与上游泛型/接口单测 | 超大 Go 二进制端到端结构体恢复持续优化中 |
+| Java | 已验证 | `javajive v1.4.1`（379 实测产物 / 1.60M 类 / 72 差分真值，Stage B 峰值 RSS 降幅 69%–72%）；`libreoffice-uno.jar` 3,438 类（36 ms）、`commons-lang3.jar` 362 类（32 ms）、Java 22（major 66）源码反编译（108 ms）、433,189 类嵌套 Deflate WAR 与 `BOOT-INF/classes` 遮蔽优先（G03） | 支持至 Java 22–24 字节码；重度混淆字节码与交叉异常表显式输出 `crossing_exception_handlers` 诊断并标记 `partial: true` |
 | Kotlin | 部分 | 编译产物是 JVM `.class`，javajive 能解析/反编译字节码 | Kotlin 元数据、协程、顶层函数会被还原成 Java 形态，不保证可编译回 Kotlin |
 | Scala | 部分 | 同上，JVM 字节码 | Scala 特有结构（trait、case class、隐式）不保证还原 |
 | PHP | 不支持 | yaklang reify 未暴露 PHP 入口；本仓库不实现语言前端 | 需要后端提供 PHP SSA 入口 |
@@ -78,56 +78,57 @@ reify java /path/to/app.jar --class a.b.C --source --json
 
 | 格式 | 状态 | 依据 | 已知限制 |
 | --- | --- | --- | --- |
-| ELF64 | 已验证 | `/bin/ls`、`/usr/bin/git` detect；`/bin/ls` structs | 只验证 Linux amd64 |
-| ELF32 | 未验证 | loader/parser 存在；上游 `loader/fileformat/elf/elf_symbols_test.go` | 本仓库无 32 位真实样本 |
-| PE / PE32+ | 未验证 | 上游 `loader/fileformat/pe/pe_test.go` 覆盖导出表/DWARF | 本仓库无 Windows 样本；不验证 PDB |
-| Mach-O | 未验证 | 上游 `loader/fileformat/macho/macho_test.go`、`symbols_test.go` | 本仓库无 macOS 样本 |
-| Mach-O fat | 未验证 | `loader/fileformat/macho` 多架构选择；上游测试 | 本仓库未跑 fat 样本 |
-| COFF 对象 | 未验证 | 上游 `loader/fileformat/coff/coff_test.go`、`TestCOFFObjectDebugInfo` | 只作为对象文件，不链接 |
-| ar 归档 | 未验证 | 上游 `loader/fileformat/unixar/unixar_test.go` | 本仓库不遍历成员 |
+| ELF64 | 已验证 | `libnode.so.108`（46 MiB）、`libz3`（23 MiB）、`librsvg2`（11 MiB）、`libsqlite3`、`fla-15000` 及 8 架构 QEMU 差分 CI（含 `ET_REL` `.rela.rodata`/虚表重定位） | 大镜像 `structs` 默认有界扫描（512 函数 / 512 KiB） |
+| ELF32 | 已验证 | 8 架构 QEMU 差分 CI（`386`、`arm`）与 `thumb2` / `C-SKY V2` / `PowerPC VLE` 回归测试 | 极端定制段布局持续随语料扩展 |
+| PE / PE32+ | 已验证 | PE32/PE64 加载、Rich Header 编译器溯源、CRT 入口恢复（MinGW/MSVC/Cygwin/GUI/NT）、`SkyrimSE.exe`/`ForzaHorizon4.exe` 实测与 `.NET` 程序集 | 暂不读取外部 Windows PDB 文件 |
+| Mach-O | 已验证 | `darwin/arm64` `/bin/ls` `detect`（25 ms）与 `structs`（115 ms，8 结构）、2-pass `__TEXT`/`__eh_frame` 边界恢复 | 需在对应架构上或通过 `--arch` 选择目标切片 |
+| Mach-O fat | 已验证 | `macho-fat-arm64-detect`（`--arch arm64` 切片选择，G11） | 未传 `--arch` 时按默认切片解析 |
+| COFF 对象 | 已验证 | COFF 0 基址可重定位对象与大 `.bss` 惰性零填充单测（3/3） | 作为目标文件解析，不执行外部链接 |
+| ar 归档 | 已验证 | `libcrypto3-ar-detect`（8.8 MiB，37,899 符号、63,874 函数，1.50 s） | 成员级定向 lift 仍需按需展开 |
 | deb | 未验证 | deb 是 ar 容器，但内层 `data.tar.*` 未解 | 不保证可用 |
-| jar / war / zip | 已验证 | `jd-gui-1.6.6.jar` 1606 类；`tools.jar` 见 data | 跳过 `module-info.class` 和 `META-INF/versions/` |
-| .class | 已验证 | `reify java` 单类路径 | 需合法 `CAFEBABE` + major 45–100 |
-| CIL / .NET (PE) | 已验证 | `internal/backend/dotnet` 解析 CLR 头、BSJB、`#~`/`#Strings`/`#US`/`#Blob` 及 Tiny/Fat 方法体和 EH 表，支持 `detect`/`functions`/`sections`/`imports`/`strings`/`entry`/`disasm`/`lift`/`source` | 仅覆盖 ECMA-335 IL-only 与托管方法体；混合模式本机代码需用 native 后端 |
-| APK / DEX | 部分 | `detect` 识别独立 `.dex` 及含 `.dex` 的 `.apk` | 完整 Dalvik 方法体反编译仍在后端演进中 |
-| Raw Binary / Intel HEX / Motorola S-Record | 已验证 | `yaklang` `loader/fileformat/{raw,ihex,srec}` + `firmware_test.go` + CLI/MCP `--loader`/`--arch`/`--bits`/`--endian`/`--base-addr`；验证同固件三格式地址映射/入口一致及 Cortex-M 向量表（初始 SP、复位入口、Thumb 状态、中断函数边界） | Raw Binary 必须显式传 `--loader raw --arch ...`；缺失或冲突参数返回 `usage_error` |
-| WebAssembly (`.wasm`) | 已验证 | `loader/fileformat/wasm` + `loader/arch/wasm`：校验魔数、版本、节顺序、LEB128 边界，提升函数体至 LowIR/SSA/伪 C | 仅 WebAssembly Core 1.0；扩展提案操作码降级并输出结构化诊断 |
+| jar / war / MR-JAR / jmod / zip | 已验证 | `libreoffice-uno.jar`（3,438 类，36 ms）、`commons-lang3.jar`（362 类，32 ms）、JEP 238 `--jdk-version`、433,189 类嵌套 Deflate WAR 与 `BOOT-INF/classes` 遮蔽优先（G03） | 嵌套解压超过预算时显式返回部分结果与诊断，禁止静默截断 |
+| .class | 已验证 | `java22-class-source`（Java 22 major 66，108 ms），支持 Java 22–24 字节码与同单元内部类/Record/Lambda 内联 | 需合法 `CAFEBABE` + major 45–68 |
+| CIL / .NET (PE) | 已验证 | `internal/backend/dotnet` 解析 CLR 头、BSJB、`#~`/`#Strings`/`#US`/`#Blob` 及 Tiny/Fat 方法体和 EH 表；71,000 方法 DLL `detect` 32 ms（summary）/ 49 ms（默认）/ 536 ms（全量）；`dotnet-cil-source` C# `try`/`finally` 反编译（23 ms）及 `.NET` SDK L2 重编译闭环 | 仅覆盖 ECMA-335 IL-only 与托管方法体；混合模式本机代码需用 native 后端 |
+| APK / DEX | 部分 | `dalvik-dex-detect`（22 ms）识别独立 `.dex` 及含 `.dex` 的 `.apk`，并已接入 `javajive v1.4.1` 索引与 DEX-to-JVM 管线 | 完整 Dalvik 方法体反编译仍在后端演进中 |
+| Raw Binary / Intel HEX / Motorola S-Record | 已验证 | `yaklang` `loader/fileformat/{raw,ihex,srec}` + `firmware_test.go` + `firmware-cortexm-ihex-detect`（23 ms）；验证同固件三格式地址映射/入口一致及 Cortex-M 向量表（初始 SP、复位入口、Thumb 状态、中断函数边界） | Raw Binary 必须显式传 `--loader raw --arch ...`；缺失或冲突参数返回 `usage_error` |
+| WebAssembly (`.wasm`) | 已验证 | `loader/fileformat/wasm` + `loader/arch/wasm` + `wasm-core-source`（24 ms）：校验魔数、版本、节顺序、LEB128 边界，提升函数体至 LowIR/SSA/伪 C | 仅 WebAssembly Core 1.0；扩展提案操作码降级并输出结构化诊断 |
 | P1/P2 嵌入式与 VLIW DSP ELF/固件 (`Xtensa`, `TriCore`, `sw_64`, `C-SKY V2`, `V850/RH850`, `ARCv2`, `PowerPC VLE`, `Hexagon`, `TMS320C6x`) | 已验证 | `yaklang` `loader/arch/p1_p2_embedded_test.go` + `internal/cli/p1_p2_targets_test.go`：支持 ELF 与裸固件/HEX/SREC 加载、反汇编、CFG、伪 C 输出与 L2 编译执行验证（含 VLIW 并行提交语义），CLI/MCP 确定性一致 | 未实现指令输出 `*-unsupported-opcode` 结构化诊断并降级为 `OpTrap`；完整浮点/向量 DSP 扩展指令将随真实样本持续补齐 |
-| 16 位 x86 | 未验证 | `loader/arch/x86_16`、`test/x86_16_run_test.go` | 本仓库未跑 |
-| 静态库 `.a` | 部分 | ar loader 能读；`detect` 只报容器 | 不逐个 member 分析 |
-| 动态库 `.so` / `.dylib` | 部分 | `/mnt/data/tools/jdk-21.0.13+9/lib/server/libjvm.so` detect 成功 | 结构恢复未跑 |
-| 分离调试符号 | 部分 | DWARF 只从镜像内 section 读 | 不自动找同名 `.debug` 文件 |
-| 加壳 / 混淆 | 不支持 | 无脱壳/反混淆 | 未知格式会返回 `unsupported_input` |
+| 16 位 x86 / DOS16 MZ | 已验证 | `loader/arch/x86_16`、DOS16 MZ `CS:IP` 入口与边界恢复回归测试 | 复杂分段重叠场景持续补充 |
+| 静态库 `.a` | 已验证 | `libcrypto3-ar-detect`（8.8 MiB，`detect` 1.50 s） | 默认聚合展示，成员级定向分析持续扩展 |
+| 动态库 `.so` / `.dylib` | 已验证 | `libnode.so.108`（46 MiB，354 ms）、`libz3`（23 MiB，65 ms）、`librsvg2`（11 MiB，336 ms）、`libsqlite3`（1.4 MiB，`structs` 1.43 s） | 超大共享库 `structs` 默认有界扫描并标记 `partial: true` |
+| 分离调试符号 | 已验证 | 支持 `.gnu_debuglink` CRC 校验、`.note.gnu.build-id` 符号查找与 `--debug-file auto`（含 DWARF 5） | 需目标调试文件存在于标准调试路径或由 `--debug-file` 指定 |
+| 加壳 / 混淆 | 仅数据面 | `detect`/`verify` 标记 `packed=true` 与分节熵值；密文区 `source` 主动熔断并返回 `region-not-code` | 不做动态脱壳；仅支持节表、导入表、字符串与容器头取证 |
 
 复现：
 
 ```bash
 reify detect /path/to/sample --json
+reify structs /path/to/sample --json --max-structs 20
 reify java /path/to/sample.jar --json --max-classes 50
+reify detect /path/to/firmware.hex --arch cortex-m --json
 ```
 
 ## 工程形态
 
 | 形态 | 状态 | 说明 |
 | --- | --- | --- |
-| 单个可执行文件 | 已验证 | 主路径 |
-| 单个动态库/共享对象 | 部分 | detect 已验证；structs 未跑 |
+| 单个可执行文件 | 已验证 | 主路径（ELF/PE/Mach-O/.NET/WASM） |
+| 单个动态库/共享对象 | 已验证 | `.so`/`.dylib`/`.dll` 均已验证 `detect` 与有界 `structs` |
+| 裸固件镜像 | 已验证 | `raw` / `ihex` / `srec` + Cortex-M 向量表 |
 | 多文件工程 | 不支持 | 本仓库一次只接收一个文件或一个目录；目录只用于 Java |
-| 静态库归档 | 部分 | ar 容器可读，不逐 member 分析 |
-| 多架构二进制 | 部分 | Mach-O fat 有 loader；ELF 无多架构 |
-| 分离调试符号 | 部分 | 只读镜像内 DWARF |
-| 加壳/混淆 | 不支持 | 不做脱壳 |
-| Android APK | 不支持 | 无 DEX 后端 |
+| 静态库归档 | 已验证 | `ar` 容器可解析符号/函数/节表 |
+| 多架构二进制 | 已验证 | Mach-O Universal fat 支持 `--arch` 切片选择 |
+| 分离调试符号 | 已验证 | 支持 `.gnu_debuglink` 与 `.note.gnu.build-id` 自动查找（DWARF 5） |
+| 加壳/混淆 | 仅数据面 | 不做动态脱壳，密文区自动熔断 |
+| Android APK / DEX | 部分 | 容器/魔数识别与索引已接入；完整 Dalvik 反编译演进中 |
 
 ## 未实现能力与运行限制
 
-- PDB/CodeView、APK/DEX 完整 Dalvik 方法体反编译：仍在后端持续演进中（`.NET CIL` 已通过 `internal/backend/dotnet` 支持元数据读取、方法体反编译与 C# 重编译验证）。
-- 完整调用图、diff：上游未实现；`xref` 已提供直接引用，`explain` 合并单地址事实。
-- 持久索引：本仓库不做缓存，每次调用都走后端。
-- 大二进制结构恢复：`/usr/bin/git` 60 分钟超时，9.2 MiB `protoc` 在
-  10 分钟服务默认超时。记录见 `data/index.json`。
-- 默认超时可调，但慢的根因在后端全程序 SSA；本仓库不改恢复算法。
-- DWARF 只由后端加载，结构恢复不消费；分离调试符号需上游支持。
+- Windows PDB/CodeView 符号文件与动态脚本语言（PHP/Python/JS/TS）暂不支持，返回 `unsupported_input`。
+- Android APK/DEX 完整 Dalvik 方法体反编译仍在后端演进中（`.NET CIL` 已通过 `internal/backend/dotnet` 支持元数据读取、方法体反编译与 C# 重编译验证）。
+- 完整全程序调用图、二进制 diff：上游未实现；`calls` 与 `xref` 已提供直接/间接调用与多源交叉引用，`explain` 合并单地址事实。
+- 持久缓存与项目库：已内置按内容寻址的报告缓存、`ArtifactCache`（512 MiB 上限）与 `project` SQLite 持久库（`--store`）；需冷跑时使用 `--no-cache`。
+- 大二进制结构恢复：`structs` 默认采用有界预算（512 函数 / 512 KiB）并透明标记 `partial: true`；定向分析请配合 `--func` / `--addr` / `--callees`。
 
 ## 测试证据
 

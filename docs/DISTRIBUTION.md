@@ -17,8 +17,9 @@
 | CLI | `cmd/reify` + 标准库 `flag` |
 | MCP | 手写 JSON-RPC 2.0，无 SDK |
 | 分派 | `internal/detect`、`internal/service` |
-| 原生后端 | yaklang `loader`（6 种容器）、13 种架构 parser、asm2lowir、lowir2ssa、ssa2source、structrecover |
-| Java 后端 | javajive `classparser` + decompiler + 归档枚举 |
+| 原生后端 | yaklang `loader`（10 种容器与固件格式）、24 种架构 parser、asm2lowir、lowir2ssa、ssa2source、structrecover |
+| Java 后端 | javajive `v1.4.1` `classparser` + decompiler + 归档枚举（支持 Java 22–24、MR-JAR、Fat-JAR、WAR、DEX） |
+| `.NET` 后端 | `internal/backend/dotnet` 纯 Go ECMA-335 元数据解析与 CIL-to-C# 方法体反编译器 |
 | 数据 | 无外部文件；语言模型、PCRE2、SQLite 都编进二进制 |
 
 不需要：

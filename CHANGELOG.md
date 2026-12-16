@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## v0.4.0 - 2026-12-16
+
+### Added
+
+- **Bare-metal firmware loading (`raw`, `ihex`, `srec` + Cortex-M)**: Added Raw Binary, Intel HEX, and Motorola S-Record loaders with unified CLI/MCP flags (`--loader`, `--arch`, `--bits`, `--endian`, `--base-addr`), checksum/overlap/overflow/truncation validation, and ARM Cortex-M vector-table / Thumb-mode boundary recovery (`internal/cli/firmware_test.go`).
+- **Full `.NET CIL` method-body decompilation & L2 recompile proof (`internal/backend/dotnet/cil_decompile.go`)**: Added ECMA-335 Tiny/Fat IL method body decoding, evaluation-stack SSA IR, generics (`MethodSpec`/`TypeSpec`/`GenericParam` with `MVAR` substitution), checked overflow (`add.ovf`/`sub.ovf`), structured `try`/`catch`/`finally` lowering, and C# source emission verified end-to-end via `.NET` SDK compile → decompile → recompile & execute (`TestCILRealDotNetCompileDecompileRecompileL2`).
+- **P0 VM / kernel targets (`eBPF`, `sBPF`, `WebAssembly Core`)**: Added isolated RFC 9669 `eBPF` vs Solana `sBPF` ELF dialect decoders/lifters and `WebAssembly Core 1.0` binary loader + operand-stack / structured control-flow lifter with CLI/MCP parity and L2 Clang verification (`internal/cli/p0_targets_test.go`).
+- **P1 & P2 embedded & VLIW DSP architectures (+9 targets, 13 → 24 registered architecture parsers, 6 → 10 format loaders)**: Added `Xtensa` (ESP8266/ESP32/S2/S3), `TriCore` (TC1.6/TC1.8), `sw_64`, `C-SKY V2`, `V850`/`RH850`, `ARCv2`, `PowerPC VLE` (`SHF_PPC_VLE` / `--arch ppc-vle`), `Hexagon` (QDSP6 VLIW parallel read-before-write packets), and `TMS320C6x` (TI VLIW DSP `p-bit` execute packets & dual `A`/`B` register files) with CLI/MCP parity and deterministic SHA-256 verification (`internal/cli/p1_p2_targets_test.go`), plus an updated 5-layer capability matrix in `docs/SUPPORT.md`.
+- **Advanced native semantic & EH recovery (`G16`–`G20`, `yaklang/yaklang#5718`)**: Added reachable-CFG instruction boundary recovery (overlapping/obfuscated x86), cold-split `.text.unlikely` CFG merging, `setjmp`/`longjmp` control-flow preservation, C++ Itanium EH (LSDA + landing pads + RAII destructor ordering), opaque predicate folding, and contiguous stack-store `memset`/`memcpy` coalescing.
+
+### Changed
+
+- Upgraded `github.com/yaklang/yaklang` to merged `main` commit `e70c0b5dea47` (`v1.4.9-beta9.0.20261215065909-e70c0b5dea47`, PR #5718) and `github.com/yaklang/javajive` to `v1.4.1` (Stage B `-69.2%` to `-71.7%` peak RSS overhaul, `379` verified artifacts / `1.60M` classes / `72/72` runtime oracles, Java 22–24 classfiles).
+- **Bounded `detect` streaming & zero-DOM direct JSON encoding (`G01`)**: Aligned default CLI and MCP `reify_detect` function/relocation cap to `4096` (`--limit -1` for unlimited) and eliminated 4× `Marshal`/`Unmarshal` `map[string]any` round-trips, cutting `46 MB libnode.so.108` `detect` latency to sub-second.
+- **SSA & C emitter scalability (`G02`)**: Replaced hot per-function `map[int64]` tables with dense slices, added `O(log N)` binary-search overlap detection and reachable call-graph pruning in `--self-contained`, cutting `fla-15000` full `--no-cache` C lift from `3.37 s` (v0.2.0) to `~1.4–1.5 s`.
+- Refreshed `data/index.json`, `data/reports/`, `data/schema.json`, bilingual READMEs, engineering docs, and the `reify.yaklang.com` showcase for `v0.4.0`.
+
+### Fixed
+
+- **x86/x86_64 & cross-ISA semantics (`G04`–`G12`)**: Fixed signed division/modulo with negative constants, hardware shift-count masking (eliminating C11 UB), 128-bit `DIV`/`IDIV` high-word (`RDX`/`EDX`/`DX`/`AH`) semantics, PIE/No-PIE computed-goto dispatch with Phi preservation, SSE2 `UCOMISS`/`UCOMISD` unordered NaN parity, VLA/`alloca` dynamic stack frames, `ET_REL` `.rela.rodata`/vtable/anonymous `STT_SECTION` relocations (`34/34` in `switch32.o`, `3/3` in `vtable.o`), ARM64/ARM PIE `ADRP+LDR` & static musl entry recovery, Thumb-2 `LSB=1` stripping, Mach-O fat `--arch` slice selection, and cross-ISA Linux syscall shims (`arm64`/`riscv`/`loong64`/`arm`/`mips`/`s390x`/`x86`).
+- **JVM nested Deflate WAR & `BOOT-INF/classes` precedence (`G03`)**: Preserved nested Deflate decompression budget diagnostics without silent truncation and prioritized `BOOT-INF/classes` over shadowed `BOOT-INF/lib/*.jar` classes.
+- Fixed `go.mod` `yaklang` pin to point to the merged `main` commit (`e70c0b5dea47`) instead of the pre-merge PR branch SHA, restoring clean `go test`/`go build` and GitHub Actions CI on `main`.
+
+## v0.3.0 - 2026-12-14
+
+### Added
+
+- **Lazy Fat-JAR / standalone DEX indexing**: Deferred nested archive expansion and added standalone Dalvik `.dex` magic/indexing support (`internal/backend/java`).
+- **ELF `.note.gnu.build-id` debug symbol lookup**: Added Build-ID external debug file discovery alongside `.gnu_debuglink` (`internal/backend/native/debugfile.go`).
+
+### Changed
+
+- Upgraded `github.com/yaklang/yaklang` (PR #5717, `a7fafadb0d7e`) and `github.com/yaklang/javajive` (PR #47) with cache-key parity improvements (`internal/service/cache.go`).
+
+### Fixed
+
+- Fixed zero-address JSON serialization parity (`schema/schema.go`), unlimited limit handling in `fillRelocations`, and glibc/darwin CRT shim guards for wide subfield stack accesses.
+
 ## v0.2.0 - 2026-12-14
 
 ### Added

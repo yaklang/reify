@@ -1,7 +1,53 @@
-> 本页部分记录早于 2026-12-08 的 module 重命名；旧输出保留原始
-> `github.com/wlingze/reify` 路径。当前模块路径是 `github.com/yaklang/reify`。
+> 本页前部记录当前 **`v0.4.0`（2026-12-16）** 实测基线；下方保留 2026-12-07 / 2026-12-09 历史演进记录以供回溯（早于 2026-12-08 的历史输出保留原始 `github.com/wlingze/reify` 路径，当前模块路径为 `github.com/yaklang/reify`）。
 
 # 验证记录
+
+## v0.4.0 实测基线（2026-12-16）
+
+- **版本与依赖**：`reify v0.4.0` · `github.com/yaklang/yaklang v1.4.9-beta9.0.20261215065909-e70c0b5dea47`（PR #5718，24 架构解析器 / 10 容器与固件加载器）· `github.com/yaklang/javajive v1.4.1`（Stage B `-69.2%` 至 `-71.7%` 峰值 RSS 降幅，`379` 产物 / `1.60M` 类 / `72/72` 差分真值，Java 22–24）。
+- **本地验证环境**：macOS `darwin/arm64`（Apple Silicon），`go1.25.0 X:dwarf5`，`CGO_ENABLED=1`。
+- **全仓单测与构建**：
+  - `go vet ./...` — **PASS**
+  - `go test -count=1 ./...` — **9/9 测试包全绿**（含 `internal/backend/dotnet` `.NET CIL`、P0 `eBPF`/`sBPF`/`WebAssembly`、P1/P2 9 款嵌入式与 VLIW DSP、固件 Cortex-M 与 CLI/MCP 等价门禁）
+  - `GOEXPERIMENT=dwarf5 go build -trimpath -ldflags "-s -w" -o bin/reify ./cmd/reify` — 热构建 **`566 ms`**，产物 `54.1 MiB`（`56,687,602` 字节）
+  - `python3 scripts/mcp-smoke.py ./bin/reify` — **PASS**（`serverInfo.version=0.4.0`，`tools/list` 返回 **32 个 MCP 工具**）
+
+### 22 份 v0.4.0 实测样本（已写入 `data/index.json` 与 `data/reports/`）
+
+| 样本 ID | 格式 / 架构 / 语言 | 命令 | 实测耗时（`--no-cache`） | 关键结果 |
+| --- | --- | --- | ---: | --- |
+| `libnode108-detect` | ELF64 / amd64 / C++ (46 MiB) | `detect --detail summary` | `354 ms` | `148,674` 符号、`86,328` 函数；默认 `4096` 上限 `538 ms` / `2.15 MB` JSON（`G01`） |
+| `libz3-detect` | ELF64 / amd64 / C++ (23 MiB) | `detect --detail summary` | `65 ms` | `4,954` 符号、`43,862` 函数 |
+| `librsvg2-rust-detect` | ELF64 / amd64 / Rust (11 MiB) | `detect --detail summary` | `336 ms` | `4,461` 符号、`30,816` 函数，`language=rust` |
+| `libcrypto3-ar-detect` | `archive` / amd64 / C (8.8 MiB) | `detect --detail summary --summary` | `1,497 ms` | `37,899` 符号、`63,874` 函数 |
+| `python311-detect` | ELF64 / amd64 / C (6.5 MiB) | `detect --detail summary` | `177 ms` | `3,216` 符号、`10,310` 函数 |
+| `libperl536-detect` | ELF64 / amd64 / C (3.7 MiB) | `detect --detail summary` | `106 ms` | `5,797` 符号、`3,413` 函数 |
+| `libsqlite3-detect` | ELF64 / amd64 / C (1.4 MiB) | `detect --detail summary` | `83 ms` | `4,326` 符号、`3,923` 函数 |
+| `libsqlite3-structs` | ELF64 / amd64 / C (1.4 MiB) | `structs --max-structs 20 --detail summary` | `1,433 ms` | 有界恢复 `87` 个结构体 |
+| `fla15000-source` | ELF64 / amd64 / C (15k CFF) | `source --detail summary` | `1,339 ms` | 完整 `11.33 MB` 伪 C 提升 `1.45 s`（较 v0.1 `6.35 s` 提速 **4.4×**，较 v0.2 `3.37 s` 降耗 **57%**，`G02`） |
+| `go127-detect` | ELF64 / amd64 / Go (1.5 MiB) | `detect --detail summary` | `62 ms` | `1,803` 符号、`1,803` 函数，`language=go` |
+| `etrel-switch32-relocs` | `ET_REL` / amd64 / C | `relocs --limit -1` | `24 ms` | `34/34` `.rela.rodata` 重定位与 32 路跳转表（`G10`） |
+| `macho-ls-detect` / `structs` | Mach-O / arm64 / C | `detect` / `structs --max-structs 20` | `25 ms` / `115 ms` | `90` 符号、`130` 函数、`8` 结构体 |
+| `macho-fat-arm64-detect` | Mach-O Universal / arm64 | `detect --arch arm64 --detail summary` | `23 ms` | 精确选择 `arm64` 切片（`G11`） |
+| `libreoffice-uno-java` | JAR (2.2 MiB, `javajive v1.4.1`) | `java --max-classes 50 --detail summary` | `36 ms` | `3,438` 类，纯 Go 零 JDK |
+| `commons-lang3-java` | JAR (582 KB, `javajive v1.4.1`) | `java --max-classes 50 --detail summary` | `32 ms` | `362` 类，纯 Go 零 JDK |
+| `java22-class-source` | `.class` (Java 22, major 66) | `java --source` | `108 ms` | Switch FSM 字节码反编译 |
+| `dalvik-dex-detect` | Standalone `.dex` | `detect --detail summary` | `22 ms` | 独立 Dalvik DEX 识别 |
+| `wasm-core-source` | WebAssembly Core 1.0 `.wasm` | `source --func add1` | `24 ms` | 操作数栈 SSA 提升与伪 C 输出 |
+| `firmware-cortexm-ihex-detect` | Intel HEX / ARM Cortex-M | `detect --arch cortex-m --detail summary` | `23 ms` | 向量表初始 SP、复位入口与 Thumb 模式识别 |
+| `dotnet-71k-detect` | `.NET` PE (`71,000` methods) | `detect --detail summary` | `32 ms` | 默认 `4096` 上限 `49 ms`，全量 `--limit -1` `536 ms` |
+| `dotnet-cil-source` | `.NET` PE (CIL `try`/`finally`) | `source --func ...::Main` | `23 ms` | ECMA-335 方法体解码与 C# 源码反编译 |
+
+### v0.4.0 关键验收门禁（`G01`–`G20` 与 P0/P1/P2）
+
+- **`G01`–`G03`（性能与归档）**：`46 MiB libnode.so.108` 默认 `detect` `538 ms` / `2.15 MB` JSON；`15,000` 状态 `fla-15000` `source --no-cache` `1,447 ms`（`11.33 MB` C）；嵌套 Deflate WAR `433,189 / 433,189` 类 `2,205 ms` 无静默截断且 `BOOT-INF/classes` 遮蔽优先通过。
+- **`G04`–`G12`（语义、重定位与跨架构）**：`x86` 128-bit `DIV`/`IDIV` 高半被除数（`27 ms` lift）、PIC & No-PIE 计算跳转 VM（`32 ms` / `29 ms` lift）、SSE2 `UCOMISD` NaN 无序比较（`27 ms` lift）、`ET_REL` `switch32.o` `34/34` + `vtable.o` `3/3`、跨架构 ARM64 PIE / Thumb-2 `LSB=1` / RISC-V64 musl `_start_c` 与 ARM64 Linux syscall 垫片（精确 SHA-256 `c678912d...`）在本地与 Linux CI 均已通过。
+- **`G14`–`G15`（JVM、确定性与取消 SLA）**：DEX + Java 22 + `commons-lang3` `408 ms` 通过；双跑 `--deterministic` SHA-256 100% 一致，`SIGINT` 取消收敛实测 `29.7 ms`。
+- **`G16`–`G20` 与固件 / P0 / P1 / P2**：覆盖重叠解码、冷热分离 CFG、`setjmp`/`longjmp`、C++ Itanium EH（LSDA/RAII）、栈写合并、`.NET` SDK 端到端重编译（`TestCILRealDotNetCompileDecompileRecompileL2`）以及全部 9 款 P1/P2 嵌入式与 VLIW DSP 架构（L0/L1/L2 与双跑确定性）。
+
+---
+
+## 历史基线记录（2026-12-07，v0.1.0）
 
 环境：Linux amd64，32 核，Go 1.27.4-X:nodwarf5，2026-12-07。
 构建缓存 `/mnt/work/cache/go-build`、`/mnt/work/cache/go-mod`，临时目录

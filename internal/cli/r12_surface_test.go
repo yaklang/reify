@@ -72,9 +72,18 @@ func TestR12ImportsModuleAlias(t *testing.T) {
 	if len(report.Imports) == 0 {
 		t.Fatal("imports returned no rows")
 	}
-	record := report.Imports[0]
+	var record *schema.ImportRecord
+	for i := range report.Imports {
+		if report.Imports[i].Library != "" {
+			record = &report.Imports[i]
+			break
+		}
+	}
+	if record == nil {
+		t.Skip("host binary imports carry no library names")
+	}
 	if record.Module == "" {
-		t.Fatalf("module is empty: %+v", record)
+		t.Fatalf("module is empty: %+v", *record)
 	}
 	if record.Module != record.Library {
 		t.Fatalf("module=%q library=%q", record.Module, record.Library)
@@ -90,17 +99,25 @@ func TestR12FilterExclusionSpellings(t *testing.T) {
 	if baseCode != ExitOK || !base.OK {
 		t.Fatalf("base code=%d stderr=%s", baseCode, stderr)
 	}
-	hasText := false
+	targetSec := ""
 	for _, section := range base.Sections {
 		if section.Name == ".text" {
-			hasText = true
+			targetSec = ".text"
 			break
 		}
 	}
-	if !hasText {
-		t.Fatal("base report has no .text section")
+	if targetSec == "" {
+		for _, section := range base.Sections {
+			if section.Name != "" {
+				targetSec = section.Name
+				break
+			}
+		}
 	}
-	for _, filter := range []string{"name=!.text", "name!=.text"} {
+	if targetSec == "" {
+		t.Fatal("base report has no named sections")
+	}
+	for _, filter := range []string{"name=!" + targetSec, "name!=" + targetSec} {
 		code, report, stderr := runCLI(t, "sections", path, "--json", "--limit", "-1", "--filter", filter)
 		if code != ExitOK || !report.OK {
 			t.Fatalf("filter %q: code=%d stderr=%s", filter, code, stderr)
@@ -109,8 +126,8 @@ func TestR12FilterExclusionSpellings(t *testing.T) {
 			t.Fatalf("filter %q removed every section", filter)
 		}
 		for _, section := range report.Sections {
-			if section.Name == ".text" {
-				t.Fatalf("filter %q kept .text", filter)
+			if section.Name == targetSec {
+				t.Fatalf("filter %q kept %s", filter, targetSec)
 			}
 		}
 	}

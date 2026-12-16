@@ -1,0 +1,826 @@
+{
+  "backend": "javajive",
+  "boundary_issues": [],
+  "calls": [],
+  "command": "java",
+  "constants": [],
+  "data_files": [],
+  "detail": "summary",
+  "diagnostics": [],
+  "extracts": [],
+  "fdes": [],
+  "format": "jar",
+  "functions": [],
+  "imports": [],
+  "incomplete": [],
+  "input": {
+    "abs_path": "corpus/r3-oss-libreoffice-uno-2.2mb-jar.jar",
+    "fingerprint": "8bd5f167dbb09cebfd12b93c61866819dc4f456bdc265a646bca6973d6fd0a87",
+    "path": "corpus/r3-oss-libreoffice-uno-2.2mb-jar.jar",
+    "size": 2222986
+  },
+  "instructions": [],
+  "java": {
+    "classes": [
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 41,
+        "id": "class:com/sun/star/accessibility/AccessibleEventId",
+        "internal_name": "com/sun/star/accessibility/AccessibleEventId",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.accessibility.AccessibleEventId",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 4,
+        "id": "class:com/sun/star/accessibility/AccessibleEventObject",
+        "internal_name": "com/sun/star/accessibility/AccessibleEventObject",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.AccessibleEventObject",
+        "super": "com.sun.star.lang.EventObject"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 3,
+        "id": "class:com/sun/star/accessibility/AccessibleRelation",
+        "internal_name": "com/sun/star/accessibility/AccessibleRelation",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.AccessibleRelation",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 11,
+        "id": "class:com/sun/star/accessibility/AccessibleRelationType",
+        "internal_name": "com/sun/star/accessibility/AccessibleRelationType",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.accessibility.AccessibleRelationType",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 87,
+        "id": "class:com/sun/star/accessibility/AccessibleRole",
+        "internal_name": "com/sun/star/accessibility/AccessibleRole",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.accessibility.AccessibleRole",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "field_count": 14,
+        "id": "class:com/sun/star/accessibility/AccessibleScrollType",
+        "internal_name": "com/sun/star/accessibility/AccessibleScrollType",
+        "major_version": 49,
+        "method_count": 4,
+        "name": "com.sun.star.accessibility.AccessibleScrollType",
+        "super": "com.sun.star.uno.Enum"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 35,
+        "id": "class:com/sun/star/accessibility/AccessibleStateType",
+        "internal_name": "com/sun/star/accessibility/AccessibleStateType",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.accessibility.AccessibleStateType",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 6,
+        "id": "class:com/sun/star/accessibility/AccessibleTableModelChange",
+        "internal_name": "com/sun/star/accessibility/AccessibleTableModelChange",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.AccessibleTableModelChange",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 5,
+        "id": "class:com/sun/star/accessibility/AccessibleTableModelChangeType",
+        "internal_name": "com/sun/star/accessibility/AccessibleTableModelChangeType",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.accessibility.AccessibleTableModelChangeType",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 7,
+        "id": "class:com/sun/star/accessibility/AccessibleTextType",
+        "internal_name": "com/sun/star/accessibility/AccessibleTextType",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.accessibility.AccessibleTextType",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:com/sun/star/accessibility/IllegalAccessibleComponentStateException",
+        "internal_name": "com/sun/star/accessibility/IllegalAccessibleComponentStateException",
+        "major_version": 49,
+        "method_count": 6,
+        "name": "com.sun.star.accessibility.IllegalAccessibleComponentStateException",
+        "super": "com.sun.star.uno.Exception"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "field_count": 0,
+        "id": "class:com/sun/star/accessibility/MSAAService",
+        "internal_name": "com/sun/star/accessibility/MSAAService",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.accessibility.MSAAService",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 4,
+        "id": "class:com/sun/star/accessibility/TextSegment",
+        "internal_name": "com/sun/star/accessibility/TextSegment",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.TextSegment",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessible",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessible",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.accessibility.XAccessible",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleAction",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleAction",
+        "major_version": 49,
+        "method_count": 5,
+        "name": "com.sun.star.accessibility.XAccessibleAction",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleComponent",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleComponent",
+        "major_version": 49,
+        "method_count": 10,
+        "name": "com.sun.star.accessibility.XAccessibleComponent",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleContext",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleContext",
+        "major_version": 49,
+        "method_count": 11,
+        "name": "com.sun.star.accessibility.XAccessibleContext",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleContext2",
+        "interfaces": [
+          "com.sun.star.accessibility.XAccessibleContext"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleContext2",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.accessibility.XAccessibleContext2",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleContext3",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleContext3",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.accessibility.XAccessibleContext3",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleEditableText",
+        "interfaces": [
+          "com.sun.star.accessibility.XAccessibleText"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleEditableText",
+        "major_version": 49,
+        "method_count": 8,
+        "name": "com.sun.star.accessibility.XAccessibleEditableText",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleEventBroadcaster",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleEventBroadcaster",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.XAccessibleEventBroadcaster",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleEventListener",
+        "interfaces": [
+          "com.sun.star.lang.XEventListener"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleEventListener",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.accessibility.XAccessibleEventListener",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleExtendedAttributes",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleExtendedAttributes",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.accessibility.XAccessibleExtendedAttributes",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleExtendedComponent",
+        "interfaces": [
+          "com.sun.star.accessibility.XAccessibleComponent"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleExtendedComponent",
+        "major_version": 49,
+        "method_count": 4,
+        "name": "com.sun.star.accessibility.XAccessibleExtendedComponent",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleGroupPosition",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleGroupPosition",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.XAccessibleGroupPosition",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleHyperlink",
+        "interfaces": [
+          "com.sun.star.accessibility.XAccessibleAction"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleHyperlink",
+        "major_version": 49,
+        "method_count": 6,
+        "name": "com.sun.star.accessibility.XAccessibleHyperlink",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleHypertext",
+        "interfaces": [
+          "com.sun.star.accessibility.XAccessibleText"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleHypertext",
+        "major_version": 49,
+        "method_count": 4,
+        "name": "com.sun.star.accessibility.XAccessibleHypertext",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleImage",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleImage",
+        "major_version": 49,
+        "method_count": 4,
+        "name": "com.sun.star.accessibility.XAccessibleImage",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleKeyBinding",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleKeyBinding",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.XAccessibleKeyBinding",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleMultiLineText",
+        "interfaces": [
+          "com.sun.star.accessibility.XAccessibleText"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleMultiLineText",
+        "major_version": 49,
+        "method_count": 5,
+        "name": "com.sun.star.accessibility.XAccessibleMultiLineText",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleRelationSet",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleRelationSet",
+        "major_version": 49,
+        "method_count": 5,
+        "name": "com.sun.star.accessibility.XAccessibleRelationSet",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleSelection",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleSelection",
+        "major_version": 49,
+        "method_count": 8,
+        "name": "com.sun.star.accessibility.XAccessibleSelection",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleStateSet",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleStateSet",
+        "major_version": 49,
+        "method_count": 5,
+        "name": "com.sun.star.accessibility.XAccessibleStateSet",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleTable",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleTable",
+        "major_version": 49,
+        "method_count": 20,
+        "name": "com.sun.star.accessibility.XAccessibleTable",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleTableSelection",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleTableSelection",
+        "major_version": 49,
+        "method_count": 5,
+        "name": "com.sun.star.accessibility.XAccessibleTableSelection",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleText",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleText",
+        "major_version": 49,
+        "method_count": 19,
+        "name": "com.sun.star.accessibility.XAccessibleText",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleTextAttributes",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleTextAttributes",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.XAccessibleTextAttributes",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleTextMarkup",
+        "interfaces": [
+          "com.sun.star.accessibility.XAccessibleText"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleTextMarkup",
+        "major_version": 49,
+        "method_count": 4,
+        "name": "com.sun.star.accessibility.XAccessibleTextMarkup",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleTextSelection",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleTextSelection",
+        "major_version": 49,
+        "method_count": 7,
+        "name": "com.sun.star.accessibility.XAccessibleTextSelection",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XAccessibleValue",
+        "interfaces": [
+          "com.sun.star.uno.XInterface"
+        ],
+        "internal_name": "com/sun/star/accessibility/XAccessibleValue",
+        "major_version": 49,
+        "method_count": 6,
+        "name": "com.sun.star.accessibility.XAccessibleValue",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 1,
+        "id": "class:com/sun/star/accessibility/XMSAAService",
+        "interfaces": [
+          "com.sun.star.lang.XComponent"
+        ],
+        "internal_name": "com/sun/star/accessibility/XMSAAService",
+        "major_version": 49,
+        "method_count": 3,
+        "name": "com.sun.star.accessibility.XMSAAService",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "field_count": 0,
+        "id": "class:com/sun/star/animations/AnimateColor",
+        "internal_name": "com/sun/star/animations/AnimateColor",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.animations.AnimateColor",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "field_count": 0,
+        "id": "class:com/sun/star/animations/AnimateMotion",
+        "internal_name": "com/sun/star/animations/AnimateMotion",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.animations.AnimateMotion",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "field_count": 0,
+        "id": "class:com/sun/star/animations/AnimatePhysics",
+        "internal_name": "com/sun/star/animations/AnimatePhysics",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.animations.AnimatePhysics",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "field_count": 0,
+        "id": "class:com/sun/star/animations/AnimateSet",
+        "internal_name": "com/sun/star/animations/AnimateSet",
+        "major_version": 49,
+        "method_count": 2,
+        "name": "com.sun.star.animations.AnimateSet",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 5,
+        "id": "class:com/sun/star/animations/AnimationAdditiveMode",
+        "internal_name": "com/sun/star/animations/AnimationAdditiveMode",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.animations.AnimationAdditiveMode",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 4,
+        "id": "class:com/sun/star/animations/AnimationCalcMode",
+        "internal_name": "com/sun/star/animations/AnimationCalcMode",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.animations.AnimationCalcMode",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 2,
+        "id": "class:com/sun/star/animations/AnimationColorSpace",
+        "internal_name": "com/sun/star/animations/AnimationColorSpace",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.animations.AnimationColorSpace",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 4,
+        "id": "class:com/sun/star/animations/AnimationEndSync",
+        "internal_name": "com/sun/star/animations/AnimationEndSync",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.animations.AnimationEndSync",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 7,
+        "id": "class:com/sun/star/animations/AnimationFill",
+        "internal_name": "com/sun/star/animations/AnimationFill",
+        "major_version": 49,
+        "method_count": 0,
+        "name": "com.sun.star.animations.AnimationFill",
+        "super": "java.lang.Object"
+      }
+    ],
+    "total_classes": 3438
+  },
+  "jump_tables": [],
+  "kind": "java",
+  "ok": true,
+  "program_headers": [],
+  "reachability": [],
+  "related_functions": [],
+  "relocations": [],
+  "schema_version": 1,
+  "sections": [],
+  "stack": [],
+  "stats": {
+    "batch_failed": 0,
+    "batch_ok": 0,
+    "batch_skipped": 0,
+    "boundaries": {
+      "call_target": 0,
+      "duplicates": 0,
+      "eh_frame": 0,
+      "entry": 0,
+      "function_start": 0,
+      "init_array": 0,
+      "plt": 0,
+      "scan": 0,
+      "symbol": 0
+    },
+    "boundary_issues_total": 0,
+    "calls_total": 0,
+    "classes_total": 3438,
+    "clipped": true,
+    "constant_groups": 0,
+    "constants_total": 0,
+    "dynamic_symbols_total": 0,
+    "elapsed_ms": 10,
+    "fde_total": 0,
+    "functions_returned": 0,
+    "functions_total": 0,
+    "imports_total": 0,
+    "instructions": 0,
+    "lift_ms": 0,
+    "limit": 0,
+    "lowir_blocks": 0,
+    "lowir_functions": 0,
+    "lowir_values": 0,
+    "output_bytes": 18153,
+    "project_bytes": 0,
+    "projects_total": 0,
+    "reachability_total": 0,
+    "recover_ms": 0,
+    "relocations_total": 0,
+    "report_bytes": 0,
+    "report_entries": 0,
+    "returned": 0,
+    "sections": 0,
+    "strings_total": 0,
+    "structs_total": 0,
+    "symbols_returned": 0,
+    "symbols_total": 0,
+    "total": 0,
+    "truncated_functions": 0,
+    "truncated_symbols": 0,
+    "xrefs_total": 0
+  },
+  "strings": [],
+  "structs": [],
+  "symbols": [],
+  "truncated": [
+    "java.members"
+  ],
+  "xrefs": []
+}

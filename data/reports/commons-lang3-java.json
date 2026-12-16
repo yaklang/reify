@@ -1,0 +1,766 @@
+{
+  "backend": "javajive",
+  "boundary_issues": [],
+  "calls": [],
+  "command": "java",
+  "constants": [],
+  "data_files": [],
+  "detail": "summary",
+  "diagnostics": [],
+  "extracts": [],
+  "fdes": [],
+  "format": "jar",
+  "functions": [],
+  "imports": [],
+  "incomplete": [],
+  "input": {
+    "abs_path": "corpus/r3-oss-commons-lang3-582kb-jar.jar",
+    "fingerprint": "57b68e9e72b93c6bd0d340712c9f1ea12ad437e49bcd099b6d2f59c455930d61",
+    "path": "corpus/r3-oss-commons-lang3-582kb-jar.jar",
+    "size": 595165
+  },
+  "instructions": [],
+  "java": {
+    "classes": [
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/AnnotationUtils",
+        "internal_name": "org/apache/commons/lang3/AnnotationUtils",
+        "major_version": 52,
+        "method_count": 11,
+        "name": "org.apache.commons.lang3.AnnotationUtils",
+        "source_file": "AnnotationUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/AnnotationUtils$1",
+        "internal_name": "org/apache/commons/lang3/AnnotationUtils$1",
+        "major_version": 52,
+        "method_count": 3,
+        "name": "org.apache.commons.lang3.AnnotationUtils$1",
+        "source_file": "AnnotationUtils.java",
+        "super": "org.apache.commons.lang3.builder.ToStringStyle"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/ArchUtils",
+        "internal_name": "org/apache/commons/lang3/ArchUtils",
+        "major_version": 52,
+        "method_count": 14,
+        "name": "org.apache.commons.lang3.ArchUtils",
+        "source_file": "ArchUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/ArraySorter",
+        "internal_name": "org/apache/commons/lang3/ArraySorter",
+        "major_version": 52,
+        "method_count": 10,
+        "name": "org.apache.commons.lang3.ArraySorter",
+        "source_file": "ArraySorter.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 24,
+        "id": "class:org/apache/commons/lang3/ArrayUtils",
+        "internal_name": "org/apache/commons/lang3/ArrayUtils",
+        "major_version": 52,
+        "method_count": 362,
+        "name": "org.apache.commons.lang3.ArrayUtils",
+        "source_file": "ArrayUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/BitField",
+        "internal_name": "org/apache/commons/lang3/BitField",
+        "major_version": 52,
+        "method_count": 18,
+        "name": "org.apache.commons.lang3.BitField",
+        "source_file": "BitField.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 6,
+        "id": "class:org/apache/commons/lang3/BooleanUtils",
+        "internal_name": "org/apache/commons/lang3/BooleanUtils",
+        "major_version": 52,
+        "method_count": 43,
+        "name": "org.apache.commons.lang3.BooleanUtils",
+        "source_file": "BooleanUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 6,
+        "id": "class:org/apache/commons/lang3/CharEncoding",
+        "internal_name": "org/apache/commons/lang3/CharEncoding",
+        "major_version": 52,
+        "method_count": 2,
+        "name": "org.apache.commons.lang3.CharEncoding",
+        "source_file": "CharEncoding.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "final"
+        ],
+        "field_count": 6,
+        "id": "class:org/apache/commons/lang3/CharRange",
+        "interfaces": [
+          "java.lang.Iterable",
+          "java.io.Serializable"
+        ],
+        "internal_name": "org/apache/commons/lang3/CharRange",
+        "major_version": 52,
+        "method_count": 18,
+        "name": "org.apache.commons.lang3.CharRange",
+        "source_file": "CharRange.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/CharRange$1",
+        "internal_name": "org/apache/commons/lang3/CharRange$1",
+        "major_version": 52,
+        "method_count": 0,
+        "name": "org.apache.commons.lang3.CharRange$1",
+        "source_file": "CharRange.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 3,
+        "id": "class:org/apache/commons/lang3/CharRange$CharacterIterator",
+        "interfaces": [
+          "java.util.Iterator"
+        ],
+        "internal_name": "org/apache/commons/lang3/CharRange$CharacterIterator",
+        "major_version": 52,
+        "method_count": 7,
+        "name": "org.apache.commons.lang3.CharRange$CharacterIterator",
+        "source_file": "CharRange.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/CharSequenceUtils",
+        "internal_name": "org/apache/commons/lang3/CharSequenceUtils",
+        "major_version": 52,
+        "method_count": 9,
+        "name": "org.apache.commons.lang3.CharSequenceUtils",
+        "source_file": "CharSequenceUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 8,
+        "id": "class:org/apache/commons/lang3/CharSet",
+        "interfaces": [
+          "java.io.Serializable"
+        ],
+        "internal_name": "org/apache/commons/lang3/CharSet",
+        "major_version": 52,
+        "method_count": 9,
+        "name": "org.apache.commons.lang3.CharSet",
+        "source_file": "CharSet.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/CharSetUtils",
+        "internal_name": "org/apache/commons/lang3/CharSetUtils",
+        "major_version": 52,
+        "method_count": 8,
+        "name": "org.apache.commons.lang3.CharSetUtils",
+        "source_file": "CharSetUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 5,
+        "id": "class:org/apache/commons/lang3/CharUtils",
+        "internal_name": "org/apache/commons/lang3/CharUtils",
+        "major_version": 52,
+        "method_count": 25,
+        "name": "org.apache.commons.lang3.CharUtils",
+        "source_file": "CharUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Charsets",
+        "internal_name": "org/apache/commons/lang3/Charsets",
+        "major_version": 52,
+        "method_count": 4,
+        "name": "org.apache.commons.lang3.Charsets",
+        "source_file": "Charsets.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/ClassLoaderUtils",
+        "internal_name": "org/apache/commons/lang3/ClassLoaderUtils",
+        "major_version": 52,
+        "method_count": 3,
+        "name": "org.apache.commons.lang3.ClassLoaderUtils",
+        "source_file": "ClassLoaderUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/ClassPathUtils",
+        "internal_name": "org/apache/commons/lang3/ClassPathUtils",
+        "major_version": 52,
+        "method_count": 5,
+        "name": "org.apache.commons.lang3.ClassPathUtils",
+        "source_file": "ClassPathUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 9,
+        "id": "class:org/apache/commons/lang3/ClassUtils",
+        "internal_name": "org/apache/commons/lang3/ClassUtils",
+        "major_version": 52,
+        "method_count": 57,
+        "name": "org.apache.commons.lang3.ClassUtils",
+        "source_file": "ClassUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/ClassUtils$1",
+        "interfaces": [
+          "java.util.Iterator"
+        ],
+        "internal_name": "org/apache/commons/lang3/ClassUtils$1",
+        "major_version": 52,
+        "method_count": 5,
+        "name": "org.apache.commons.lang3.ClassUtils$1",
+        "source_file": "ClassUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 3,
+        "id": "class:org/apache/commons/lang3/ClassUtils$2",
+        "interfaces": [
+          "java.util.Iterator"
+        ],
+        "internal_name": "org/apache/commons/lang3/ClassUtils$2",
+        "major_version": 52,
+        "method_count": 6,
+        "name": "org.apache.commons.lang3.ClassUtils$2",
+        "source_file": "ClassUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final",
+          "enum"
+        ],
+        "field_count": 3,
+        "id": "class:org/apache/commons/lang3/ClassUtils$Interfaces",
+        "internal_name": "org/apache/commons/lang3/ClassUtils$Interfaces",
+        "major_version": 52,
+        "method_count": 5,
+        "name": "org.apache.commons.lang3.ClassUtils$Interfaces",
+        "source_file": "ClassUtils.java",
+        "super": "java.lang.Enum"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 17,
+        "id": "class:org/apache/commons/lang3/Conversion",
+        "internal_name": "org/apache/commons/lang3/Conversion",
+        "major_version": 52,
+        "method_count": 44,
+        "name": "org.apache.commons.lang3.Conversion",
+        "source_file": "Conversion.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 4,
+        "id": "class:org/apache/commons/lang3/EnumUtils",
+        "internal_name": "org/apache/commons/lang3/EnumUtils",
+        "major_version": 52,
+        "method_count": 17,
+        "name": "org.apache.commons.lang3.EnumUtils",
+        "source_file": "EnumUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions",
+        "internal_name": "org/apache/commons/lang3/Functions",
+        "major_version": 52,
+        "method_count": 40,
+        "name": "org.apache.commons.lang3.Functions",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableBiConsumer",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableBiConsumer",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableBiConsumer",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableBiFunction",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableBiFunction",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableBiFunction",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableBiPredicate",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableBiPredicate",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableBiPredicate",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableCallable",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableCallable",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableCallable",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableConsumer",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableConsumer",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableConsumer",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableFunction",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableFunction",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableFunction",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailablePredicate",
+        "internal_name": "org/apache/commons/lang3/Functions$FailablePredicate",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailablePredicate",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableRunnable",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableRunnable",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableRunnable",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "interface"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Functions$FailableSupplier",
+        "internal_name": "org/apache/commons/lang3/Functions$FailableSupplier",
+        "major_version": 52,
+        "method_count": 1,
+        "name": "org.apache.commons.lang3.Functions$FailableSupplier",
+        "source_file": "Functions.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final",
+          "enum"
+        ],
+        "field_count": 23,
+        "id": "class:org/apache/commons/lang3/JavaVersion",
+        "internal_name": "org/apache/commons/lang3/JavaVersion",
+        "major_version": 52,
+        "method_count": 12,
+        "name": "org.apache.commons.lang3.JavaVersion",
+        "source_file": "JavaVersion.java",
+        "super": "java.lang.Enum"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/LocaleUtils",
+        "internal_name": "org/apache/commons/lang3/LocaleUtils",
+        "major_version": 52,
+        "method_count": 15,
+        "name": "org.apache.commons.lang3.LocaleUtils",
+        "source_file": "LocaleUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/LocaleUtils$SyncAvoid",
+        "internal_name": "org/apache/commons/lang3/LocaleUtils$SyncAvoid",
+        "major_version": 52,
+        "method_count": 4,
+        "name": "org.apache.commons.lang3.LocaleUtils$SyncAvoid",
+        "source_file": "LocaleUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/NotImplementedException",
+        "internal_name": "org/apache/commons/lang3/NotImplementedException",
+        "major_version": 52,
+        "method_count": 8,
+        "name": "org.apache.commons.lang3.NotImplementedException",
+        "source_file": "NotImplementedException.java",
+        "super": "java.lang.UnsupportedOperationException"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/ObjectUtils",
+        "internal_name": "org/apache/commons/lang3/ObjectUtils",
+        "major_version": 52,
+        "method_count": 47,
+        "name": "org.apache.commons.lang3.ObjectUtils",
+        "source_file": "ObjectUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/ObjectUtils$Null",
+        "interfaces": [
+          "java.io.Serializable"
+        ],
+        "internal_name": "org/apache/commons/lang3/ObjectUtils$Null",
+        "major_version": 52,
+        "method_count": 2,
+        "name": "org.apache.commons.lang3.ObjectUtils$Null",
+        "source_file": "ObjectUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/RandomStringUtils",
+        "internal_name": "org/apache/commons/lang3/RandomStringUtils",
+        "major_version": 52,
+        "method_count": 21,
+        "name": "org.apache.commons.lang3.RandomStringUtils",
+        "source_file": "RandomStringUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/RandomUtils",
+        "internal_name": "org/apache/commons/lang3/RandomUtils",
+        "major_version": 52,
+        "method_count": 13,
+        "name": "org.apache.commons.lang3.RandomUtils",
+        "source_file": "RandomUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public",
+          "final"
+        ],
+        "field_count": 6,
+        "id": "class:org/apache/commons/lang3/Range",
+        "interfaces": [
+          "java.io.Serializable"
+        ],
+        "internal_name": "org/apache/commons/lang3/Range",
+        "major_version": 52,
+        "method_count": 25,
+        "name": "org.apache.commons.lang3.Range",
+        "source_file": "Range.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "final",
+          "enum"
+        ],
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/Range$ComparableComparator",
+        "interfaces": [
+          "java.util.Comparator"
+        ],
+        "internal_name": "org/apache/commons/lang3/Range$ComparableComparator",
+        "major_version": 52,
+        "method_count": 6,
+        "name": "org.apache.commons.lang3.Range$ComparableComparator",
+        "source_file": "Range.java",
+        "super": "java.lang.Enum"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/RegExUtils",
+        "internal_name": "org/apache/commons/lang3/RegExUtils",
+        "major_version": 52,
+        "method_count": 11,
+        "name": "org.apache.commons.lang3.RegExUtils",
+        "source_file": "RegExUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 1,
+        "id": "class:org/apache/commons/lang3/SerializationException",
+        "internal_name": "org/apache/commons/lang3/SerializationException",
+        "major_version": 52,
+        "method_count": 4,
+        "name": "org.apache.commons.lang3.SerializationException",
+        "source_file": "SerializationException.java",
+        "super": "java.lang.RuntimeException"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/SerializationUtils",
+        "internal_name": "org/apache/commons/lang3/SerializationUtils",
+        "major_version": 52,
+        "method_count": 7,
+        "name": "org.apache.commons.lang3.SerializationUtils",
+        "source_file": "SerializationUtils.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/SerializationUtils$ClassLoaderAwareObjectInputStream",
+        "internal_name": "org/apache/commons/lang3/SerializationUtils$ClassLoaderAwareObjectInputStream",
+        "major_version": 52,
+        "method_count": 3,
+        "name": "org.apache.commons.lang3.SerializationUtils$ClassLoaderAwareObjectInputStream",
+        "source_file": "SerializationUtils.java",
+        "super": "java.io.ObjectInputStream"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 0,
+        "id": "class:org/apache/commons/lang3/Streams",
+        "internal_name": "org/apache/commons/lang3/Streams",
+        "major_version": 52,
+        "method_count": 4,
+        "name": "org.apache.commons.lang3.Streams",
+        "source_file": "Streams.java",
+        "super": "java.lang.Object"
+      },
+      {
+        "access_flags": [
+          "public"
+        ],
+        "field_count": 2,
+        "id": "class:org/apache/commons/lang3/Streams$ArrayCollector",
+        "interfaces": [
+          "java.util.stream.Collector"
+        ],
+        "internal_name": "org/apache/commons/lang3/Streams$ArrayCollector",
+        "major_version": 52,
+        "method_count": 9,
+        "name": "org.apache.commons.lang3.Streams$ArrayCollector",
+        "source_file": "Streams.java",
+        "super": "java.lang.Object"
+      }
+    ],
+    "total_classes": 362
+  },
+  "jump_tables": [],
+  "kind": "java",
+  "ok": true,
+  "program_headers": [],
+  "reachability": [],
+  "related_functions": [],
+  "relocations": [],
+  "schema_version": 1,
+  "sections": [],
+  "stack": [],
+  "stats": {
+    "batch_failed": 0,
+    "batch_ok": 0,
+    "batch_skipped": 0,
+    "boundaries": {
+      "call_target": 0,
+      "duplicates": 0,
+      "eh_frame": 0,
+      "entry": 0,
+      "function_start": 0,
+      "init_array": 0,
+      "plt": 0,
+      "scan": 0,
+      "symbol": 0
+    },
+    "boundary_issues_total": 0,
+    "calls_total": 0,
+    "classes_total": 362,
+    "clipped": true,
+    "constant_groups": 0,
+    "constants_total": 0,
+    "dynamic_symbols_total": 0,
+    "elapsed_ms": 8,
+    "fde_total": 0,
+    "functions_returned": 0,
+    "functions_total": 0,
+    "imports_total": 0,
+    "instructions": 0,
+    "lift_ms": 0,
+    "limit": 0,
+    "lowir_blocks": 0,
+    "lowir_functions": 0,
+    "lowir_values": 0,
+    "output_bytes": 17601,
+    "project_bytes": 0,
+    "projects_total": 0,
+    "reachability_total": 0,
+    "recover_ms": 0,
+    "relocations_total": 0,
+    "report_bytes": 0,
+    "report_entries": 0,
+    "returned": 0,
+    "sections": 0,
+    "strings_total": 0,
+    "structs_total": 0,
+    "symbols_returned": 0,
+    "symbols_total": 0,
+    "total": 0,
+    "truncated_functions": 0,
+    "truncated_symbols": 0,
+    "xrefs_total": 0
+  },
+  "strings": [],
+  "structs": [],
+  "symbols": [],
+  "truncated": [
+    "java.members"
+  ],
+  "xrefs": []
+}

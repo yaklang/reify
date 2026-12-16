@@ -46,7 +46,11 @@
         "size": { "type": "integer", "minimum": 0 },
         "format": {
           "type": "string",
-          "enum": ["elf", "pe", "macho", "coff", "archive", "mz", "jar", "class", "directory", "unknown"]
+          "enum": [
+            "elf", "pe", "pe-dotnet", "macho", "coff", "archive", "mz",
+            "raw", "ihex", "srec", "wasm", "dotnet",
+            "jar", "war", "jmod", "class", "apk", "dex", "directory", "unknown"
+          ]
         },
         "arch": { "type": "string" },
         "language": { "type": "string" },
