@@ -1927,7 +1927,8 @@ func Xref(ctx context.Context, path string, o Options) (*schema.Report, error) {
 	report := schema.New("xref")
 	report.Backend = schema.BackendYaklangReify
 
-	artifact, release, err := inspectArtifact(ctx, path, o, false)
+	lite := !o.IncludeRelocations && !o.IncludeGOT
+	artifact, release, err := inspectArtifact(ctx, path, o, lite)
 	if err != nil {
 		return report, mapBackendError(err)
 	}

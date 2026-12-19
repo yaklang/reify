@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	cli "github.com/yaklang/yaklang/common/urfavecli"
+	cli "github.com/yaklang/urfavecli"
 
 	"github.com/yaklang/reify"
 	"github.com/yaklang/reify/internal/command"

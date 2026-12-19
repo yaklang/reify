@@ -121,6 +121,9 @@ func fillBuildFacts(report *schema.Report, artifact *core.Artifact) {
 				report.Comment = joinCommentStrings(data)
 			}
 		}
+		if report.Comment == "" {
+			report.Comment = scanSectionCompilerSignatures(artifact, []string{".rodata", ".text"})
+		}
 	case core.FormatPE:
 		report.Comment = detectPECompilerComment(artifact)
 	case core.FormatCOFF:
@@ -128,6 +131,104 @@ func fillBuildFacts(report *schema.Report, artifact *core.Artifact) {
 	case core.FormatMachO:
 		report.Comment = detectMachOCompilerComment(artifact)
 	}
+	report.Compiler = inferCompilerAttribution(report, artifact)
+}
+
+func inferCompilerAttribution(report *schema.Report, artifact *core.Artifact) string {
+	if report == nil {
+		return ""
+	}
+	if strings.EqualFold(report.Language, "go") {
+		if artifact != nil && artifact.Language != nil && artifact.Language.Runtime != "" {
+			return "gc (" + artifact.Language.Runtime + ")"
+		}
+		if report.Runtime != "" {
+			return "gc (" + report.Runtime + ")"
+		}
+		return "gc (Go)"
+	}
+	if c := strings.TrimSpace(report.Comment); c != "" {
+		if artifact != nil && artifact.Format == core.FormatPE && c == "GCC (MinGW-W64)" {
+			if peComp := detectPELinkerCompiler(artifact); peComp != "" && strings.HasPrefix(peComp, "Clang") {
+				return "Clang (LLVM-MinGW / LLD)"
+			}
+		}
+		return c
+	}
+	if strings.EqualFold(report.Language, "rust") {
+		return "rustc"
+	}
+	if artifact != nil && artifact.Format == core.FormatPE {
+		if peComp := detectPELinkerCompiler(artifact); peComp != "" {
+			return peComp
+		}
+	}
+	if artifact != nil && artifact.Format == core.FormatELF && isCOrCppLanguage(report.Language) {
+		if gnu := detectStrippedELFGNUCompiler(artifact); gnu != "" {
+			return gnu
+		}
+	}
+	return ""
+}
+
+func isCOrCppLanguage(lang string) bool {
+	return strings.EqualFold(lang, "c") || strings.EqualFold(lang, "c++") || strings.EqualFold(lang, "cpp")
+}
+
+func detectStrippedELFGNUCompiler(artifact *core.Artifact) string {
+	if artifact == nil || artifact.Image == nil {
+		return ""
+	}
+	hasGNUABI := false
+	hasGLIBC := false
+	hasITMMarker := false
+	for _, sec := range artifact.Image.Sections {
+		if sec.Name == ".note.ABI-tag" || sec.Name == ".gnu.version_r" {
+			hasGNUABI = true
+		}
+	}
+	for _, sym := range artifact.Image.Symbols {
+		switch {
+		case sym.Name == "_ITM_registerTMCloneTable" || sym.Name == "__libc_start_main":
+			hasITMMarker = true
+		case strings.Contains(sym.Library, "libc.so.6") || strings.Contains(sym.Name, "GLIBC_"):
+			hasGLIBC = true
+		}
+	}
+	if (hasGNUABI && hasITMMarker) || (hasITMMarker && hasGLIBC) {
+		return "GCC / GNU toolchain (glibc)"
+	}
+	return ""
+}
+
+func detectPELinkerCompiler(artifact *core.Artifact) string {
+	if artifact == nil || artifact.Reader == nil || artifact.Reader.Size() < 0x80 {
+		return ""
+	}
+	dos, err := artifact.Reader.Bytes(0, 0x40)
+	if err != nil || len(dos) < 0x40 || dos[0] != 'M' || dos[1] != 'Z' {
+		return ""
+	}
+	peOff := uint64(binary.LittleEndian.Uint32(dos[0x3c:0x40]))
+	hdr, err := artifact.Reader.Bytes(peOff, 28)
+	if err != nil || len(hdr) < 28 || string(hdr[:4]) != "PE\x00\x00" {
+		return ""
+	}
+	magic := binary.LittleEndian.Uint16(hdr[24:26])
+	if magic != 0x10b && magic != 0x20b {
+		return ""
+	}
+	major := hdr[26]
+	minor := hdr[27]
+	switch {
+	case major == 14 && minor == 0:
+		return "Clang (LLD linker)"
+	case major == 2:
+		return fmt.Sprintf("GCC (GNU ld %d.%d)", major, minor)
+	case major >= 6:
+		return fmt.Sprintf("MSVC (linker %d.%d)", major, minor)
+	}
+	return ""
 }
 
 func joinCommentStrings(data []byte) string {
