@@ -80,6 +80,7 @@ type Report struct {
 	Address  uint64 `json:"address,omitempty"`
 	Language string `json:"language,omitempty"`
 	Runtime  string `json:"runtime,omitempty"`
+	Compiler string `json:"compiler,omitempty"`
 
 	Symbols   []Symbol   `json:"symbols"`
 	Functions []Function `json:"functions"`
