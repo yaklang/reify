@@ -6,16 +6,18 @@ go 1.25.0
 // the main module must repeat it.
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 
-// Pin merged main commit of yaklang (PR #5718, e70c0b5dea47) and javajive v1.4.1.
+// Pin yaklang (PR #5746, f970e35afdec) and javajive v1.4.1.
 require (
 	github.com/itchyny/gojq v0.12.8
 	github.com/yaklang/javajive v1.4.1
-	github.com/yaklang/yaklang v1.4.9-beta9.0.20261215065909-e70c0b5dea47
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261219062037-f970e35afdec
 )
+
+require github.com/yaklang/urfavecli v0.1.0
 
 require (
 	github.com/DataDog/mmh3 v0.0.0-20210722141835-012dc69a9e49 // indirect
-	github.com/VillanCh/go-pcre2-lite v0.1.6 // indirect
+	github.com/VillanCh/go-pcre2-lite v0.3.1 // indirect
 	github.com/andybalholm/brotli v1.0.6 // indirect
 	github.com/antchfx/xpath v1.3.6 // indirect
 	github.com/cloudflare/circl v1.5.0 // indirect
@@ -66,7 +68,7 @@ require (
 	github.com/twmb/murmur3 v1.1.6 // indirect
 	github.com/xdg-go/pbkdf2 v1.0.0 // indirect
 	github.com/yaklang/antlr/v4 v4.2.0 // indirect
-	github.com/yaklang/gorm v1.9.18-0.20261027075104-00c777df9a43 // indirect
+	github.com/yaklang/gorm v1.9.19 // indirect
 	github.com/yaklang/gorm/dm v0.0.0-20261027074109-c09736ed36a6 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
