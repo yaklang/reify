@@ -1732,155 +1732,155 @@ func functionBlockHeader(item *schema.Report, requested string) string {
 
 // Detect is the cache-first entry point. A cache hit never parses the binary.
 func Detect(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "detect", path, o, func() *schema.Report {
-		return DetectUncached(ctx, path, o)
+	return cachedReport(ctx, "detect", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return DetectUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Structs is the cache-first entry point. A cache hit never parses the binary.
 func Structs(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "structs", path, o, func() *schema.Report {
-		return StructsUncached(ctx, path, o)
+	return cachedReport(ctx, "structs", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return StructsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Lift is the cache-first entry point. A cache hit never parses the binary.
 func Lift(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "lift", path, o, func() *schema.Report {
-		return LiftUncached(ctx, path, o)
+	return cachedReport(ctx, "lift", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return LiftUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Disasm is the cache-first entry point. A cache hit never parses the binary.
 func Disasm(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "disasm", path, o, func() *schema.Report {
-		return DisasmUncached(ctx, path, o)
+	return cachedReport(ctx, "disasm", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return DisasmUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Explain is the cache-first entry point. A cache hit never parses the binary.
 func Explain(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "explain", path, o, func() *schema.Report {
-		return ExplainUncached(ctx, path, o)
+	return cachedReport(ctx, "explain", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return ExplainUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Extract is the cache-first entry point. A cache hit never parses the binary.
 func Extract(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "extract", path, o, func() *schema.Report {
-		return ExtractUncached(ctx, path, o)
+	return cachedReport(ctx, "extract", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return ExtractUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Functions is the cache-first entry point. A cache hit never parses the binary.
 func Functions(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "functions", path, o, func() *schema.Report {
-		return FunctionsUncached(ctx, path, o)
+	return cachedReport(ctx, "functions", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return FunctionsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Sections is the cache-first entry point. A cache hit never parses the binary.
 func Sections(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "sections", path, o, func() *schema.Report {
-		return SectionsUncached(ctx, path, o)
+	return cachedReport(ctx, "sections", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return SectionsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Imports is the cache-first entry point. A cache hit never parses the binary.
 func Imports(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "imports", path, o, func() *schema.Report {
-		return ImportsUncached(ctx, path, o)
+	return cachedReport(ctx, "imports", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return ImportsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Debuglink is the cache-first entry point. A cache hit never parses the binary.
 func Debuglink(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "debuglink", path, o, func() *schema.Report {
-		return DebuglinkUncached(ctx, path, o)
+	return cachedReport(ctx, "debuglink", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return DebuglinkUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Xref is the cache-first entry point. A cache hit never parses the binary.
 func Xref(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "xref", path, o, func() *schema.Report {
-		return XrefUncached(ctx, path, o)
+	return cachedReport(ctx, "xref", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return XrefUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Constants is the cache-first entry point. A cache hit never parses the binary.
 func Constants(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "constants", path, o, func() *schema.Report {
-		return ConstantsUncached(ctx, path, o)
+	return cachedReport(ctx, "constants", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return ConstantsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Relocations is the cache-first entry point. A cache hit never parses the binary.
 func Relocations(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "relocs", path, o, func() *schema.Report {
-		return RelocationsUncached(ctx, path, o)
+	return cachedReport(ctx, "relocs", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return RelocationsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Dynamic is the cache-first entry point. A cache hit never parses the binary.
 func Dynamic(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "dynamic", path, o, func() *schema.Report {
-		return DynamicUncached(ctx, path, o)
+	return cachedReport(ctx, "dynamic", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return DynamicUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Strings is the cache-first entry point. A cache hit never parses the binary.
 func Strings(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "strings", path, o, func() *schema.Report {
-		return StringsUncached(ctx, path, o)
+	return cachedReport(ctx, "strings", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return StringsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Dump is the cache-first entry point. A cache hit never parses the binary.
 func Dump(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "dump", path, o, func() *schema.Report {
-		return DumpUncached(ctx, path, o)
+	return cachedReport(ctx, "dump", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return DumpUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Addr2Line is the cache-first entry point. A cache hit never parses the binary.
 func Addr2Line(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "addr2line", path, o, func() *schema.Report {
-		return Addr2LineUncached(ctx, path, o)
+	return cachedReport(ctx, "addr2line", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return Addr2LineUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Java is the cache-first entry point. A cache hit never parses the binary.
 func Java(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "java", path, o, func() *schema.Report {
-		return JavaUncached(ctx, path, o)
+	return cachedReport(ctx, "java", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return JavaUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Entry is the cache-first entry point. A cache hit never parses the binary.
 func Entry(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "entry", path, o, func() *schema.Report {
-		return EntryUncached(ctx, path, o)
+	return cachedReport(ctx, "entry", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return EntryUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Calls is the cache-first entry point. A cache hit never parses the binary.
 func Calls(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "calls", path, o, func() *schema.Report {
-		return CallsUncached(ctx, path, o)
+	return cachedReport(ctx, "calls", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return CallsUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Verify is the cache-first entry point. A cache hit never parses the binary.
 func Verify(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "verify", path, o, func() *schema.Report {
-		return VerifyUncached(ctx, path, o)
+	return cachedReport(ctx, "verify", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return VerifyUncached(runCtx, snap.Path, o)
 	})
 }
 
 // Table is the cache-first entry point. A cache hit never parses the binary.
 func Table(ctx context.Context, path string, o Options) *schema.Report {
-	return cachedReport(ctx, "table", path, o, func() *schema.Report {
-		return TableUncached(ctx, path, o)
+	return cachedReport(ctx, "table", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return TableUncached(runCtx, snap.Path, o)
 	})
 }
 
@@ -1888,7 +1888,7 @@ func Table(ctx context.Context, path string, o Options) *schema.Report {
 // report cache with Disasm.
 func DisasmFunctions(ctx context.Context, path string, names []string, o Options) *schema.Report {
 	o.CacheKeyExtra = strings.Join(names, ",")
-	return cachedReport(ctx, "disasm", path, o, func() *schema.Report {
-		return DisasmFunctionsUncached(ctx, path, names, o)
+	return cachedReport(ctx, "disasm", path, o, func(runCtx context.Context, snap *inputSnapshot) *schema.Report {
+		return DisasmFunctionsUncached(runCtx, snap.Path, names, o)
 	})
 }

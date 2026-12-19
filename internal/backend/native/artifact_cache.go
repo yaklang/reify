@@ -2,7 +2,10 @@ package native
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -28,6 +31,7 @@ type artifactCacheKey struct {
 	path         string
 	size         int64
 	mtimeNano    int64
+	digest       string
 	format       string
 	arch         string
 	bits         int
@@ -37,6 +41,7 @@ type artifactCacheKey struct {
 	targetMode   string
 	lite         bool
 	debugFile    string
+	debugDigest  string
 	debuglink    string
 }
 
@@ -116,12 +121,49 @@ func EnsureArtifactCache(ctx context.Context) (context.Context, func()) {
 	return WithArtifactCache(ctx, cache), func() { _ = cache.Close() }
 }
 
+// DetachArtifactCache hides any parent ArtifactCache from ctx so callers
+// operating on an ephemeral snapshot file do not retain open file handles
+// beyond the snapshot's lifetime or reuse stale entries keyed by another path.
+func DetachArtifactCache(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, artifactCacheContextKey{}, (*ArtifactCache)(nil))
+}
+
 func artifactCacheFromContext(ctx context.Context) *ArtifactCache {
 	if ctx == nil {
 		return nil
 	}
 	cache, _ := ctx.Value(artifactCacheContextKey{}).(*ArtifactCache)
 	return cache
+}
+
+func hashArtifactFile(ctx context.Context, path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	buf := make([]byte, 256*1024)
+	for {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+		}
+		n, readErr := file.Read(buf)
+		if n > 0 {
+			_, _ = hasher.Write(buf[:n])
+		}
+		if readErr == io.EOF {
+			return hex.EncodeToString(hasher.Sum(nil)), nil
+		}
+		if readErr != nil {
+			return "", readErr
+		}
+	}
 }
 
 // Close releases all cached artifacts whose reference count has reached zero
@@ -158,6 +200,11 @@ func (c *ArtifactCache) Close() error {
 }
 
 func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lite bool) (*core.Artifact, func(), error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return inspectUncached(ctx, path, o, lite)
@@ -166,10 +213,34 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 	if err != nil {
 		abs = path
 	}
+	canonical := abs
+	if resolved, rerr := filepath.EvalSymlinks(abs); rerr == nil && resolved != "" {
+		canonical = resolved
+	}
+	digest, err := hashArtifactFile(ctx, abs)
+	if err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		return inspectUncached(ctx, path, o, lite)
+	}
+	debugFile := strings.TrimSpace(o.DebugFile)
+	debugDigest := ""
+	if debugFile != "" && !strings.EqualFold(debugFile, "auto") {
+		if dbgAbs, derr := filepath.Abs(debugFile); derr == nil {
+			debugFile = dbgAbs
+		}
+		if d, derr := hashArtifactFile(ctx, debugFile); derr == nil {
+			debugDigest = d
+		} else if ctx != nil && ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+	}
 	key := artifactCacheKey{
-		path:         abs,
+		path:         canonical,
 		size:         info.Size(),
 		mtimeNano:    info.ModTime().UnixNano(),
+		digest:       digest,
 		format:       strings.ToLower(strings.TrimSpace(o.Format)),
 		arch:         strings.ToLower(strings.TrimSpace(o.Arch)),
 		bits:         o.Bits,
@@ -178,7 +249,8 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 		hasBaseAddr:  o.HasBaseAddr,
 		targetMode:   strings.ToLower(strings.TrimSpace(o.TargetMode)),
 		lite:         lite,
-		debugFile:    strings.TrimSpace(o.DebugFile),
+		debugFile:    debugFile,
+		debugDigest:  debugDigest,
 		debuglink:    strings.TrimSpace(o.Debuglink),
 	}
 
@@ -242,6 +314,19 @@ func (c *ArtifactCache) acquire(ctx context.Context, path string, o Options, lit
 		return existing.artifact, c.releaseFunc(existing), nil
 	}
 	var toClose []*core.Artifact
+	// Evict any idle entries for the same path whose content digest has changed
+	// so replaced or overwritten binaries do not retain stale handles.
+	for oldKey, oldEntry := range c.entries {
+		if oldKey.path == key.path && oldKey.digest != key.digest && oldEntry.refs == 0 {
+			delete(c.entries, oldKey)
+			delete(c.byPtr, oldEntry.artifact)
+			c.totalBytes -= oldEntry.weight
+			oldEntry.evicted = true
+			if oldEntry.artifact != nil {
+				toClose = append(toClose, oldEntry.artifact)
+			}
+		}
+	}
 	// Upgrading from lite to full replaces the same image's lite entry so we
 	// never retain duplicate parses and duplicate OS file handles.
 	if !lite {

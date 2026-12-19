@@ -25,7 +25,7 @@ func TestReportCacheCompactAndContentAddressed(t *testing.T) {
 	}
 
 	calls := 0
-	run := func() *schema.Report {
+	run := func(_ context.Context, _ *inputSnapshot) *schema.Report {
 		calls++
 		r := schema.New("detect")
 		r.Format = "elf"
@@ -102,15 +102,11 @@ func TestCachedReportRefreshesSiblingInputAndDeterministicJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	makeRun := func(p string) func() *schema.Report {
-		return func() *schema.Report {
+	makeRun := func() func(context.Context, *inputSnapshot) *schema.Report {
+		return func(_ context.Context, snap *inputSnapshot) *schema.Report {
 			r := schema.New("detect")
 			r.Format = "elf"
-			input, err := describe(p)
-			if err != nil {
-				t.Fatalf("describe(%s): %v", p, err)
-			}
-			r.Input = input
+			r.Input = snap.DisplayInput()
 			r.Stats.ElapsedMS = 42
 			return r
 		}
@@ -118,19 +114,19 @@ func TestCachedReportRefreshesSiblingInputAndDeterministicJSON(t *testing.T) {
 
 	// Prime cache with binA (non-deterministic ElapsedMS=42 written to disk).
 	optsA := Options{ProjectStore: store, Deterministic: true, CacheStatus: true}
-	rA1 := cachedReport(context.Background(), "detect", binA, optsA, func() *schema.Report {
-		return deterministic(makeRun(binA)(), optsA)
+	rA1 := cachedReport(context.Background(), "detect", binA, optsA, func(ctx context.Context, snap *inputSnapshot) *schema.Report {
+		return deterministic(makeRun()(ctx, snap), optsA)
 	})
 	if rA1.Cache == nil || rA1.Cache.Hit {
 		t.Fatalf("expected initial miss on binA: %+v", rA1.Cache)
 	}
 
-	// First call on binB populates binB's locator; second call on binB hits shared cache.
+	// First call on binB hits shared content-addressed cache; second call also hits.
 	optsB := Options{ProjectStore: store, Deterministic: true, CacheStatus: true}
-	rB1 := cachedReport(context.Background(), "detect", binB, optsB, func() *schema.Report {
-		return deterministic(makeRun(binB)(), optsB)
+	rB1 := cachedReport(context.Background(), "detect", binB, optsB, func(ctx context.Context, snap *inputSnapshot) *schema.Report {
+		return deterministic(makeRun()(ctx, snap), optsB)
 	})
-	rB2 := cachedReport(context.Background(), "detect", binB, optsB, makeRun(binB))
+	rB2 := cachedReport(context.Background(), "detect", binB, optsB, makeRun())
 	if rB2.Cache == nil || !rB2.Cache.Hit {
 		t.Fatalf("expected cache hit on second call for binB: %+v", rB2.Cache)
 	}
