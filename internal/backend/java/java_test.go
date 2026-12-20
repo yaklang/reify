@@ -116,63 +116,139 @@ func TestAnalyzeArchiveSkipsMalformedClassWhenListing(t *testing.T) {
 	}
 }
 
-func TestNormalizeExplicitOuterThisInnerClasses(t *testing.T) {
-	in := `public class Outer {
-	int secret;
-
-	public static void main(String[] args) {
-		Outer o = new Outer();
-		System.out.println(new Outer.Inner(o).bump(9));
+func TestAnalyzeInlinedNonStaticInnerClassUsesStaticModifier(t *testing.T) {
+	type miniCP struct {
+		buf   bytes.Buffer
+		count uint16
+	}
+	utf8 := func(cp *miniCP, s string) uint16 {
+		cp.count++
+		cp.buf.WriteByte(1)
+		_ = binary.Write(&cp.buf, binary.BigEndian, uint16(len(s)))
+		cp.buf.WriteString(s)
+		return cp.count
+	}
+	cls := func(cp *miniCP, name string) uint16 {
+		nIdx := utf8(cp, name)
+		cp.count++
+		cp.buf.WriteByte(7)
+		_ = binary.Write(&cp.buf, binary.BigEndian, nIdx)
+		return cp.count
+	}
+	nat := func(cp *miniCP, name, desc string) uint16 {
+		nIdx := utf8(cp, name)
+		dIdx := utf8(cp, desc)
+		cp.count++
+		cp.buf.WriteByte(12)
+		_ = binary.Write(&cp.buf, binary.BigEndian, nIdx)
+		_ = binary.Write(&cp.buf, binary.BigEndian, dIdx)
+		return cp.count
+	}
+	writeIC := func(out *bytes.Buffer, attrName, innerCls, outerCls, innerName, innerFlags uint16) {
+		_ = binary.Write(out, binary.BigEndian, attrName)
+		_ = binary.Write(out, binary.BigEndian, uint32(10))
+		_ = binary.Write(out, binary.BigEndian, uint16(1))
+		_ = binary.Write(out, binary.BigEndian, innerCls)
+		_ = binary.Write(out, binary.BigEndian, outerCls)
+		_ = binary.Write(out, binary.BigEndian, innerName)
+		_ = binary.Write(out, binary.BigEndian, innerFlags)
 	}
 
-	class Inner {
-		final Outer this$0;
-
-		Inner(Outer var1) {
-			this.this$0 = var1;
+	var outerBytes, innerBytes []byte
+	{
+		var cp miniCP
+		outerCls := cls(&cp, "Outer")
+		objCls := cls(&cp, "java/lang/Object")
+		innerCls := cls(&cp, "Outer$Inner")
+		innerSimple := utf8(&cp, "Inner")
+		icAttr := utf8(&cp, "InnerClasses")
+		var out bytes.Buffer
+		_ = binary.Write(&out, binary.BigEndian, uint32(0xCAFEBABE))
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(55))
+		_ = binary.Write(&out, binary.BigEndian, cp.count+1)
+		out.Write(cp.buf.Bytes())
+		_ = binary.Write(&out, binary.BigEndian, uint16(0x0021))
+		_ = binary.Write(&out, binary.BigEndian, outerCls)
+		_ = binary.Write(&out, binary.BigEndian, objCls)
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(1))
+		writeIC(&out, icAttr, innerCls, outerCls, innerSimple, 0)
+		outerBytes = out.Bytes()
+	}
+	{
+		var cp miniCP
+		innerCls := cls(&cp, "Outer$Inner")
+		objCls := cls(&cp, "java/lang/Object")
+		outerCls := cls(&cp, "Outer")
+		innerSimple := utf8(&cp, "Inner")
+		icAttr := utf8(&cp, "InnerClasses")
+		this0Name := utf8(&cp, "this$0")
+		this0Desc := utf8(&cp, "LOuter;")
+		this0Nat := nat(&cp, "this$0", "LOuter;")
+		cp.count++
+		cp.buf.WriteByte(9)
+		_ = binary.Write(&cp.buf, binary.BigEndian, innerCls)
+		_ = binary.Write(&cp.buf, binary.BigEndian, this0Nat)
+		this0Ref := cp.count
+		initName := utf8(&cp, "<init>")
+		initDesc := utf8(&cp, "(LOuter;)V")
+		objInitNat := nat(&cp, "<init>", "()V")
+		cp.count++
+		cp.buf.WriteByte(10)
+		_ = binary.Write(&cp.buf, binary.BigEndian, objCls)
+		_ = binary.Write(&cp.buf, binary.BigEndian, objInitNat)
+		objInitRef := cp.count
+		codeAttr := utf8(&cp, "Code")
+		code := []byte{
+			0x2a, 0x2b, 0xb5, byte(this0Ref >> 8), byte(this0Ref),
+			0x2a, 0xb7, byte(objInitRef >> 8), byte(objInitRef),
+			0xb1,
 		}
-		int bump(int var1) {
-			Outer var2 = this.this$0;
-			var2.secret = var2.secret + var1;
-			return this.this$0.secret * 2;
-		}
+		var out bytes.Buffer
+		_ = binary.Write(&out, binary.BigEndian, uint32(0xCAFEBABE))
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(55))
+		_ = binary.Write(&out, binary.BigEndian, cp.count+1)
+		out.Write(cp.buf.Bytes())
+		_ = binary.Write(&out, binary.BigEndian, uint16(0x0020))
+		_ = binary.Write(&out, binary.BigEndian, innerCls)
+		_ = binary.Write(&out, binary.BigEndian, objCls)
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(1))
+		_ = binary.Write(&out, binary.BigEndian, uint16(0x1010))
+		_ = binary.Write(&out, binary.BigEndian, this0Name)
+		_ = binary.Write(&out, binary.BigEndian, this0Desc)
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(1))
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, initName)
+		_ = binary.Write(&out, binary.BigEndian, initDesc)
+		_ = binary.Write(&out, binary.BigEndian, uint16(1))
+		_ = binary.Write(&out, binary.BigEndian, codeAttr)
+		_ = binary.Write(&out, binary.BigEndian, uint32(12+len(code)))
+		_ = binary.Write(&out, binary.BigEndian, uint16(2))
+		_ = binary.Write(&out, binary.BigEndian, uint16(2))
+		_ = binary.Write(&out, binary.BigEndian, uint32(len(code)))
+		out.Write(code)
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(0))
+		_ = binary.Write(&out, binary.BigEndian, uint16(1))
+		writeIC(&out, icAttr, innerCls, outerCls, innerSimple, 0)
+		innerBytes = out.Bytes()
 	}
 
-	private final class PrivInner {
-		final Outer this$0;
-
-		PrivInner(Outer var1) {
-			this.this$0 = var1;
-		}
+	jarPath := writeTestJAR(t, map[string][]byte{
+		"Outer.class":       outerBytes,
+		"Outer$Inner.class": innerBytes,
+	})
+	rep, err := Analyze(context.Background(), jarPath, Options{Class: "Outer", Source: true})
+	if err != nil {
+		t.Fatalf("Analyze(Outer, source) failed: %v", err)
 	}
-
-	static class AlreadyStatic {
-		final Outer this$0;
-		AlreadyStatic(Outer o) { this.this$0 = o; }
-	}
-
-	class UsesQualifiedOuterThis {
-		final Outer this$0;
-		UsesQualifiedOuterThis(Outer o) { this.this$0 = o; }
-		int read() { return Outer.this.secret; }
-	}
-}
-`
-	got := normalizeExplicitOuterThisInnerClasses(in)
-	for _, want := range []string{
-		"\tstatic class Inner {",
-		"\tprivate static final class PrivInner {",
-		"\tstatic class AlreadyStatic {",
-		"\tclass UsesQualifiedOuterThis {",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("normalized source missing %q:\n%s", want, got)
-		}
-	}
-	if strings.HasPrefix(got, "static public class Outer") || strings.Contains(got, "static public class Outer") {
-		t.Fatalf("top-level class must stay unchanged:\n%s", got)
-	}
-	if strings.Contains(got, "static static class AlreadyStatic") {
-		t.Fatalf("already-static class duplicated modifier:\n%s", got)
+	if rep.Java == nil || !strings.Contains(rep.Java.Source, "static class Inner") {
+		t.Fatalf("expected javajive v1.4.2 to emit static class Inner natively, got:\n%s", rep.Java.Source)
 	}
 }
