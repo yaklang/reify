@@ -724,7 +724,7 @@ func TestCILVerifyStackConflictsAndIllegalControlFlow(t *testing.T) {
 	}
 
 	// Unsupported EH tests using the Fat EH fixture from buildCILTestAssembly:
-	t.Run("eh_fault_clause_unsupported", func(t *testing.T) {
+	t.Run("eh_fault_clause_supported", func(t *testing.T) {
 		path := buildCILTestAssembly(t)
 		peBytes, err := os.ReadFile(path)
 		if err != nil {
@@ -744,10 +744,32 @@ func TestCILVerifyStackConflictsAndIllegalControlFlow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("eh_fault -> ok=%v err=%+v", rep.OK, rep.Error)
+		if !rep.OK || !strings.Contains(rep.Source, "catch") || !strings.Contains(rep.Source, "throw;") {
+			t.Fatalf("expected fault EH clause to decompile to catch { ... throw; }, got ok=%v err=%+v src=%q", rep.OK, rep.Error, rep.Source)
+		}
+	})
+
+	t.Run("eh_filter_clause_unsupported", func(t *testing.T) {
+		path := buildCILTestAssembly(t)
+		peBytes, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const ehFlagsOff = 0x260 + 56
+		if binary.LittleEndian.Uint16(peBytes[ehFlagsOff:ehFlagsOff+2]) != 0x0002 {
+			t.Fatalf("fixture EH flags offset changed: got 0x%04x", binary.LittleEndian.Uint16(peBytes[ehFlagsOff:ehFlagsOff+2]))
+		}
+		binary.LittleEndian.PutUint16(peBytes[ehFlagsOff:ehFlagsOff+2], 0x0001) // EHClauseFilter
+		if err := os.WriteFile(path, peBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rep, err := Lift(context.Background(), path, "all", Options{Function: "CheckedBranchAndFinally"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if rep.OK || rep.Source != "" || rep.Disassembly == "" || rep.Error == nil ||
 			rep.Error.Code != "cil-eh-unsupported" || !strings.Contains(rep.Error.Message, "IL_0016") {
-			t.Fatalf("expected clean fault EH degradation at IL_0016, got ok=%v err=%+v src=%q", rep.OK, rep.Error, rep.Source)
+			t.Fatalf("expected clean filter EH degradation at IL_0016, got ok=%v err=%+v src=%q", rep.OK, rep.Error, rep.Source)
 		}
 	})
 

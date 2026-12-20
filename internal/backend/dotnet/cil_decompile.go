@@ -822,6 +822,7 @@ type liftedCILMethod struct {
 	writtenLocals map[int]bool
 	catchByBlock  map[int]EHClause
 	finallyBlocks map[int]bool
+	faultBlocks   map[int]bool
 }
 
 func (lm *liftedCILMethod) fail(code string, offset uint32, reason string) *cilDecompileError {
@@ -955,6 +956,7 @@ func (a *assembly) liftMethodToSSA(body *CILMethodBody, budgets CILBudgets) (*li
 		writtenLocals: make(map[int]bool),
 		catchByBlock:  make(map[int]EHClause),
 		finallyBlocks: make(map[int]bool),
+		faultBlocks:   make(map[int]bool),
 	}
 	if len(body.Insns) == 0 {
 		return nil, lm.fail("cil-verify-error", 0, "empty CIL instruction stream")
@@ -1021,7 +1023,7 @@ func (lm *liftedCILMethod) buildCFG() *cilDecompileError {
 	}
 	var allSpans []span
 	for i, eh := range lm.body.EHClauses {
-		if eh.Kind != EHClauseCatch && eh.Kind != EHClauseFinally {
+		if eh.Kind != EHClauseCatch && eh.Kind != EHClauseFinally && eh.Kind != EHClauseFault {
 			return lm.fail("cil-eh-unsupported", eh.HandlerOffset,
 				fmt.Sprintf("unsupported exception handler kind %q", eh.Kind))
 		}
@@ -1165,6 +1167,8 @@ func (lm *liftedCILMethod) buildCFG() *cilDecompileError {
 			lm.catchByBlock[hid] = eh
 		} else if eh.Kind == EHClauseFinally {
 			lm.finallyBlocks[hid] = true
+		} else if eh.Kind == EHClauseFault {
+			lm.faultBlocks[hid] = true
 		}
 	}
 
@@ -1263,7 +1267,19 @@ func (lm *liftedCILMethod) inCatchHandler(b *ssaBlock) bool {
 
 func (lm *liftedCILMethod) inFinallyHandler(b *ssaBlock) bool {
 	for _, fr := range b.ehScope {
-		if fr.isHandler && lm.body.EHClauses[fr.clauseIdx].Kind == EHClauseFinally {
+		if fr.isHandler {
+			k := lm.body.EHClauses[fr.clauseIdx].Kind
+			if k == EHClauseFinally || k == EHClauseFault {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (lm *liftedCILMethod) inFaultHandler(b *ssaBlock) bool {
+	for _, fr := range b.ehScope {
+		if fr.isHandler && lm.body.EHClauses[fr.clauseIdx].Kind == EHClauseFault {
 			return true
 		}
 	}
@@ -1276,9 +1292,9 @@ func (lm *liftedCILMethod) checkEHTransition(e cfgEdge) *cilDecompileError {
 	lastOff := src.insns[len(src.insns)-1].Offset
 
 	if e.kind == edgeLeave {
-		// Cannot leave out of any enclosing finally handler.
+		// Cannot leave out of any enclosing finally or fault handler.
 		for _, fr := range src.ehScope {
-			if fr.isHandler && lm.body.EHClauses[fr.clauseIdx].Kind == EHClauseFinally {
+			if fr.isHandler && (lm.body.EHClauses[fr.clauseIdx].Kind == EHClauseFinally || lm.body.EHClauses[fr.clauseIdx].Kind == EHClauseFault) {
 				stillInside := false
 				for _, dfr := range dst.ehScope {
 					if dfr == fr {
@@ -3940,6 +3956,8 @@ func (lm *liftedCILMethod) renderCSharp() (string, *cilDecompileError) {
 					fmt.Fprintf(&sb, "%scatch (%s ex)\n%s{\n", pad(), ct, pad())
 				case EHClauseFinally:
 					fmt.Fprintf(&sb, "%sfinally\n%s{\n", pad(), pad())
+				case EHClauseFault:
+					fmt.Fprintf(&sb, "%scatch // fault (exception-only finally)\n%s{\n", pad(), pad())
 				}
 				indent++
 			}
@@ -4059,6 +4077,9 @@ func (lm *liftedCILMethod) renderCSharp() (string, *cilDecompileError) {
 					fmt.Fprintf(&sb, "%sthrow;\n", pad())
 
 				case stmtEndFinally:
+					if lm.inFaultHandler(b) {
+						fmt.Fprintf(&sb, "%sthrow;\n", pad())
+					}
 					// Structured finally {} exits at its closing brace.
 
 				case stmtReturn:

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -292,5 +293,191 @@ func BenchmarkArtifactCacheHit(b *testing.B) {
 			b.Fatal(err)
 		}
 		release()
+	}
+}
+
+func buildMinimalPPC64OpdELF(textAddr, opdAddr uint64) []byte {
+	const (
+		ehdrSize    = 64
+		shdrSize    = 64
+		numSections = 6 // NULL, .text, .opd, .shstrtab, .strtab, .symtab
+	)
+	shstr := []byte("\x00.text\x00.opd\x00.shstrtab\x00.strtab\x00.symtab\x00")
+	strtab := []byte("\x00target_fn\x00")
+	// 2 symbols: NULL + target_fn (STT_FUNC, STB_GLOBAL, shndx=1, value=textAddr, size=4)
+	symtab := make([]byte, 2*24)
+	binary.BigEndian.PutUint32(symtab[24+0:], 1) // st_name = "target_fn"
+	symtab[24+4] = 0x12                          // STB_GLOBAL<<4 | STT_FUNC
+	binary.BigEndian.PutUint16(symtab[24+6:], 1) // st_shndx = .text
+	binary.BigEndian.PutUint64(symtab[24+8:], textAddr)
+	binary.BigEndian.PutUint64(symtab[24+16:], 4)
+
+	textOff := uint64(0x100)
+	textData := []byte{0x4e, 0x80, 0x00, 0x20, 0x60, 0x00, 0x00, 0x00} // blr; nop
+	opdOff := textOff + uint64(len(textData))
+	opdData := make([]byte, 24)
+	binary.BigEndian.PutUint64(opdData[0:], textAddr)
+	shstrOff := opdOff + uint64(len(opdData))
+	strOff := shstrOff + uint64(len(shstr))
+	symOff := (strOff + uint64(len(strtab)) + 7) &^ 7
+	shoff := (symOff + uint64(len(symtab)) + 7) &^ 7
+
+	buf := make([]byte, shoff+numSections*shdrSize)
+	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
+	buf[4] = 2                               // ELFCLASS64
+	buf[5] = 2                               // ELFDATA2MSB (big-endian)
+	buf[6] = 1                               // EV_CURRENT
+	binary.BigEndian.PutUint16(buf[16:], 2)  // ET_EXEC
+	binary.BigEndian.PutUint16(buf[18:], 21) // EM_PPC64
+	binary.BigEndian.PutUint32(buf[20:], 1)  // EV_CURRENT
+	binary.BigEndian.PutUint64(buf[24:], opdAddr)
+	binary.BigEndian.PutUint64(buf[40:], shoff)
+	binary.BigEndian.PutUint16(buf[52:], ehdrSize)
+	binary.BigEndian.PutUint16(buf[58:], shdrSize)
+	binary.BigEndian.PutUint16(buf[60:], numSections)
+	binary.BigEndian.PutUint16(buf[62:], 3) // e_shstrndx = .shstrtab
+
+	copy(buf[textOff:], textData)
+	copy(buf[opdOff:], opdData)
+	copy(buf[shstrOff:], shstr)
+	copy(buf[strOff:], strtab)
+	copy(buf[symOff:], symtab)
+
+	putShdr := func(idx int, nameOff, typ uint32, flags, addr, off, size uint64, link, info uint32, align, entsize uint64) {
+		s := buf[shoff+uint64(idx*shdrSize):]
+		binary.BigEndian.PutUint32(s[0:], nameOff)
+		binary.BigEndian.PutUint32(s[4:], typ)
+		binary.BigEndian.PutUint64(s[8:], flags)
+		binary.BigEndian.PutUint64(s[16:], addr)
+		binary.BigEndian.PutUint64(s[24:], off)
+		binary.BigEndian.PutUint64(s[32:], size)
+		binary.BigEndian.PutUint32(s[40:], link)
+		binary.BigEndian.PutUint32(s[44:], info)
+		binary.BigEndian.PutUint64(s[48:], align)
+		binary.BigEndian.PutUint64(s[56:], entsize)
+	}
+	// .text (SHT_PROGBITS, SHF_ALLOC|SHF_EXECINSTR)
+	putShdr(1, 1, 1, 0x6, textAddr, textOff, uint64(len(textData)), 0, 0, 4, 0)
+	// .opd (SHT_PROGBITS, SHF_ALLOC|SHF_WRITE)
+	putShdr(2, 7, 1, 0x3, opdAddr, opdOff, uint64(len(opdData)), 0, 0, 8, 0)
+	// .shstrtab (SHT_STRTAB)
+	putShdr(3, 12, 3, 0, 0, shstrOff, uint64(len(shstr)), 0, 0, 1, 0)
+	// .strtab (SHT_STRTAB)
+	putShdr(4, 22, 3, 0, 0, strOff, uint64(len(strtab)), 0, 0, 1, 0)
+	// .symtab (SHT_SYMTAB)
+	putShdr(5, 30, 2, 0, 0, symOff, uint64(len(symtab)), 4, 1, 8, 24)
+	return buf
+}
+
+func TestVerifyPPC64OpdDescriptorFallback(t *testing.T) {
+	const textAddr = uint64(0x10000100)
+	const opdAddr = uint64(0x10010100)
+	elfPath := filepath.Join(t.TempDir(), "ppc64_opd.elf")
+	if err := os.WriteFile(elfPath, buildMinimalPPC64OpdELF(textAddr, opdAddr), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Verify(context.Background(), elfPath, Options{LineAddress: opdAddr})
+	if err != nil {
+		t.Fatalf("Verify failed: %v", err)
+	}
+	if report.Verification == nil || !report.Verification.OK {
+		t.Fatalf("expected Verify OK via .opd descriptor fallback, got %+v", report.Verification)
+	}
+	found := false
+	for _, c := range report.Verification.Checks {
+		if c.Name == "function_boundary" && c.OK && c.Detail == "function=target_fn" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected function_boundary=target_fn, got %+v", report.Verification.Checks)
+	}
+}
+
+func buildMinimalPPC64RelocatedOpdELF(textAddr, opdAddr uint64) []byte {
+	const (
+		ehdrSize    = 64
+		shdrSize    = 64
+		numSections = 7 // NULL, .text, .opd, .shstrtab, .strtab, .symtab, .rela.opd
+	)
+	shstr := []byte("\x00.text\x00.opd\x00.shstrtab\x00.strtab\x00.symtab\x00.rela.dyn\x00")
+	strtab := []byte("\x00target_fn\x00")
+	symtab := make([]byte, 2*24)
+	binary.BigEndian.PutUint32(symtab[24+0:], 1)
+	symtab[24+4] = 0x12 // STB_GLOBAL | STT_FUNC
+	binary.BigEndian.PutUint16(symtab[24+6:], 1)
+	binary.BigEndian.PutUint64(symtab[24+8:], textAddr)
+	binary.BigEndian.PutUint64(symtab[24+16:], 4)
+	// .rela.opd: 1 Elf64_Rela entry at opdAddr, R_PPC64_RELATIVE (22), addend=textAddr
+	rela := make([]byte, 24)
+	binary.BigEndian.PutUint64(rela[0:], opdAddr)
+	binary.BigEndian.PutUint64(rela[8:], 22) // R_PPC64_RELATIVE
+	binary.BigEndian.PutUint64(rela[16:], textAddr)
+
+	textOff := uint64(0x100)
+	textData := []byte{0x4e, 0x80, 0x00, 0x20, 0x60, 0x00, 0x00, 0x00}
+	opdOff := textOff + uint64(len(textData))
+	opdData := make([]byte, 24) // raw bytes intentionally zero (PIE relocated)
+	shstrOff := opdOff + uint64(len(opdData))
+	strOff := shstrOff + uint64(len(shstr))
+	symOff := (strOff + uint64(len(strtab)) + 7) &^ 7
+	relaOff := (symOff + uint64(len(symtab)) + 7) &^ 7
+	shoff := (relaOff + uint64(len(rela)) + 7) &^ 7
+
+	buf := make([]byte, shoff+numSections*shdrSize)
+	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
+	buf[4], buf[5], buf[6] = 2, 2, 1
+	binary.BigEndian.PutUint16(buf[16:], 3)  // ET_DYN
+	binary.BigEndian.PutUint16(buf[18:], 21) // EM_PPC64
+	binary.BigEndian.PutUint32(buf[20:], 1)
+	binary.BigEndian.PutUint64(buf[24:], opdAddr)
+	binary.BigEndian.PutUint64(buf[40:], shoff)
+	binary.BigEndian.PutUint16(buf[52:], ehdrSize)
+	binary.BigEndian.PutUint16(buf[58:], shdrSize)
+	binary.BigEndian.PutUint16(buf[60:], numSections)
+	binary.BigEndian.PutUint16(buf[62:], 3)
+
+	copy(buf[textOff:], textData)
+	copy(buf[opdOff:], opdData)
+	copy(buf[shstrOff:], shstr)
+	copy(buf[strOff:], strtab)
+	copy(buf[symOff:], symtab)
+	copy(buf[relaOff:], rela)
+
+	putShdr := func(idx int, nameOff, typ uint32, flags, addr, off, size uint64, link, info uint32, align, entsize uint64) {
+		s := buf[shoff+uint64(idx*shdrSize):]
+		binary.BigEndian.PutUint32(s[0:], nameOff)
+		binary.BigEndian.PutUint32(s[4:], typ)
+		binary.BigEndian.PutUint64(s[8:], flags)
+		binary.BigEndian.PutUint64(s[16:], addr)
+		binary.BigEndian.PutUint64(s[24:], off)
+		binary.BigEndian.PutUint64(s[32:], size)
+		binary.BigEndian.PutUint32(s[40:], link)
+		binary.BigEndian.PutUint32(s[44:], info)
+		binary.BigEndian.PutUint64(s[48:], align)
+		binary.BigEndian.PutUint64(s[56:], entsize)
+	}
+	putShdr(1, 1, 1, 0x6, textAddr, textOff, uint64(len(textData)), 0, 0, 4, 0)
+	putShdr(2, 7, 1, 0x3, opdAddr, opdOff, uint64(len(opdData)), 0, 0, 8, 0)
+	putShdr(3, 12, 3, 0, 0, shstrOff, uint64(len(shstr)), 0, 0, 1, 0)
+	putShdr(4, 22, 3, 0, 0, strOff, uint64(len(strtab)), 0, 0, 1, 0)
+	putShdr(5, 30, 2, 0, 0, symOff, uint64(len(symtab)), 4, 1, 8, 24)
+	putShdr(6, 38, 4, 0, 0, relaOff, uint64(len(rela)), 5, 0, 8, 24) // SHT_RELA .rela.dyn
+	return buf
+}
+
+func TestVerifyPPC64RelocatedOpdDescriptorFallback(t *testing.T) {
+	const textAddr = uint64(0x10000100)
+	const opdAddr = uint64(0x10010100)
+	elfPath := filepath.Join(t.TempDir(), "ppc64_pie_opd.elf")
+	if err := os.WriteFile(elfPath, buildMinimalPPC64RelocatedOpdELF(textAddr, opdAddr), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Verify(context.Background(), elfPath, Options{LineAddress: opdAddr})
+	if err != nil {
+		t.Fatalf("Verify failed: %v", err)
+	}
+	if report.Verification == nil || !report.Verification.OK {
+		t.Fatalf("expected Verify OK via relocated .opd fallback, got %+v", report.Verification)
 	}
 }
