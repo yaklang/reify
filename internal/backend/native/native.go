@@ -691,6 +691,11 @@ func ResolveFunctionAt(ctx context.Context, path string, o Options) (uint64, uin
 		return 0, 0, "", mapBackendError(err)
 	}
 	defer release()
+	if artifact.Hints != nil {
+		if code, isOPD := artifact.Hints.OpdDescriptors[address]; isOPD {
+			address = code
+		}
+	}
 	if artifact.Image != nil {
 		if entry, ok := artifact.Image.SymbolAt(address); ok && entry.Kind == symbol.SymbolFunction &&
 			entry.Size > 0 && address >= entry.Address && address < entry.Address+entry.Size {
