@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -283,7 +284,7 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 		if err != nil {
 			return report, fmt.Errorf("decompile %s: %w", selectedName, err)
 		}
-		result.Source = decompiled.Source
+		result.Source = normalizeExplicitOuterThisInnerClasses(decompiled.Source)
 		result.SourceClass = selectedName
 		for _, diag := range decompiled.Diagnostics {
 			if diag.Code == "legacy_source_recovery_disabled" {
@@ -306,6 +307,195 @@ func Analyze(ctx context.Context, path string, o Options) (*schema.Report, error
 		ElapsedMS:    time.Since(started).Milliseconds(),
 	}
 	return report, nil
+}
+
+var (
+	javaHeaderClassRe          = regexp.MustCompile(`(?:^|[\s;{}])((?:(?:public|protected|private|abstract|final|strictfp|sealed|non-sealed|static)\s+)*)(class)\s+[A-Za-z_$][A-Za-z0-9_$]*\b`)
+	javaHeaderTypeRe           = regexp.MustCompile(`(?:^|[\s;{}])(?:(?:public|protected|private|abstract|final|strictfp|sealed|non-sealed|static)\s+)*(?:class|interface|enum|record)\s+[A-Za-z_$][A-Za-z0-9_$]*\b`)
+	javaModifierVisibilityRe   = regexp.MustCompile(`\b(?:public|protected|private)\s+`)
+	javaStaticModifierRe       = regexp.MustCompile(`\bstatic\b`)
+	javaExplicitOuterThisFldRe = regexp.MustCompile(`\bthis\$\d+\s*;`)
+	javaQualifiedOuterThisRe   = regexp.MustCompile(`[A-Za-z0-9_$]\.this(?:[^A-Za-z0-9_$]|$)`)
+)
+
+// stripJavaCommentsAndLiterals returns a same-length copy of src where comments
+// and string/character literals are replaced with spaces (preserving newlines),
+// so regex matches and byte offsets stay aligned with src.
+func stripJavaCommentsAndLiterals(src string) string {
+	out := []byte(src)
+	n := len(out)
+	for i := 0; i < n; {
+		c := out[i]
+		if c == '/' && i+1 < n && out[i+1] == '/' {
+			out[i] = ' '
+			out[i+1] = ' '
+			i += 2
+			for i < n && out[i] != '\n' {
+				out[i] = ' '
+				i++
+			}
+			continue
+		}
+		if c == '/' && i+1 < n && out[i+1] == '*' {
+			out[i] = ' '
+			out[i+1] = ' '
+			i += 2
+			for i < n {
+				if out[i] == '*' && i+1 < n && out[i+1] == '/' {
+					out[i] = ' '
+					out[i+1] = ' '
+					i += 2
+					break
+				}
+				if out[i] != '\n' {
+					out[i] = ' '
+				}
+				i++
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote := c
+			out[i] = ' '
+			i++
+			for i < n {
+				ch := out[i]
+				if ch != '\n' {
+					out[i] = ' '
+				}
+				i++
+				if ch == '\\' && i < n {
+					if out[i] != '\n' {
+						out[i] = ' '
+					}
+					i++
+					continue
+				}
+				if ch == quote {
+					break
+				}
+			}
+			continue
+		}
+		i++
+	}
+	return string(out)
+}
+
+// normalizeExplicitOuterThisInnerClasses adds `static` to member inner classes
+// emitted by javajive with an explicit synthetic outer-instance field
+// (`final Outer this$0;`) and no qualified `Outer.this` reference. Such classes
+// preserve identical bytecode semantics and private-member access while
+// allowing `new Outer.Inner(outer)` from static contexts to compile under javac.
+func normalizeExplicitOuterThisInnerClasses(src string) string {
+	if !strings.Contains(src, "this$") {
+		return src
+	}
+	stripped := stripJavaCommentsAndLiterals(src)
+	n := len(stripped)
+
+	// Precompute matching closing braces.
+	matchClose := make([]int, n)
+	for i := range matchClose {
+		matchClose[i] = -1
+	}
+	var stack []int
+	for i := 0; i < n; i++ {
+		switch stripped[i] {
+		case '{':
+			stack = append(stack, i)
+		case '}':
+			if len(stack) > 0 {
+				open := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				matchClose[open] = i
+			}
+		}
+	}
+
+	var inserts []int
+	var scopeIsClass []bool
+	headerStart := 0
+	for i := 0; i < n; i++ {
+		switch stripped[i] {
+		case ';':
+			headerStart = i + 1
+		case '{':
+			closeIdx := matchClose[i]
+			header := stripped[headerStart:i]
+			isType := javaHeaderTypeRe.MatchString(header)
+			inClassScope := len(scopeIsClass) > 0 && scopeIsClass[len(scopeIsClass)-1]
+			if inClassScope && isType && closeIdx > i {
+				if loc := javaHeaderClassRe.FindStringSubmatchIndex(header); loc != nil {
+					modStart, modEnd := loc[2], loc[3]
+					mods := header[modStart:modEnd]
+					if !javaStaticModifierRe.MatchString(mods) && innerClassHasOnlyExplicitOuterThis(stripped[i+1:closeIdx]) {
+						insertRel := modStart
+						if vis := javaModifierVisibilityRe.FindStringIndex(mods); vis != nil {
+							insertRel = modStart + vis[1]
+						}
+						inserts = append(inserts, headerStart+insertRel)
+					}
+				}
+			}
+			scopeIsClass = append(scopeIsClass, isType)
+			headerStart = i + 1
+		case '}':
+			if len(scopeIsClass) > 0 {
+				scopeIsClass = scopeIsClass[:len(scopeIsClass)-1]
+			}
+			headerStart = i + 1
+		}
+	}
+
+	if len(inserts) == 0 {
+		return src
+	}
+	sort.Ints(inserts)
+	var b strings.Builder
+	b.Grow(len(src) + len(inserts)*7)
+	prev := 0
+	for _, pos := range inserts {
+		if pos < prev {
+			continue
+		}
+		b.WriteString(src[prev:pos])
+		b.WriteString("static ")
+		prev = pos
+	}
+	b.WriteString(src[prev:])
+	return b.String()
+}
+
+func innerClassHasOnlyExplicitOuterThis(body string) bool {
+	if javaQualifiedOuterThisRe.MatchString(body) {
+		return false
+	}
+	// Check that an explicit synthetic outer-instance field (`this$0;`) exists
+	// at direct member depth (brace depth 0 inside the inner class body).
+	matches := javaExplicitOuterThisFldRe.FindAllStringIndex(body, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	depths := make([]int, len(body)+1)
+	d := 0
+	for i := 0; i < len(body); i++ {
+		depths[i] = d
+		switch body[i] {
+		case '{':
+			d++
+		case '}':
+			if d > 0 {
+				d--
+			}
+		}
+	}
+	for _, m := range matches {
+		if depths[m[0]] == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // archiveClassEntry represents one deduplicated logical class in a JAR/WAR/JMOD,

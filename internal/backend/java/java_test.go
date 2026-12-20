@@ -115,3 +115,64 @@ func TestAnalyzeArchiveSkipsMalformedClassWhenListing(t *testing.T) {
 		t.Fatal("Analyze(all corrupt jar) = nil, want error")
 	}
 }
+
+func TestNormalizeExplicitOuterThisInnerClasses(t *testing.T) {
+	in := `public class Outer {
+	int secret;
+
+	public static void main(String[] args) {
+		Outer o = new Outer();
+		System.out.println(new Outer.Inner(o).bump(9));
+	}
+
+	class Inner {
+		final Outer this$0;
+
+		Inner(Outer var1) {
+			this.this$0 = var1;
+		}
+		int bump(int var1) {
+			Outer var2 = this.this$0;
+			var2.secret = var2.secret + var1;
+			return this.this$0.secret * 2;
+		}
+	}
+
+	private final class PrivInner {
+		final Outer this$0;
+
+		PrivInner(Outer var1) {
+			this.this$0 = var1;
+		}
+	}
+
+	static class AlreadyStatic {
+		final Outer this$0;
+		AlreadyStatic(Outer o) { this.this$0 = o; }
+	}
+
+	class UsesQualifiedOuterThis {
+		final Outer this$0;
+		UsesQualifiedOuterThis(Outer o) { this.this$0 = o; }
+		int read() { return Outer.this.secret; }
+	}
+}
+`
+	got := normalizeExplicitOuterThisInnerClasses(in)
+	for _, want := range []string{
+		"\tstatic class Inner {",
+		"\tprivate static final class PrivInner {",
+		"\tstatic class AlreadyStatic {",
+		"\tclass UsesQualifiedOuterThis {",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("normalized source missing %q:\n%s", want, got)
+		}
+	}
+	if strings.HasPrefix(got, "static public class Outer") || strings.Contains(got, "static public class Outer") {
+		t.Fatalf("top-level class must stay unchanged:\n%s", got)
+	}
+	if strings.Contains(got, "static static class AlreadyStatic") {
+		t.Fatalf("already-static class duplicated modifier:\n%s", got)
+	}
+}
