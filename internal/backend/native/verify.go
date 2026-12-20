@@ -3,6 +3,7 @@ package native
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 
 	"github.com/yaklang/yaklang/common/yak/reify"
@@ -66,14 +67,45 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 
 	boundaries, _, discoverErr := discoverBoundaries(ctx, artifact)
 	owner := ""
+	lookupAddr := o.LineAddress
 	if discoverErr == nil {
-		for _, boundary := range boundaries {
-			if boundary.Address <= o.LineAddress && o.LineAddress < boundary.Address+boundary.Size {
-				owner = boundary.Name
-				if owner == "" {
-					owner = fmt.Sprintf("sub_0x%x", boundary.Address)
+		findOwner := func(addr uint64) string {
+			for _, boundary := range boundaries {
+				if boundary.Address <= addr && addr < boundary.Address+boundary.Size {
+					if boundary.Name != "" {
+						return boundary.Name
+					}
+					return fmt.Sprintf("sub_0x%x", boundary.Address)
 				}
-				break
+			}
+			return ""
+		}
+		owner = findOwner(o.LineAddress)
+		if owner == "" && artifact.Target.Architecture == "ppc64" && sectionText == ".opd" {
+			var descTarget uint64
+			if artifact.Hints != nil && len(artifact.Hints.OpdDescriptors) > 0 {
+				descTarget = artifact.Hints.OpdDescriptors[o.LineAddress]
+			}
+			if descTarget == 0 && artifact.Image != nil {
+				for _, r := range artifact.Image.Relocations {
+					if r.Address == o.LineAddress && r.Value != 0 {
+						descTarget = r.Value
+						break
+					}
+				}
+			}
+			if descTarget == 0 && len(virtual.RawBytes) == 8 {
+				if artifact.Target.ByteOrder == "little" {
+					descTarget = binary.LittleEndian.Uint64(virtual.RawBytes)
+				} else {
+					descTarget = binary.BigEndian.Uint64(virtual.RawBytes)
+				}
+			}
+			if descTarget != 0 {
+				if found := findOwner(descTarget); found != "" {
+					owner = found
+					lookupAddr = descTarget
+				}
 			}
 		}
 	}
@@ -96,6 +128,9 @@ func Verify(ctx context.Context, path string, o Options) (*schema.Report, error)
 	}
 	if !lineFound {
 		line := reify.Addr2LineFromArtifact(artifact, o.LineAddress)
+		if !line.Found && lookupAddr != o.LineAddress {
+			line = reify.Addr2LineFromArtifact(artifact, lookupAddr)
+		}
 		lineFound = line.Found
 		lineDetail = fmt.Sprintf("file=%s line=%d", line.File, line.Line)
 	}
