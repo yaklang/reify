@@ -6,11 +6,11 @@ go 1.25.0
 // the main module must repeat it.
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 
-// Pin yaklang (PR #5746) and javajive v1.4.2.
+// Pin yaklang (PR #5747) and javajive v1.4.2.
 require (
 	github.com/itchyny/gojq v0.12.8
 	github.com/yaklang/javajive v1.4.2
-	github.com/yaklang/yaklang v1.4.9-beta9.0.20261220084654-cb93f3dcaac5
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261221013526-5aa2f67fd92e
 )
 
 require github.com/yaklang/urfavecli v0.1.0
