@@ -10,7 +10,7 @@ replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 require (
 	github.com/itchyny/gojq v0.12.8
 	github.com/yaklang/javajive v1.4.2
-	github.com/yaklang/yaklang v1.4.9-beta9.0.20261221024346-2ab9dd35ed4a
+	github.com/yaklang/yaklang v1.4.9-beta9.0.20261221055946-2590bc7c8d16
 )
 
 require github.com/yaklang/urfavecli v0.1.0
