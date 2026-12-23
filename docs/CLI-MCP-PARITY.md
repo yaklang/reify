@@ -64,6 +64,12 @@ GOTMPDIR=/mnt/work/cache/go-tmp TMPDIR=/mnt/work/cache/go-tmp \
 go test ./internal/command -run 'TestCLIAndMCPAreEquivalent|TestCommandSetsMatch' -v
 ```
 
+`TestMCPCLIAllToolsParity` 与 `TestMCPCLIProjectAllToolsParity` 覆盖全部
+32 个 MCP 工具及其等价 CLI 调用（含新增参数、分页/limit/offset、debug_file、
+file_offset、sourcemap、self_contained 与项目库流程）；`internal/mcp` 的
+schema 契约测试还校验 `tools/list` 的 `required` 始终为数组、且 schema 属性与
+参数结构体一一对应。
+
 `TestCLIAndMCPAreEquivalent` 覆盖：
 
 - `sections`（含 program headers）
@@ -135,8 +141,7 @@ MCP schema 新增字段必须在 CLI 有对应 flag：
 | `source --code-only` | `code_only` | 去掉内联数据初始化 |
 | `constants --with-refs` | `with_refs` | 每条常量带引用 |
 | `strings --with-refs` | `with_refs` | 每条字符串带引用 |
-| `strings --match` | `match` | 不区分大小写的字面量匹配（正则元字符按字面处理） |
-| `strings --match-regex` | `match_regex` | 正则过滤 |
+| `search --value --substring/--regex` | `value`, `substring`, `regex` | 唯一按值查找入口；`strings --match/--match-regex/--exact` 返回用法错误并指向 `reify search` |
 | `disasm --limit/--offset` | `limit`/`offset` | 只分页 `instructions[]`；省略即全部 |
 | `disasm --range` | `range` | 固定地址区间 |
 | `disasm --all` | `all` | 全可执行节 |

@@ -387,7 +387,7 @@ a warning.
 | Paging | `--limit N`, `--offset N` | Default 200 (`0` keeps 200); `-1` means all; `detect` defaults to `4096` functions/relocations (`--limit -1` for all); `symbols` defaults to all |
 | Slicing | `--lines A-B` | 1-based and inclusive for `disasm`; `A-` runs to the last line |
 | Shape | `--summary` | Keep counts and first/last samples of large lists |
-| Detail | `--detail summary\|body\|full` | CLI default is `full`; MCP default is `summary` |
+| Detail | `--detail summary\|body\|full` | Defaults match the CLI per command: `structs` uses `summary`, other tools use `full` |
 | Addresses | `--hex` | Addresses and offsets as `0x` strings in structured output |
 | Query | `--jq EXPR`, `--jq-lines [EXPR]` | `--jq` runs on the full envelope; `keys` lists top-level fields; `--jq-lines` prints one raw result per line |
 | Evidence | `--save`, `--deterministic` | Write a content-addressed report cache entry; `--deterministic` removes timings |
@@ -442,8 +442,9 @@ data surface and splits the project store into `reify_project_create`,
 `reify_project_analyze` and `reify_project_read`. `batch` is CLI-only.
 
 - `reify_constants` is the legacy alias of `reify_search`.
-- `--detail` defaults to `summary`, so large arrays stay out of the model
-  context unless `full` is requested.
+- `--detail` defaults match the corresponding CLI command (`summary` for
+  `structs`, `full` otherwise), so an MCP call and its CLI equivalent return
+  the same envelope for the same arguments.
 - Every tool returns the same envelope as the CLI, including `stats`,
   `truncated` and `coverage` where applicable.
 
