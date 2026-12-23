@@ -61,9 +61,6 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		ProjectLimit:     *f.Limit(),
 		ProjectOffset:    *f.Offset(),
 	}
-	if *maxFunctions > 0 {
-		options.ProjectLimit = *maxFunctions
-	}
 	requireArgs := func(want int, usage string) (bool, int) {
 		if len(rest) != want {
 			return false, usageFail("project", env, *jsonOut, fmt.Errorf("%s\nusage: %s", usage, usage))
@@ -123,6 +120,9 @@ func runProject(ctx context.Context, args []string, env Env) int {
 		}
 		options.ProjectID = rest[0]
 		options.ProjectFunction = *function
+		// project analyze uses --max-functions (0 keeps every function), not
+		// the generic list paging default.
+		options.ProjectLimit = *maxFunctions
 		report := service.ProjectAnalyze(ctx, options)
 		return emit(report, *jsonOut, f, env, func() { renderProjectAnalyze(report, env.Stdout) })
 	case "read":
