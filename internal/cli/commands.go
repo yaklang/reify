@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,7 +236,6 @@ func runDisasm(ctx context.Context, args []string, env Env) int {
 	f := newFlags("disasm", env.Stderr)
 	f.File()
 	f.defaultOutputFormat("text")
-	f.defaultInt("limit", -1)
 	limit := f.Limit()
 	offset := f.Offset()
 	jsonOut := f.JSON()
@@ -395,30 +393,7 @@ func serviceDisasmFile(ctx context.Context, path, listPath string, options servi
 }
 
 func parseAddressRange(value string) (uint64, uint64, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0, 0, nil
-	}
-	separator := ":"
-	if !strings.Contains(value, ":") {
-		separator = "-"
-	}
-	parts := strings.SplitN(value, separator, 2)
-	if len(parts) != 2 {
-		return 0, 0, fmt.Errorf("range must be START:END or START-END")
-	}
-	start, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
-	if err != nil {
-		return 0, 0, fmt.Errorf("invalid range start %q: %w", parts[0], err)
-	}
-	end, err := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 64)
-	if err != nil {
-		return 0, 0, fmt.Errorf("invalid range end %q: %w", parts[1], err)
-	}
-	if end <= start {
-		return 0, 0, fmt.Errorf("range end 0x%x must be greater than start 0x%x", end, start)
-	}
-	return start, end, nil
+	return command.ParseAddressRange(value)
 }
 
 func writeCommandOutput(report *schema.Report, jsonOut bool, f *flags, env Env, path string, render func(io.Writer)) int {
@@ -468,14 +443,9 @@ func runExtract(ctx context.Context, args []string, env Env) int {
 		return usageFail("extract", env, *jsonOut, err)
 	}
 	if strings.TrimSpace(*rangeSpec) != "" {
-		parts := strings.SplitN(*rangeSpec, ":", 2)
-		if len(parts) != 2 {
-			return usageFail("extract", env, *jsonOut, fmt.Errorf("--range must be START:END"))
-		}
-		start, startErr := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
-		end, endErr := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 64)
-		if startErr != nil || endErr != nil || end <= start {
-			return usageFail("extract", env, *jsonOut, fmt.Errorf("--range must be START:END with END > START"))
+		start, end, rangeErr := command.ParseAddressRange(*rangeSpec)
+		if rangeErr != nil {
+			return usageFail("extract", env, *jsonOut, fmt.Errorf("--range %v", rangeErr))
 		}
 		*addr = fmt.Sprintf("0x%x", start)
 		*size = fmt.Sprintf("%d", end-start)
@@ -570,6 +540,11 @@ func runFunctions(ctx context.Context, args []string, env Env) int {
 		filterText = (*filters)[0]
 		if strings.ContainsAny(filterText, "=<>") {
 			filterText = ""
+		} else {
+			// A bare term is the service's function-name/address filter. Do
+			// not also run it as an output projection filter across every
+			// envelope array.
+			*filters = (*filters)[1:]
 		}
 	}
 	functionLimit := *limit
@@ -706,6 +681,7 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	progress := f.Progress()
 	withValues := f.XrefWithValues()
 	fromStrings := f.FromStrings()
+	debugFile := f.DebugFile()
 	detail := f.Detail()
 	save := f.Save()
 	deterministic := f.Deterministic()
@@ -733,7 +709,6 @@ func runXref(ctx context.Context, args []string, env Env) int {
 	if len(addresses) == 0 && strings.TrimSpace(*fromStrings) == "" {
 		return usageFail("xref", env, *jsonOut, fmt.Errorf("--address, --addresses or --from-strings is required"))
 	}
-	debugFile := f.DebugFile()
 	selected, err := command.ParseXrefSources(*sources)
 	if err != nil {
 		return usageFail("xref", env, *jsonOut, err)
@@ -1177,7 +1152,7 @@ func runDump(ctx context.Context, args []string, env Env) int {
 		if *section != "" {
 			return usageFail("dump", env, *jsonOut, fmt.Errorf("--file-offset cannot be combined with --section; a section has an image address"))
 		}
-		report, err := dumpFileOffset(path, addressValue, sizeValue, *maxBytes)
+		report, err := service.DumpFileOffset(path, addressValue, sizeValue, *maxBytes)
 		if err != nil {
 			return usageFail("dump", env, *jsonOut, err)
 		}
@@ -1192,69 +1167,10 @@ func runDump(ctx context.Context, args []string, env Env) int {
 	return emit(report, *jsonOut, f, env, func() { renderDump(report, env.Stdout) })
 }
 
-// dumpFileOffset renders bytes at a raw file offset. It does not load the
-// image: the caller asked for bytes the container may not map, such as a PE
-// header or a section-name table.
+// dumpFileOffset keeps the historical unexported name; the implementation is
+// shared with MCP through service.DumpFileOffset.
 func dumpFileOffset(path string, offset, size, maxBytes uint64) (*schema.Report, error) {
-	started := time.Now()
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if size == 0 {
-		size = 256
-	}
-	const defaultDumpFileMaxBytes uint64 = 1 << 20 // 1 MiB safety cap
-	if maxBytes == 0 {
-		maxBytes = defaultDumpFileMaxBytes
-	}
-	if size > maxBytes {
-		return nil, fmt.Errorf("dump size %d exceeds maximum %d bytes", size, maxBytes)
-	}
-	fileSize := uint64(info.Size())
-	if offset >= fileSize {
-		return nil, fmt.Errorf("file offset 0x%x is past the end of %s (0x%x bytes)", offset, path, info.Size())
-	}
-	remaining := fileSize - offset
-	if size > remaining {
-		size = remaining
-	}
-	data := make([]byte, size)
-	if _, err := file.ReadAt(data, int64(offset)); err != nil {
-		return nil, err
-	}
-	report := schema.New("dump")
-	report.Backend = schema.BackendYaklangReify
-	if input, err := schema.DescribeInput(path); err == nil {
-		report.Input = input
-	}
-	report.Format = "unknown"
-	report.Dump = &schema.DumpResult{Address: offset, FileOffset: offset, Section: "<file>", Size: size}
-	for index := 0; index < len(data); index += 16 {
-		end := index + 16
-		if end > len(data) {
-			end = len(data)
-		}
-		row := data[index:end]
-		var ascii strings.Builder
-		for _, value := range row {
-			if value >= 0x20 && value <= 0x7e {
-				ascii.WriteByte(value)
-			} else {
-				ascii.WriteByte('.')
-			}
-		}
-		report.Dump.Lines = append(report.Dump.Lines, schema.DumpLine{
-			Address: offset + uint64(index), Hex: hex.EncodeToString(row), ASCII: ascii.String(),
-		})
-	}
-	report.Stats.ElapsedMS = time.Since(started).Milliseconds()
-	return report, nil
+	return service.DumpFileOffset(path, offset, size, maxBytes)
 }
 
 func runImports(ctx context.Context, args []string, env Env) int {
@@ -1401,60 +1317,7 @@ func parseAddresses(raw string) ([]uint64, error) {
 }
 
 func parseAddressInputs(primary, extra, file string) ([]uint64, error) {
-	raw := make([]string, 0)
-	for _, field := range []string{primary, extra} {
-		for _, part := range strings.Split(field, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			if strings.HasPrefix(part, "@") {
-				data, err := os.ReadFile(strings.TrimPrefix(part, "@"))
-				if err != nil {
-					return nil, fmt.Errorf("read address file %q: %w", part, err)
-				}
-				raw = append(raw, addressLines(string(data))...)
-				continue
-			}
-			raw = append(raw, part)
-		}
-	}
-	if strings.TrimSpace(file) != "" {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return nil, fmt.Errorf("read --addrs-file %q: %w", file, err)
-		}
-		raw = append(raw, addressLines(string(data))...)
-	}
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	result := make([]uint64, 0, len(raw))
-	for _, part := range raw {
-		value, err := strconv.ParseUint(part, 0, 64)
-		if err != nil {
-			return nil, fmt.Errorf("invalid address %q: use a decimal or 0x-prefixed value", part)
-		}
-		result = append(result, value)
-	}
-	return result, nil
-}
-
-func addressLines(raw string) []string {
-	result := make([]string, 0)
-	for _, line := range strings.Split(raw, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if index := strings.IndexAny(line, "#; \t"); index >= 0 {
-			line = strings.TrimSpace(line[:index])
-		}
-		if line != "" {
-			result = append(result, line)
-		}
-	}
-	return result
+	return command.ParseAddressInputs(primary, extra, file, nil)
 }
 
 func runJava(ctx context.Context, args []string, env Env) int {
@@ -1937,7 +1800,6 @@ func runCalls(ctx context.Context, args []string, env Env) int {
 	timeout := f.Timeout()
 	f.timeoutDefault("120s")
 	format := f.Loader()
-	f.defaultInt("limit", -1)
 	f.Sites()
 	function := f.Func()
 	address := f.Addr()

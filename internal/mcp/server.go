@@ -22,6 +22,7 @@ import (
 
 	"github.com/yaklang/reify"
 	"github.com/yaklang/reify/internal/command"
+	"github.com/yaklang/reify/internal/projection"
 	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
 )
@@ -526,25 +527,44 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		ctx = service.WithCacheOptions(ctx, cacheOptions)
 	}
 	var report *schema.Report
-	var instructionLimit, instructionOffset int
+	cliCommand := strings.TrimPrefix(params.Name, "reify_")
+	if strings.HasPrefix(params.Name, "reify_project_") {
+		cliCommand = "project"
+	}
+	outputLimit := projection.DefaultOutputLimit(cliCommand)
+	outputOffset := 0
 	switch params.Name {
 	case "reify_detect":
 		var args detectArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		const defaultDetectFunctionLimit = 4096
-		maxSymbols := args.MaxSymbols
-		functionLimit := defaultDetectFunctionLimit
+		// Mirror the CLI detect defaults: effective MaxSymbols is 500 unless
+		// --max-symbols is given; --limit replaces it and defaults 0 to 200.
+		maxSymbols := 500
+		if args.MaxSymbols != nil {
+			maxSymbols = *args.MaxSymbols
+		}
+		functionLimit := -1
 		if args.Limit != nil {
 			functionLimit = *args.Limit
-			if functionLimit == 0 {
-				functionLimit = 200
-			}
-			maxSymbols = functionLimit
-		} else if maxSymbols == 0 {
-			maxSymbols = 500
 		}
+		if args.Limit != nil {
+			maxSymbols = functionLimit
+		} else if functionLimit < 0 {
+			functionLimit = 4096
+		}
+		if maxSymbols == 0 {
+			maxSymbols = 200
+		}
+		if functionLimit == 0 {
+			functionLimit = 200
+		}
+		outputLimit = -1
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		}
+		outputOffset = args.Offset
 		report = service.Detect(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), MaxSymbols: maxSymbols, SymbolsOffset: args.SymbolsOffset,
 			FunctionLimit: functionLimit, FunctionOffset: args.Offset,
@@ -556,8 +576,13 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		maxSymbols := 500
+		if args.MaxSymbols != nil {
+			maxSymbols = *args.MaxSymbols
+		}
 		report = service.Entry(ctx, args.Path, service.Options{
-			Timeout: args.timeout(), DebugFile: args.DebugFile, Deterministic: args.Deterministic,
+			Timeout: args.timeout(), MaxSymbols: maxSymbols,
+			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_calls":
@@ -569,6 +594,11 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if args.Depth != nil {
 			depth = *args.Depth
 		}
+		outputLimit = -1
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		}
+		outputOffset = args.Offset
 		report = service.Calls(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Func: args.Function, Address: args.Address,
 			CallDirection: args.Direction, CallDepth: depth, DebugFile: args.DebugFile,
@@ -599,11 +629,19 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if parseErr != nil {
 			return nil, &rpcError{Code: -32602, Message: "invalid address"}
 		}
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		} else if args.Count != 0 {
+			// Table --count states how many rows the caller wants; the CLI
+			// disables the generic list cap unless --limit was explicit.
+			outputLimit = -1
+		}
+		outputOffset = args.Offset
 		report = service.Table(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), TableAddress: address, TableStride: args.Stride,
 			TableCount: args.Count, TableFields: args.Fields, TableResolveRelocations: args.Resolve,
-			TableAllowZeroRows: args.AllowZeroRows,
-			DebugFile:          args.DebugFile, Deterministic: args.Deterministic,
+			TableDerefString: args.DerefString, TableAllowZeroRows: args.AllowZeroRows,
+			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_structs":
@@ -611,46 +649,88 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		maxSymbols := 500
+		if args.MaxSymbols != nil {
+			maxSymbols = *args.MaxSymbols
+		}
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		}
+		outputOffset = args.Offset
+		structDetail := detail(args.Detail, "summary")
 		report = service.Structs(ctx, args.Path, service.Options{
-			Timeout: args.timeout(), MinFields: args.MinFields, MaxStructs: args.MaxStructs,
-			Struct: args.Struct, Offset: args.Offset, Deterministic: args.Deterministic,
+			Timeout: args.timeout(), MaxSymbols: maxSymbols, MinFields: args.MinFields,
+			MaxStructs: args.MaxStructs, Struct: args.Struct, Func: args.Function,
+			Address: args.Address, Callees: args.Callees,
+			StructMembers: strings.EqualFold(structDetail, "full"),
+			Offset:        args.Offset, Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
+		report = service.ApplyDetail(report, structDetail)
 	case "reify_lift":
 		var args liftArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		maxSymbols := args.MaxSymbols
-		if maxSymbols == 0 {
-			maxSymbols = -1
+		mode := args.Mode
+		if mode == "" {
+			mode = "asm"
 		}
+		maxSymbols := -1
+		if args.MaxSymbols != nil {
+			maxSymbols = *args.MaxSymbols
+		}
+		asmSyntax := args.AsmSyntax
+		if asmSyntax == "" {
+			asmSyntax = "intel"
+		}
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		}
+		outputOffset = args.Offset
 		// The body level never inlines data; the renderer's one-line note keeps
 		// the symbol and the references intact.
-		liftDetail := detail(args.Detail, "body")
-		codeOnly := args.CodeOnly || (args.Mode == "source" && liftDetail == "body")
+		liftDetail := detail(args.Detail, "full")
+		codeOnly := args.CodeOnly || (mode == "source" && liftDetail == "body")
 		report = service.Lift(ctx, args.Path, service.Options{
-			Timeout: args.timeout(), Mode: args.Mode, Func: args.Function,
+			Timeout: args.timeout(), Mode: mode, Func: args.Function,
 			Address: args.Address, Size: args.Size, Section: args.Section,
-			Callers: args.Callers, Callees: args.Callees, StrictBoundary: args.StrictBoundary,
+			AsmSyntax: asmSyntax, Callers: args.Callers, Callees: args.Callees,
+			SelfContained: args.SelfContained, ClassScope: args.ClassScope,
+			ClassScopeLimit: args.ClassScopeLimit, StrictBoundary: args.StrictBoundary,
+			Fast: args.Fast, Workers: args.Workers, Force: args.Force,
+			NoExterns: args.NoExterns, DebugFile: args.DebugFile,
 			CodeOnly: codeOnly, LineAddresses: args.LineAddresses, MaxSymbols: maxSymbols,
 			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, liftDetail)
 	case "reify_source":
-		var args liftArgs
+		var args sourceArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		maxSymbols := args.MaxSymbols
-		if maxSymbols == 0 {
-			maxSymbols = -1
+		maxSymbols := -1
+		if args.MaxSymbols != nil {
+			maxSymbols = *args.MaxSymbols
 		}
-		sourceDetail := detail(args.Detail, "body")
+		asmSyntax := args.AsmSyntax
+		if asmSyntax == "" {
+			asmSyntax = "intel"
+		}
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		}
+		outputOffset = args.Offset
+		sourceDetail := detail(args.Detail, "full")
 		options := service.Options{
 			Timeout: args.timeout(), Mode: "source", Func: args.Function,
-			Address: args.Address, Size: args.Size, StrictBoundary: args.StrictBoundary,
-			CodeOnly: args.CodeOnly || sourceDetail == "body", LineAddresses: args.LineAddresses, MaxSymbols: maxSymbols,
+			Address: args.Address, Size: args.Size, Section: args.Section,
+			AsmSyntax: asmSyntax, Callers: args.Callers, Callees: args.Callees,
+			SelfContained: args.SelfContained, ClassScope: args.ClassScope,
+			ClassScopeLimit: args.ClassScopeLimit, StrictBoundary: args.StrictBoundary,
+			Fast: args.Fast, Workers: args.Workers, Force: args.Force,
+			NoExterns: args.NoExterns, DebugFile: args.DebugFile,
+			CodeOnly:      args.CodeOnly || sourceDetail == "body",
+			LineAddresses: args.LineAddresses, MaxSymbols: maxSymbols,
 			SourceMap: args.SourceMap, ProjectStore: args.Store, Deterministic: args.Deterministic,
 		}
 		report = service.Lift(ctx, args.Path, options)
@@ -679,7 +759,7 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			report = service.TraceLine(ctx, args.Path, service.Options{
 				Timeout: args.timeout(), Mode: "source", Func: args.Function,
 				TraceLine: args.Line, MaxSymbols: -1,
-				ProjectStore: args.Store, Deterministic: args.Deterministic,
+				DebugFile: args.DebugFile, ProjectStore: args.Store, Deterministic: args.Deterministic,
 			})
 		case functionSet || lineSet:
 			return nil, &rpcError{Code: -32602, Message: "function needs line and line needs function"}
@@ -696,7 +776,7 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			Timeout: args.timeout(), Class: args.Class, Source: args.Source, MaxClasses: args.MaxClasses,
 			JDKVersion: args.JDKVersion, Offset: args.Offset, Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail, "summary"))
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_project_create":
 		var args projectCreateArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -711,6 +791,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		report = service.ProjectList(ctx, service.Options{
 			ProjectStore: args.Store, ProjectLimit: args.Limit, ProjectOffset: args.Offset,
 			Deterministic: args.Deterministic,
@@ -720,6 +802,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		report = service.ProjectStats(ctx, service.Options{
 			ProjectID: args.ProjectID, ProjectStore: args.Store, ProjectLimit: args.Limit,
 			ProjectOffset: args.Offset, Deterministic: args.Deterministic,
@@ -762,7 +846,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		instructionLimit, instructionOffset = args.Limit, args.Offset
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		address, size := args.Address, args.Size
 		if args.Functions != "" {
 			if args.Function != "" || args.Address != "" || args.Size != "" || args.Range != "" || args.All {
@@ -783,14 +868,9 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			break
 		}
 		if args.Range != "" {
-			parts := strings.SplitN(args.Range, ":", 2)
-			if len(parts) != 2 {
-				return nil, &rpcError{Code: -32602, Message: "range must be START:END"}
-			}
-			start, startErr := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
-			end, endErr := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 64)
-			if startErr != nil || endErr != nil || end <= start {
-				return nil, &rpcError{Code: -32602, Message: "range must be START:END with END > START"}
+			start, end, rangeErr := command.ParseAddressRange(args.Range)
+			if rangeErr != nil {
+				return nil, &rpcError{Code: -32602, Message: rangeErr.Error()}
 			}
 			address = fmt.Sprintf("0x%x", start)
 			size = fmt.Sprintf("0x%x", end-start)
@@ -809,13 +889,22 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		maxSymbols := args.MaxSymbols
+		maxSymbols := -1
+		if args.MaxSymbols != nil {
+			maxSymbols = *args.MaxSymbols
+		}
+		pageLimit := -1
+		if args.Limit != nil {
+			pageLimit = *args.Limit
+		}
+		if pageLimit >= 0 && (maxSymbols < 0 || pageLimit < maxSymbols) {
+			maxSymbols = pageLimit
+		}
 		if maxSymbols == 0 {
-			maxSymbols = -1
+			maxSymbols = 200
 		}
-		if args.Limit != 0 && (maxSymbols < 0 || args.Limit < maxSymbols) {
-			maxSymbols = args.Limit
-		}
+		outputLimit = pageLimit
+		outputOffset = args.Offset
 		report = service.Detect(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), MaxSymbols: maxSymbols, SymbolsOffset: args.SymbolsOffset,
 			SymbolInclude: args.Include, SymbolKind: args.Kind, DebugFile: args.DebugFile,
@@ -832,6 +921,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if limit == 0 {
 			limit = 200
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		report = service.Functions(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Filter: args.Filter, FunctionLimit: limit,
 			FunctionOffset: args.Offset, FunctionsView: args.View, FunctionsCount: args.Count,
@@ -848,12 +939,13 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if limit == 0 {
 			limit = 200
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		report = service.Sections(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), SectionsProgramHeaders: args.ProgramHeaders,
 			ListLimit: limit, ListOffset: args.Offset,
 			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
 		})
-		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 		if report.OK && (args.Name != "" || args.Exec) {
 			filtered := report.Sections[:0]
 			for _, section := range report.Sections {
@@ -866,8 +958,11 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 				filtered = append(filtered, section)
 			}
 			report.Sections = filtered
-			report.Stats.Sections = len(filtered)
+			if report.Stats != nil {
+				report.Stats.Sections = len(filtered)
+			}
 		}
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_constants", "reify_search":
 		var args constantsArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
@@ -877,6 +972,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if limit == 0 {
 			limit = 200
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		caseInsensitive := true
 		if args.CaseInsensitive != nil {
 			caseInsensitive = *args.CaseInsensitive
@@ -891,6 +988,10 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			ConstantWithRefs: args.WithRefs || args.WithXrefs, DebugFile: args.DebugFile,
 			Deterministic: args.Deterministic,
 		})
+		report.Command = "constants"
+		if params.Name == "reify_search" {
+			report.Command = "search"
+		}
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_relocs":
 		var args simpleArgs
@@ -901,6 +1002,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if limit == 0 {
 			limit = 200
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		report = service.Relocations(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), ListLimit: limit, ListOffset: args.Offset,
 			Deterministic: args.Deterministic,
@@ -915,6 +1018,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if limit == 0 {
 			limit = 200
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		report = service.Dynamic(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), ListLimit: limit, ListOffset: args.Offset,
 			DynamicReachability: args.Reachability,
@@ -930,6 +1035,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if limit == 0 {
 			limit = 200
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		report = service.Imports(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), ImportsWithPLT: args.WithPLT,
 			ListLimit: limit, ListOffset: args.Offset, DebugFile: args.DebugFile,
@@ -954,6 +1061,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if args.Limit == 0 {
 			args.Limit = 200
 		}
+		outputLimit = args.Limit
+		outputOffset = args.Offset
 		if args.Encoding == "" {
 			args.Encoding = "utf8"
 		}
@@ -979,9 +1088,26 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			}
 			address = parsed
 		}
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		}
+		outputOffset = args.Offset
+		if args.FileOffset {
+			if args.Section != "" {
+				return nil, &rpcError{Code: -32602, Message: "--file-offset cannot be combined with --section; a section has an image address"}
+			}
+			var dumpErr error
+			report, dumpErr = service.DumpFileOffset(args.Path, address, args.Size, args.MaxBytes)
+			if dumpErr != nil {
+				return nil, &rpcError{Code: -32602, Message: dumpErr.Error()}
+			}
+			report = service.ApplyDetail(report, detail(args.Detail, "full"))
+			break
+		}
 		report = service.Dump(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), DumpSection: args.Section, DumpAddress: address,
-			DumpSize: args.Size, DumpMaxBytes: args.MaxBytes, Deterministic: args.Deterministic,
+			DumpSize: args.Size, DumpMaxBytes: args.MaxBytes, DumpClamp: args.Clamp,
+			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_addr2line":
@@ -994,7 +1120,8 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
 		report = service.Addr2Line(ctx, args.Path, service.Options{
-			Timeout: args.timeout(), LineAddress: address, Deterministic: args.Deterministic,
+			Timeout: args.timeout(), LineAddress: address, DebugFile: args.DebugFile,
+			Inline: args.Inline, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_explain":
@@ -1002,33 +1129,26 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		if args.Limit != nil {
+			outputLimit = *args.Limit
+		}
+		outputOffset = args.Offset
 		report = service.Explain(ctx, args.Path, service.Options{
-			Timeout: args.timeout(), Address: args.Address,
+			Timeout: args.timeout(), Address: args.Address, DebugFile: args.DebugFile,
 			Deterministic: args.Deterministic,
 		})
-		if args.Detail != "" {
-			report = service.ApplyDetail(report, args.Detail)
-		}
+		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_xref":
 		var args xrefArgs
 		if err := decodeArgs(params.Arguments, &args); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		addresses := args.Addresses
-		if args.AddrsFile != "" {
-			data, err := readBoundedFile(args.AddrsFile, maxMCPAddrsFileBytes)
-			if err != nil {
-				return nil, &rpcError{Code: -32602, Message: err.Error()}
-			}
-			for _, line := range strings.Split(string(data), "\n") {
-				line = strings.TrimSpace(line)
-				if line == "" || strings.HasPrefix(line, "#") {
-					continue
-				}
-				addresses = append(addresses, line)
-			}
+		if args.Limit != nil {
+			outputLimit = *args.Limit
 		}
-		targets, err := parseMCPAddresses(addresses)
+		outputOffset = args.Offset
+		targets, err := command.ParseAddressInputs(args.Address, strings.Join(args.Addresses, ","), args.AddrsFile,
+			func(path string) ([]byte, error) { return readBoundedFile(path, maxMCPAddrsFileBytes) })
 		if err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
@@ -1038,9 +1158,10 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 		}
 		report = service.Xref(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Targets: targets, MaxRefs: args.MaxRefs,
+			XrefWithValues: args.WithValues, XrefFromStrings: args.FromStrings,
 			SkipInstructions: !selected.Instructions, IncludeRelocations: selected.Relocations,
 			IncludeDataPointers: selected.DataPointers, IncludeGOT: selected.GOT,
-			Deterministic: args.Deterministic,
+			DebugFile: args.DebugFile, Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	case "reify_extract":
@@ -1049,45 +1170,25 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
 		if args.Range != "" {
-			parts := strings.SplitN(args.Range, ":", 2)
-			if len(parts) != 2 {
-				return nil, &rpcError{Code: -32602, Message: "--range must be START:END"}
-			}
-			start, startErr := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 64)
-			end, endErr := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 64)
-			if startErr != nil || endErr != nil || end <= start {
-				return nil, &rpcError{Code: -32602, Message: "--range must be START:END with END > START"}
+			start, end, rangeErr := command.ParseAddressRange(args.Range)
+			if rangeErr != nil {
+				return nil, &rpcError{Code: -32602, Message: rangeErr.Error()}
 			}
 			args.Address = fmt.Sprintf("0x%x", start)
 			args.Size = end - start
 		}
-		addressInputs := args.Addresses
-		if args.AddrsFile != "" {
-			data, err := readBoundedFile(args.AddrsFile, maxMCPAddrsFileBytes)
-			if err != nil {
-				return nil, &rpcError{Code: -32602, Message: err.Error()}
-			}
-			for _, line := range strings.Split(string(data), "\n") {
-				line = strings.TrimSpace(line)
-				if line == "" || strings.HasPrefix(line, "#") {
-					continue
-				}
-				addressInputs = append(addressInputs, line)
-			}
-		}
-		var addresses []uint64
-		if len(addressInputs) > 0 {
-			parsed, err := parseMCPAddresses(addressInputs)
-			if err != nil {
-				return nil, &rpcError{Code: -32602, Message: err.Error()}
-			}
-			addresses = parsed
+		addresses, err := command.ParseAddressInputs(args.Address, strings.Join(args.Addresses, ","), args.AddrsFile,
+			func(path string) ([]byte, error) { return readBoundedFile(path, maxMCPAddrsFileBytes) })
+		if err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
 		report = service.Extract(ctx, args.Path, service.Options{
 			Timeout: args.timeout(), Addr: args.Address, ExtractAddresses: addresses,
-			ExtractSection: args.Section, ExtractContext: args.Context, ExtractKind: args.Kind,
+			ExtractSection: args.Section, ExtractSymbol: args.Symbol,
+			ExtractContext: args.Context, ExtractKind: args.Kind,
 			ExtractSize: args.Size, MaxBytes: args.MaxBytes, Endian: args.Endian,
-			FileOffset: args.FileOffset, Deterministic: args.Deterministic,
+			FileOffset: args.FileOffset, DebugFile: args.DebugFile,
+			Deterministic: args.Deterministic,
 		})
 		report = service.ApplyDetail(report, detail(args.Detail, "full"))
 	default:
@@ -1098,16 +1199,15 @@ func queryValue(ctx context.Context, params toolCallParams) (map[string]any, *rp
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
 	}
-	if report.Command == "disasm" {
-		schema.PageInstructions(value.(map[string]any), instructionLimit, instructionOffset)
-	}
 	object := value.(map[string]any)
-	if hex {
-		schema.HexAddresses(object)
-	}
-	if summary {
-		schema.Summarize(object)
-	}
+	projection.Apply(object, projection.Options{
+		Primary: cliCommand,
+		Format:  "json",
+		Limit:   outputLimit,
+		Offset:  outputOffset,
+		Summary: summary,
+		Hex:     hex,
+	})
 	schema.MeasureOutput(object, report, summary)
 	return object, nil
 }
@@ -1129,7 +1229,7 @@ type detectArgs struct {
 	Path           string  `json:"path"`
 	Limit          *int    `json:"limit"`
 	Offset         int     `json:"offset"`
-	MaxSymbols     int     `json:"max_symbols"`
+	MaxSymbols     *int    `json:"max_symbols"`
 	SymbolsOffset  int     `json:"symbols_offset"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -1138,6 +1238,7 @@ type detectArgs struct {
 
 type entryArgs struct {
 	Path           string  `json:"path"`
+	MaxSymbols     *int    `json:"max_symbols"`
 	DebugFile      string  `json:"debug_file"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -1149,12 +1250,13 @@ func (a entryArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 type callsArgs struct {
 	Path           string  `json:"path"`
 	Function       string  `json:"function"`
-	Functions      string  `json:"functions"`
 	Address        string  `json:"address"`
 	Direction      string  `json:"direction"`
 	Depth          *int    `json:"depth"`
 	All            bool    `json:"all"`
 	Reverse        bool    `json:"reverse"`
+	Limit          *int    `json:"limit"`
+	Offset         int     `json:"offset"`
 	DebugFile      string  `json:"debug_file"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
@@ -1181,7 +1283,10 @@ type tableArgs struct {
 	Count          int      `json:"count"`
 	Fields         []string `json:"fields"`
 	Resolve        bool     `json:"resolve_relocations"`
+	DerefString    bool     `json:"deref_string"`
 	AllowZeroRows  bool     `json:"allow_zero_rows"`
+	Limit          *int     `json:"limit"`
+	Offset         int      `json:"offset"`
 	DebugFile      string   `json:"debug_file"`
 	TimeoutSeconds float64  `json:"timeout_seconds"`
 	Detail         string   `json:"detail"`
@@ -1195,31 +1300,60 @@ type structsArgs struct {
 	MinFields      int     `json:"min_fields"`
 	MaxStructs     int     `json:"max_structs"`
 	Struct         string  `json:"struct"`
+	Function       string  `json:"function"`
+	Address        string  `json:"address"`
+	Callees        bool    `json:"callees"`
+	MaxSymbols     *int    `json:"max_symbols"`
+	Limit          *int    `json:"limit"`
 	Offset         int     `json:"offset"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
 }
 
-type liftArgs struct {
-	Path           string  `json:"path"`
-	Mode           string  `json:"mode"`
-	MaxSymbols     int     `json:"max_symbols"`
-	Function       string  `json:"function"`
-	Address        string  `json:"address"`
-	Size           string  `json:"size"`
-	Section        string  `json:"section"`
-	Callers        bool    `json:"callers"`
-	Callees        bool    `json:"callees"`
-	CodeOnly       bool    `json:"code_only"`
-	LineAddresses  bool    `json:"line_addresses"`
-	StrictBoundary bool    `json:"strict_boundary"`
-	SourceMap      bool    `json:"sourcemap"`
-	Store          string  `json:"store"`
-	TimeoutSeconds float64 `json:"timeout_seconds"`
-	Detail         string  `json:"detail"`
-	Deterministic  bool    `json:"deterministic"`
+type liftCommonArgs struct {
+	Path            string  `json:"path"`
+	MaxSymbols      *int    `json:"max_symbols"`
+	Function        string  `json:"function"`
+	Address         string  `json:"address"`
+	Size            string  `json:"size"`
+	Section         string  `json:"section"`
+	Callers         bool    `json:"callers"`
+	Callees         bool    `json:"callees"`
+	SelfContained   bool    `json:"self_contained"`
+	ClassScope      bool    `json:"class_scope"`
+	ClassScopeLimit int     `json:"class_scope_limit"`
+	AsmSyntax       string  `json:"asm_syntax"`
+	Fast            bool    `json:"fast"`
+	Workers         int     `json:"workers"`
+	Force           bool    `json:"force"`
+	NoExterns       bool    `json:"no_externs"`
+	DebugFile       string  `json:"debug_file"`
+	CodeOnly        bool    `json:"code_only"`
+	LineAddresses   bool    `json:"line_addresses"`
+	StrictBoundary  bool    `json:"strict_boundary"`
+	Store           string  `json:"store"`
+	Limit           *int    `json:"limit"`
+	Offset          int     `json:"offset"`
+	TimeoutSeconds  float64 `json:"timeout_seconds"`
+	Detail          string  `json:"detail"`
+	Deterministic   bool    `json:"deterministic"`
 }
+
+type liftArgs struct {
+	liftCommonArgs
+	Mode string `json:"mode"`
+}
+
+type sourceArgs struct {
+	liftCommonArgs
+	SourceMap bool `json:"sourcemap"`
+}
+
+func (a liftCommonArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
+
+func (a liftArgs) timeout() time.Duration   { return seconds(a.TimeoutSeconds) }
+func (a sourceArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
 
 type traceArgs struct {
 	Path           string  `json:"path"`
@@ -1270,8 +1404,9 @@ type disasmArgs struct {
 
 type symbolsArgs struct {
 	Path           string  `json:"path"`
-	MaxSymbols     int     `json:"max_symbols"`
-	Limit          int     `json:"limit"`
+	MaxSymbols     *int    `json:"max_symbols"`
+	Limit          *int    `json:"limit"`
+	Offset         int     `json:"offset"`
 	SymbolsOffset  int     `json:"symbols_offset"`
 	Include        string  `json:"include"`
 	Kind           string  `json:"kind"`
@@ -1326,6 +1461,7 @@ type extractArgs struct {
 	MaxBytes       uint64   `json:"max_bytes"`
 	Endian         string   `json:"endian"`
 	FileOffset     bool     `json:"file_offset"`
+	DebugFile      string   `json:"debug_file"`
 	TimeoutSeconds float64  `json:"timeout_seconds"`
 	Detail         string   `json:"detail"`
 	Deterministic  bool     `json:"deterministic"`
@@ -1334,6 +1470,9 @@ type extractArgs struct {
 type explainArgs struct {
 	Path           string  `json:"path"`
 	Address        string  `json:"address"`
+	DebugFile      string  `json:"debug_file"`
+	Limit          *int    `json:"limit"`
+	Offset         int     `json:"offset"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -1343,10 +1482,16 @@ func (a explainArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) 
 
 type xrefArgs struct {
 	Path           string   `json:"path"`
+	Address        string   `json:"address"`
 	Addresses      []string `json:"addresses"`
 	AddrsFile      string   `json:"addrs_file"`
 	Sources        string   `json:"sources"`
 	MaxRefs        int      `json:"max_refs"`
+	WithValues     bool     `json:"with_values"`
+	FromStrings    string   `json:"from_strings"`
+	DebugFile      string   `json:"debug_file"`
+	Limit          *int     `json:"limit"`
+	Offset         int      `json:"offset"`
 	TimeoutSeconds float64  `json:"timeout_seconds"`
 	Detail         string   `json:"detail"`
 	Deterministic  bool     `json:"deterministic"`
@@ -1363,24 +1508,8 @@ func parseMCPAddress(raw string) (uint64, error) {
 	return value, nil
 }
 
-func parseMCPAddresses(raw []string) ([]uint64, error) {
-	if len(raw) == 0 {
-		return nil, fmt.Errorf("addresses is required")
-	}
-	result := make([]uint64, 0, len(raw))
-	for _, item := range raw {
-		value, err := strconv.ParseUint(strings.TrimSpace(item), 0, 64)
-		if err != nil {
-			return nil, fmt.Errorf("invalid address %q", item)
-		}
-		result = append(result, value)
-	}
-	return result, nil
-}
-
 func (a detectArgs) timeout() time.Duration    { return seconds(a.TimeoutSeconds) }
 func (a structsArgs) timeout() time.Duration   { return seconds(a.TimeoutSeconds) }
-func (a liftArgs) timeout() time.Duration      { return seconds(a.TimeoutSeconds) }
 func (a javaArgs) timeout() time.Duration      { return seconds(a.TimeoutSeconds) }
 func (a disasmArgs) timeout() time.Duration    { return seconds(a.TimeoutSeconds) }
 func (a functionsArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds) }
@@ -1560,6 +1689,10 @@ type dumpArgs struct {
 	Address        string  `json:"address"`
 	Size           uint64  `json:"size"`
 	MaxBytes       uint64  `json:"max_bytes"`
+	Clamp          bool    `json:"clamp"`
+	FileOffset     bool    `json:"file_offset"`
+	Limit          *int    `json:"limit"`
+	Offset         int     `json:"offset"`
 	TimeoutSeconds float64 `json:"timeout_seconds"`
 	Detail         string  `json:"detail"`
 	Deterministic  bool    `json:"deterministic"`
@@ -1582,7 +1715,7 @@ func (a addr2lineArgs) timeout() time.Duration { return seconds(a.TimeoutSeconds
 func tools() []map[string]any {
 	path := map[string]any{"type": "string", "description": "absolute or relative path to the input file or directory"}
 	timeout := map[string]any{"type": "number", "description": "deadline in seconds; the per-tool default applies when omitted"}
-	detail := map[string]any{"type": "string", "enum": []string{"summary", "body", "full"}, "description": "summary drops lists and rendered text; body keeps rendered payload but drops indexes; full keeps everything. Default summary, or body for lift/disasm."}
+	detail := map[string]any{"type": "string", "enum": []string{"summary", "body", "full"}, "description": "summary drops lists and rendered text; body keeps rendered payload but drops indexes; full keeps everything. Defaults to the matching CLI command (summary for structs, full otherwise)."}
 	deterministic := map[string]any{"type": "boolean", "description": "clear timing fields so repeat runs are byte-identical"}
 	result := []map[string]any{
 		{
@@ -1608,6 +1741,7 @@ func tools() []map[string]any {
 			"description": "Recover the process entry stub, the resolved __libc_start_main call, the main candidate and the argument registers at the call site. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
+				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols in the report; default 500, -1 returns all"},
 				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
@@ -1628,6 +1762,8 @@ func tools() []map[string]any {
 				"depth":           map[string]any{"type": "integer", "minimum": 0, "description": "hops from the focus; default 1, 0 walks every hop"},
 				"all":             map[string]any{"type": "boolean", "description": "return every decoded call edge; ignores function and address"},
 				"reverse":         map[string]any{"type": "boolean", "description": "walk callers instead of callees"},
+				"limit":           map[string]any{"type": "integer", "description": "cap returned edges; default all, 0 uses 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N edges"},
 				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
@@ -1662,7 +1798,10 @@ func tools() []map[string]any {
 				"count":               map[string]any{"type": "integer", "minimum": 1, "description": "row count"},
 				"fields":              map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "NAME:TYPE@OFFSET"},
 				"resolve_relocations": map[string]any{"type": "boolean", "description": "apply loader relocations to pointer fields"},
+				"deref_string":        map[string]any{"type": "boolean", "description": "decode every ptr field as a NUL-terminated string"},
 				"allow_zero_rows":     map[string]any{"type": "boolean", "description": "keep all-zero rows; by default the first one ends the scan"},
+				"limit":               map[string]any{"type": "integer", "description": "cap returned rows; default all when count is set, 0/200 otherwise"},
+				"offset":              map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N rows"},
 				"debug_file":          map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds":     timeout,
 				"detail":              detail,
@@ -1680,6 +1819,11 @@ func tools() []map[string]any {
 				"min_fields":      map[string]any{"type": "integer", "minimum": 1, "description": "smallest field count; default 2"},
 				"max_structs":     map[string]any{"type": "integer", "minimum": 0, "description": "cap the returned structures; 0 means all"},
 				"struct":          map[string]any{"type": "string", "description": "select one structure by id or name"},
+				"function":        map[string]any{"type": "string", "description": "recover only the containing function"},
+				"address":         map[string]any{"type": "string", "description": "recover only the function containing this address"},
+				"callees":         map[string]any{"type": "boolean", "description": "include direct callees of the selected function"},
+				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols copied into the report; default 500, -1 returns all"},
+				"limit":           map[string]any{"type": "integer", "description": "cap returned structures; default 200, -1 returns all"},
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N structures"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
@@ -1693,18 +1837,32 @@ func tools() []map[string]any {
 			"title":       "Lift code",
 			"description": "Convert code to asm, LowIR, SSAIR or pseudo source; mode selects the representation. reify_disasm and reify_source are dedicated entries for the two common modes and share the same backend. Optionally select one function or an address range. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
-				"path":            path,
-				"mode":            map[string]any{"type": "string", "enum": []string{"asm", "lowir", "ssair", "source", "all"}, "description": "deepest layer to render; default ssair"},
-				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols copied into the report; default -1 returns all"},
-				"function":        map[string]any{"type": "string", "description": "function name or symbol"},
-				"functions":       map[string]any{"type": "string", "description": "comma-separated function names rendered into one report; mutually exclusive with function, address, range and all"},
-				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
-				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
-				"code_only":       map[string]any{"type": "boolean", "description": "source: replace every data initializer with a one-line note"},
-				"line_addresses":  map[string]any{"type": "boolean", "description": "source: append the machine address of each line as a comment"},
-				"timeout_seconds": timeout,
-				"detail":          detail,
-				"deterministic":   deterministic,
+				"path":              path,
+				"mode":              map[string]any{"type": "string", "enum": []string{"asm", "lowir", "ssair", "source", "all"}, "description": "deepest layer to render; default asm"},
+				"max_symbols":       map[string]any{"type": "integer", "description": "cap symbols copied into the report; default -1 returns all"},
+				"function":          map[string]any{"type": "string", "description": "function name or symbol"},
+				"address":           map[string]any{"type": "string", "description": "start address or symbol; requires size"},
+				"size":              map[string]any{"type": "string", "description": "region size in bytes; requires address"},
+				"section":           map[string]any{"type": "string", "description": "decode one named executable section"},
+				"callers":           map[string]any{"type": "boolean", "description": "append the direct callers of the selected function"},
+				"callees":           map[string]any{"type": "boolean", "description": "append the direct callees of the selected function"},
+				"self_contained":    map[string]any{"type": "boolean", "description": "source: bundle transitive internal callees into one self-contained C unit"},
+				"class_scope":       map[string]any{"type": "boolean", "description": "append every method of the selected C++ class"},
+				"class_scope_limit": map[string]any{"type": "integer", "minimum": 0, "description": "cap class-scope methods"},
+				"asm_syntax":        map[string]any{"type": "string", "enum": []string{"intel", "att"}, "description": "assembly syntax; default intel"},
+				"fast":              map[string]any{"type": "boolean", "description": "skip the whole-program pre-pass"},
+				"workers":           map[string]any{"type": "integer", "minimum": 0, "description": "bound parallel batch workers"},
+				"force":             map[string]any{"type": "boolean", "description": "render a region the decoder flagged as non-code"},
+				"no_externs":        map[string]any{"type": "boolean", "description": "source: omit the repeated include/extern prelude"},
+				"debug_file":        map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"code_only":         map[string]any{"type": "boolean", "description": "source: replace every data initializer with a one-line note"},
+				"line_addresses":    map[string]any{"type": "boolean", "description": "source: append the machine address of each line as a comment"},
+				"strict_boundary":   map[string]any{"type": "boolean", "description": "keep a heuristic boundary size instead of extending it"},
+				"limit":             map[string]any{"type": "integer", "description": "cap primary result rows; default 200, -1 returns all"},
+				"offset":            map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N primary rows"},
+				"timeout_seconds":   timeout,
+				"detail":            detail,
+				"deterministic":     deterministic,
 			}, []string{"path"}),
 			"outputSchema": outputSchema(),
 			"annotations":  map[string]any{"readOnlyHint": true},
@@ -1714,18 +1872,33 @@ func tools() []map[string]any {
 			"title":       "Decompile one function to C",
 			"description": "Render one recovered function as pseudo-C. The function name, address or size selects the body; data sections may be external. This is the source-mode entry; reify_lift mode=source returns the same source with the generic lift envelope. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
-				"path":            path,
-				"function":        map[string]any{"type": "string", "description": "function name or recovered boundary"},
-				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols copied into the report; default -1 returns all"},
-				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
-				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
-				"code_only":       map[string]any{"type": "boolean", "description": "replace every data initializer with a one-line note"},
-				"line_addresses":  map[string]any{"type": "boolean", "description": "append the machine address of each line as a comment"},
-				"sourcemap":       map[string]any{"type": "boolean", "description": "map every emitted source line back to machine instructions"},
-				"store":           map[string]any{"type": "string", "description": "project store directory for the sourcemap"},
-				"timeout_seconds": timeout,
-				"detail":          detail,
-				"deterministic":   deterministic,
+				"path":              path,
+				"function":          map[string]any{"type": "string", "description": "function name or recovered boundary"},
+				"max_symbols":       map[string]any{"type": "integer", "description": "cap symbols copied into the report; default -1 returns all"},
+				"address":           map[string]any{"type": "string", "description": "start address or symbol; requires size"},
+				"size":              map[string]any{"type": "string", "description": "region size in bytes; requires address"},
+				"section":           map[string]any{"type": "string", "description": "decode one named executable section"},
+				"callers":           map[string]any{"type": "boolean", "description": "append the direct callers of the selected function"},
+				"callees":           map[string]any{"type": "boolean", "description": "append the direct callees of the selected function"},
+				"self_contained":    map[string]any{"type": "boolean", "description": "bundle transitive internal callees into one self-contained C unit"},
+				"class_scope":       map[string]any{"type": "boolean", "description": "append every method of the selected C++ class"},
+				"class_scope_limit": map[string]any{"type": "integer", "minimum": 0, "description": "cap class-scope methods"},
+				"asm_syntax":        map[string]any{"type": "string", "enum": []string{"intel", "att"}, "description": "assembly syntax; default intel"},
+				"fast":              map[string]any{"type": "boolean", "description": "skip the whole-program pre-pass"},
+				"workers":           map[string]any{"type": "integer", "minimum": 0, "description": "bound parallel batch workers"},
+				"force":             map[string]any{"type": "boolean", "description": "render a region the decoder flagged as non-code"},
+				"no_externs":        map[string]any{"type": "boolean", "description": "omit the repeated include/extern prelude"},
+				"debug_file":        map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"code_only":         map[string]any{"type": "boolean", "description": "replace every data initializer with a one-line note"},
+				"line_addresses":    map[string]any{"type": "boolean", "description": "append the machine address of each line as a comment"},
+				"strict_boundary":   map[string]any{"type": "boolean", "description": "keep a heuristic boundary size instead of extending it"},
+				"sourcemap":         map[string]any{"type": "boolean", "description": "map every emitted source line back to machine instructions"},
+				"limit":             map[string]any{"type": "integer", "description": "cap primary result rows; default 200, -1 returns all"},
+				"offset":            map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N primary rows"},
+				"store":             map[string]any{"type": "string", "description": "project store directory for the sourcemap"},
+				"timeout_seconds":   timeout,
+				"detail":            detail,
+				"deterministic":     deterministic,
 			}, []string{"path"}),
 			"outputSchema": outputSchema(),
 			"annotations":  map[string]any{"readOnlyHint": true},
@@ -1858,7 +2031,8 @@ func tools() []map[string]any {
 				"path":            path,
 				"max_symbols":     map[string]any{"type": "integer", "description": "cap symbols; -1 returns all, 0 uses the default"},
 				"limit":           map[string]any{"type": "integer", "description": "cap symbols; -1 returns all"},
-				"symbols_offset":  map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols"},
+				"symbols_offset":  map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N symbols before the cap"},
 				"include":         map[string]any{"type": "string", "description": "origin filter: all, dynamic, local or imported"},
 				"kind":            map[string]any{"type": "string", "description": "symbol kind: function, object or unknown"},
 				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
@@ -1900,6 +2074,8 @@ func tools() []map[string]any {
 				"name":            map[string]any{"type": "string", "description": "keep only the named section"},
 				"exec":            map[string]any{"type": "boolean", "description": "keep only executable sections"},
 				"program_headers": map[string]any{"type": "boolean", "description": "include ELF program headers"},
+				"limit":           map[string]any{"type": "integer", "description": "cap returned sections; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N sections"},
 				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
@@ -1994,6 +2170,10 @@ func tools() []map[string]any {
 				"address":         map[string]any{"type": "string", "description": "start address when section is empty"},
 				"size":            map[string]any{"type": "integer", "minimum": 0, "description": "byte count"},
 				"max_bytes":       map[string]any{"type": "integer", "minimum": 0, "description": "cap the dump; default 1 MiB"},
+				"clamp":           map[string]any{"type": "boolean", "description": "stop at the section end instead of failing when a range crosses it"},
+				"file_offset":     map[string]any{"type": "boolean", "description": "treat address as a raw file offset instead of a virtual address"},
+				"limit":           map[string]any{"type": "integer", "description": "cap returned dump lines; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N dump lines"},
 				"timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
 			}, []string{"path"}),
 			"outputSchema": outputSchema(),
@@ -2005,6 +2185,8 @@ func tools() []map[string]any {
 			"description": "Map an address through DWARF line tables. Without debug info the answer carries E_NO_DEBUG_INFO. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path": path, "address": map[string]any{"type": "string", "description": "image address"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"inline":          map[string]any{"type": "boolean", "description": "include the inline frame stack"},
 				"timeout_seconds": timeout, "detail": detail, "deterministic": deterministic,
 			}, []string{"path", "address"}),
 			"outputSchema": outputSchema(),
@@ -2079,6 +2261,9 @@ func tools() []map[string]any {
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
 				"address":         map[string]any{"type": "string", "description": "image address such as 0x3040"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"limit":           map[string]any{"type": "integer", "description": "cap returned primary rows; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N primary rows"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -2092,10 +2277,16 @@ func tools() []map[string]any {
 			"description": "Find references to requested image addresses from every source: instructions (absolute/rip-relative), relocations, GOT/PLT slots and data pointers. Every answer carries coverage (scanned bytes/sections, complete/truncated, unmatched targets), so 0 hits is distinguishable from an unscanned source. This is also the constant-reference entry point. Read-only.",
 			"inputSchema": objectSchema(map[string]any{
 				"path":            path,
+				"address":         map[string]any{"type": "string", "description": "one image address or comma-separated addresses"},
 				"addresses":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "image addresses such as 0x13b5658"},
 				"addrs_file":      map[string]any{"type": "string", "description": "read addresses from a file, one per line"},
 				"sources":         map[string]any{"type": "string", "description": "comma-separated sources: insn,reloc,got,data; default all"},
 				"max_refs":        map[string]any{"type": "integer", "minimum": 0, "description": "cap the number of hits"},
+				"with_values":     map[string]any{"type": "boolean", "description": "decode the target value of each hit"},
+				"from_strings":    map[string]any{"type": "string", "description": "find strings matching this regex, then xref their addresses"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
+				"limit":           map[string]any{"type": "integer", "description": "cap returned xref rows; default 200, -1 returns all"},
+				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip the first N xref rows"},
 				"timeout_seconds": timeout,
 				"detail":          detail,
 				"deterministic":   deterministic,
@@ -2113,6 +2304,8 @@ func tools() []map[string]any {
 				"addresses":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "batch addresses; one load, extracts[] in the answer"},
 				"addrs_file":      map[string]any{"type": "string", "description": "read batch addresses from a file, one per line"},
 				"section":         map[string]any{"type": "string", "description": "start at this section when address is omitted"},
+				"symbol":          map[string]any{"type": "string", "description": "symbol name; address and default size come from the symbol table"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"context":         map[string]any{"type": "integer", "minimum": 0, "description": "include N bytes before and after each value"},
 				"range":           map[string]any{"type": "string", "description": "START:END range (end exclusive); sets address and size"},
 				"kind":            map[string]any{"type": "string", "enum": []string{"string_c", "string_fixed", "bytes", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "ptr", "cstr_ptr"}, "description": "decoder; default string_c"},
@@ -2137,6 +2330,13 @@ func tools() []map[string]any {
 				"functions":       map[string]any{"type": "string", "description": "comma-separated function names rendered into one report; mutually exclusive with function, address, range and all"},
 				"address":         map[string]any{"type": "string", "description": "start address or symbol; requires size"},
 				"size":            map[string]any{"type": "string", "description": "region size in bytes; requires address"},
+				"range":           map[string]any{"type": "string", "description": "START:END or START-END address range (end exclusive)"},
+				"all":             map[string]any{"type": "boolean", "description": "disassemble every executable section"},
+				"resolve_targets": map[string]any{"type": "boolean", "description": "append resolved target addresses to annotated instructions"},
+				"with_function":   map[string]any{"type": "boolean", "description": "fill the owning function on every instruction; default true"},
+				"jump_tables":     map[string]any{"type": "boolean", "description": "recover switch dispatch tables"},
+				"strict_boundary": map[string]any{"type": "boolean", "description": "keep a heuristic boundary size instead of extending it"},
+				"debug_file":      map[string]any{"type": "string", "description": "external debuginfo file, or auto"},
 				"limit":           map[string]any{"type": "integer", "minimum": -1, "description": "cap instructions[]; omitted, 0 or -1 returns all rows"},
 				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "skip this many instruction rows"},
 				"annotate":        map[string]any{"type": "string", "description": "structured target annotations: calls,imports,strings; default calls"},
@@ -2158,6 +2358,9 @@ func tools() []map[string]any {
 }
 
 func objectSchema(properties map[string]any, required []string) map[string]any {
+	if required == nil {
+		required = []string{}
+	}
 	properties["hex"] = map[string]any{"type": "boolean", "description": "write addresses and offsets as 0x strings; sizes and counts stay numeric"}
 	properties["summary"] = map[string]any{"type": "boolean", "description": "keep first/last samples, always keep key sections, and report omissions"}
 	properties["store"] = map[string]any{"type": "string", "description": "project and report cache directory; empty uses the user project store"}
