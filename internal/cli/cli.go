@@ -16,6 +16,7 @@ import (
 
 	"github.com/yaklang/reify"
 	"github.com/yaklang/reify/internal/command"
+	"github.com/yaklang/reify/internal/projection"
 	"github.com/yaklang/reify/internal/service"
 )
 
@@ -707,12 +708,10 @@ func newFlags(name string, stderr ...io.Writer) *flags {
 	} else {
 		f.targetEndian = set.String("endian", "", "target byte order for firmware: little or big")
 	}
-	f.limit = set.Int("limit", 200, "cap the primary list; 0 keeps 200, -1 means all")
-	if name == "detect" || name == "symbols" {
-		*f.limit = -1
-		if definition := set.Lookup("limit"); definition != nil {
-			definition.DefValue = "-1"
-		}
+	defaultLimit := projection.DefaultOutputLimit(name)
+	f.limit = set.Int("limit", defaultLimit, "cap the primary list; 0 keeps 200, -1 means all")
+	if definition := set.Lookup("limit"); definition != nil {
+		definition.DefValue = strconv.Itoa(defaultLimit)
 	}
 	f.offset = set.Int("offset", 0, "skip the first N records of the primary list")
 	return f
