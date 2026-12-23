@@ -378,7 +378,7 @@ reify --help
 | 分页 | `--limit N`、`--offset N` | 默认 200（`0` 仍为 200）；`-1` 表示全部；`detect` 默认上限 `4096`（`--limit -1` 输出全部）；`symbols` 默认全部 |
 | 切片 | `--lines A-B` | `disasm` 的 1 基闭区间；`A-` 到最后一行 |
 | 概览 | `--summary` | 保留计数与大列表的首尾样本 |
-| 细节 | `--detail summary\|body\|full` | CLI 默认 `full`；MCP 默认 `summary` |
+| 细节 | `--detail summary\|body\|full` | 与对应 CLI 命令默认一致：`structs` 为 `summary`，其余为 `full` |
 | 地址 | `--hex` | 结构化输出中的地址与偏移以 `0x` 字符串显示 |
 | 查询 | `--jq EXPR`、`--jq-lines [EXPR]` | `--jq` 作用于完整信封；`keys` 列出顶层字段；`--jq-lines` 每行一个原始结果 |
 | 证据 | `--save`、`--deterministic` | 写入按内容寻址的报告缓存；`--deterministic` 去掉计时 |
@@ -432,7 +432,8 @@ reify --help
 `reify_project_read`。`batch` 只在 CLI 提供。
 
 - `reify_constants` 是 `reify_search` 的旧名。
-- `--detail` 默认 `summary`，大数组只有显式请求 `full` 才进入模型上下文。
+- `--detail` 与对应 CLI 命令默认一致（`structs` 为 `summary`，其余为 `full`），
+  相同参数下 MCP 与 CLI 返回同一信封。
 - 每个工具都返回与 CLI 相同的信封，包括 `stats`、`truncated` 与适用的
   `coverage`。
 
