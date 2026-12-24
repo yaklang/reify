@@ -1251,9 +1251,9 @@ printf '%s\n' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
 ) | reify mcp</span>
 
-<span class="tok-c" data-i18n="code.m4"># HTTP 传输：Streamable HTTP（/mcp）与旧 HTTP+SSE（/sse、/messages）</span>
+<span class="tok-c" data-i18n="code.m4"># HTTP 传输：Streamable HTTP（/mcp，JSON/SSE 响应流 + GET SSE）与旧 HTTP+SSE（/sse、/messages）</span>
 reify mcp --listen 127.0.0.1:7331</code></pre>
-                <div class="code-foot" data-i18n="qs.mcp.cliNote">默认 stdio；--listen 启用 /mcp（Streamable HTTP）与 /sse + /messages（旧 SSE）；非回环需鉴权。</div>
+                <div class="code-foot" data-i18n="qs.mcp.cliNote">默认 stdio；--listen 启用 /mcp（JSON/SSE 响应流与 GET SSE）及 /sse + /messages（旧 SSE）；非回环需鉴权。</div>
               </div>
 
               <div class="code-card">

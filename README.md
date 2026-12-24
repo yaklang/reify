@@ -445,10 +445,14 @@ listener:
   `POST /mcp` requires `Content-Type: application/json` and an `Accept`
   header listing both `application/json` and `text/event-stream`.
   `initialize` returns an `Mcp-Session-Id`; later requests send it with
-  `MCP-Protocol-Version`. Requests return JSON, notifications and client
-  responses return `202 Accepted`, `DELETE /mcp` ends the session, and
-  `GET /mcp` returns `405` because the server does not open a standalone
-  server-to-client SSE stream.
+  `MCP-Protocol-Version`. Requests return JSON by default. An `Accept`
+  header that ranks `text/event-stream` above `application/json` selects an
+  SSE response stream: the server sends keepalive comments while work runs,
+  then one `message` event carrying the JSON-RPC response and closes the
+  stream. Notifications and client responses return `202 Accepted`, and
+  `DELETE /mcp` ends the session. `GET /mcp` with `Accept: text/event-stream`
+  opens the session SSE stream for server-initiated messages and keepalives;
+  the current tool surface emits no server-initiated notifications.
 - **Legacy HTTP+SSE** (MCP 2024-11-05) at `/sse` and `/messages`.
   `GET /sse` emits an `endpoint` event with `/messages?sessionId=...`;
   `POST` to that endpoint returns `202 Accepted`, and responses stream as
@@ -457,8 +461,8 @@ listener:
 Non-loopback `--listen` addresses require `--auth-token` or
 `REIFY_MCP_AUTH_TOKEN` (Bearer). Origin headers are validated; only
 loopback origins are accepted. Plain HTTP is intended for localhost or a
-local TLS reverse proxy. Both transports share the same 32-tool session
-core as stdio.
+local TLS reverse proxy. All three transports share the same 32-tool session
+core.
 
 The tool set mirrors the CLI
 data surface and splits the project store into `reify_project_create`,
