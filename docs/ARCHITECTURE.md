@@ -19,6 +19,8 @@ reify 是**入口层**，不是解析器。它负责四件事：
 
 原生与 JVM 后端算法均保留在上游仓库，本仓库不复制其实现，也不读其私有字段。
 
+上游 `yaklang` 已包含 .NET PE、ECMA-335 元数据、Tiny/Fat CIL 解码与 LowIR 提升。本仓库 `.NET` 命令仍由 `internal/backend/dotnet` 独立实现，因为上游当前不提供跨块求值栈 SSA、异常处理边结构化与 C# 源码输出。两套实现在元数据与 CIL 解码层重叠；收敛前需上游公开带类型元数据与方法体接口。
+
 ## 分层
 
 ```text
@@ -279,14 +281,14 @@ printf '%s\n' \
 ```go
 require (
     github.com/itchyny/gojq v0.12.8
-    github.com/yaklang/javajive v1.4.1
-    github.com/yaklang/yaklang v1.4.9-beta9.0.20261215065909-e70c0b5dea47
+    github.com/yaklang/javajive v1.4.2
+    github.com/yaklang/yaklang v1.4.9-beta9.0.20261224031824-f291472a9cb5
 )
 
 replace github.com/mattn/go-sqlite3 => github.com/yaklang/go-sqlite3 v0.0.2
 ```
 
-`yaklang` 固定到主分支合入提交 `e70c0b5dea47`（PR #5718，包含 `v0.4.0` 全部 24 架构解析器、10 加载器与 `G16`–`G20` 修复）；`javajive` 固定到正式 release tag `v1.4.1`。除 sqlite3 外没有本地 `replace`，没有绝对路径。
+`yaklang` 固定到主分支提交 `f291472a9cb5`（2026-12-24，含 .NET 元数据/CIL 解析重构与 wave 5 精度修复）；`javajive` 固定到正式 release tag `v1.4.2`。除 sqlite3 外没有本地 `replace`，没有绝对路径。
 
 风险：
 
