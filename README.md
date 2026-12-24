@@ -90,8 +90,8 @@ on `PATH`; the shell installer covers Linux and macOS only.
 `github.com/yaklang/javajive` versions and needs no local checkout:
 
 ```text
-github.com/yaklang/yaklang    v1.4.9-beta9.0.20261215065909-e70c0b5dea47
-github.com/yaklang/javajive   v1.4.1
+github.com/yaklang/yaklang    v1.4.9-beta9.0.20261224031824-f291472a9cb5
+github.com/yaklang/javajive   v1.4.2
 ```
 
 One remote replacement maps `github.com/mattn/go-sqlite3` to

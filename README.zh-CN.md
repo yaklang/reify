@@ -88,8 +88,8 @@ Linux 与 macOS。
 `github.com/yaklang/javajive` 版本，不需要本地 checkout：
 
 ```text
-github.com/yaklang/yaklang    v1.4.9-beta9.0.20261215065909-e70c0b5dea47
-github.com/yaklang/javajive   v1.4.1
+github.com/yaklang/yaklang    v1.4.9-beta9.0.20261224031824-f291472a9cb5
+github.com/yaklang/javajive   v1.4.2
 ```
 
 另有一条远端替换：`github.com/mattn/go-sqlite3` 指向
