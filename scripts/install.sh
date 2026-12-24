@@ -3,6 +3,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 #
+# Windows uses scripts/install.ps1.
+#
 # Environment:
 #   REIFY_VERSION       version tag, for example v0.2.0 (default: latest)
 #   REIFY_REPO          GitHub owner/repo (default: yaklang/reify)
@@ -13,7 +15,8 @@ set -eu
 REPO=${REIFY_REPO:-yaklang/reify}
 VERSION=${REIFY_VERSION:-latest}
 INSTALL_DIR=${REIFY_INSTALL_DIR:-"$HOME/.local/bin"}
-BASE=${REIFY_BASE_URL:-"https://github.com/$REPO/releases/download"}
+BASE=${REIFY_BASE_URL:-https://github.com/$REPO/releases/download}
+BASE=${BASE%/}
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'reify install: %s\n' "$*" >&2; exit 1; }
@@ -30,7 +33,10 @@ os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in
 	linux) os=linux ;;
 	darwin) os=darwin ;;
-	*) die "unsupported operating system: $os" ;;
+	mingw*|msys*|cygwin*)
+		die 'Windows detected; run scripts/install.ps1 in PowerShell: powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.ps1 | iex"'
+		;;
+	*) die "unsupported operating system: $os (Windows: use scripts/install.ps1)" ;;
 esac
 
 arch=$(uname -m)

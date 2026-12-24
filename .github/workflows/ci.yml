@@ -37,11 +37,17 @@ jobs:
           print("assets/logo.svg: ok")
           PY
 
-      - name: Validate shell scripts
+      - name: Validate installer scripts
+        shell: bash
         run: |
           set -euo pipefail
           sh -n scripts/install.sh
           sh -n scripts/build-matrix.sh
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoProfile -Command '$tokens = $null; $errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("scripts/install.ps1", [ref]$tokens, [ref]$errors); if ($errors.Count) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }'
+          else
+            echo "pwsh not installed; skipping install.ps1 syntax check" >&2
+          fi
 
   test:
     name: test linux/amd64

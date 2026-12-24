@@ -287,6 +287,7 @@ jobs:
         run: |
           set -euo pipefail
           cp scripts/install.sh dist/install.sh
+          cp scripts/install.ps1 dist/install.ps1
           chmod +x dist/install.sh
           cd dist
           shopt -s nullglob
@@ -335,6 +336,13 @@ jobs:
             echo "reify --version"
             echo '```'
             echo
+            echo 'Windows (PowerShell):'
+            echo
+            echo '```powershell'
+            echo "powershell -ExecutionPolicy Bypass -c \"irm https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/install.ps1 | iex\""
+            echo "reify.exe version"
+            echo '```'
+            echo
             echo "### Notes"
             echo
             echo "- Linux binaries are statically linked; darwin binaries are dynamically linked and unsigned."
@@ -351,6 +359,7 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/install.sh
+            dist/install.ps1
             dist/sha256sums.txt
           fail_on_unmatched_files: true
           body_path: dist/RELEASE_NOTES.md
