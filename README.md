@@ -72,17 +72,23 @@ requires cgo and PCRE2.
 
 The release workflow builds static Linux (`amd64`, `arm64`), macOS (`amd64`,
 `arm64`) and Windows (`amd64`, `arm64`) archives on `v*` tags, publishes a
-draft GitHub release, and uploads `sha256sums.txt`. Install with:
+draft GitHub release, and uploads `sha256sums.txt`. Install on Linux or macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 ```
 
-The script selects `linux`/`darwin` and `amd64`/`arm64`, downloads the archive,
-checks `sha256sums.txt`, and installs to `~/.local/bin`. Override with
-`REIFY_VERSION`, `REIFY_INSTALL_DIR`, `REIFY_REPO`, or `REIFY_BASE_URL`. On
-Windows, download the matching `.zip` release, extract `reify.exe`, and put it
-on `PATH`; the shell installer covers Linux and macOS only.
+Install on Windows with PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.ps1 | iex"
+```
+
+Both scripts detect the OS and CPU architecture, download the matching
+archive, verify `sha256sums.txt`, install the binary, and run `version`.
+Defaults are `~/.local/bin` on Linux/macOS and `%LOCALAPPDATA%\reify\bin` on
+Windows. Windows also adds the install directory to the user `PATH`. Override
+with `REIFY_VERSION`, `REIFY_INSTALL_DIR`, `REIFY_REPO`, or `REIFY_BASE_URL`.
 
 ### Pinned dependencies
 

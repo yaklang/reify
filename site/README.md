@@ -11,7 +11,7 @@
 - `0x0200` **测试验证、差分评测与可信度证据**（`#verification`）：8 架构 QEMU 差分 CI、`G01`–`G20` 原生语义/重定位/异常表回归、裸固件与 P0/P1/P2 12 类新目标 L0/L1/L2 验证、`.NET` SDK 端到端重编译、`javajive v1.4.1` 379 产物 / 1.60M 类 / 72 真值与 Stage B `-71.7%` RSS 重构及本地一键复现命令。
 - `0x0300` **多层反编译输出与字节级溯源**（`#decompile`）：7 标签真实输出工作台（`ASM` / `LowIR` / `SSAIR` / `伪 C 与溯源` / `结构体` / `Java` / `.NET CIL`），如实标注伪 C 使用边界与密文区 `region-not-code` 熔断机制。
 - `0x0400` **支持范围与命令体系**（`#capabilities`）：3 标签矩阵，覆盖 `lift` / `search` / `strings` 职责边界、31 条 CLI 命令与 32 个 MCP 工具映射、语言能力（含 `.NET CIL` / `eBPF` / `sBPF` / `WASM` / 裸固件与 P1/P2 嵌入式 DSP）与边界、单文件宿主产物（DWARF 5）、24 注册架构解析器 + JVM + `.NET CIL` 及 10+ 容器/固件格式。
-- `0x0500` **三端安装接入与工程文档**（`#install` / `#docs`）：CLI 一键安装与 DWARF 5 源码构建、MCP Server 接入（stdio 握手与 `--listen` 的 Streamable HTTP JSON/SSE 响应流、GET SSE 及旧 SSE 入口）、814 行 Agent Skill 两步安装与执行纪律、机器可读退出码契约与工程文档入口。
+- `0x0500` **三端安装接入与工程文档**（`#install` / `#docs`）：CLI 一键安装（`install.sh` / `install.ps1`）与 DWARF 5 源码构建、MCP Server 接入（stdio 握手与 `--listen` 的 Streamable HTTP JSON/SSE 响应流、GET SSE 及旧 SSE 入口）、814 行 Agent Skill 两步安装与执行纪律、机器可读退出码契约与工程文档入口。
 
 ## 本地预览
 

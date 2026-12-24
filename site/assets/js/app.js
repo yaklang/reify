@@ -10,7 +10,7 @@
     "common.copied": "已复制",
     "toast.copied": "已复制到剪贴板",
     "toast.failed": "复制失败，请手动复制",
-    "hero.hint.cli.windows": "PowerShell 下载校验 sha256 · 下方可源码构建",
+    "hero.hint.cli.windows": "PowerShell 运行 install.ps1 · 自动校验 sha256 并写入用户 PATH",
     "hero.hint.mcp": "通用 add-mcp · 自动写入 Claude Code / Cursor / Codex（32 工具）",
     "hero.hint.skill": "npx skills 只装 814 行手册 · 二进制需先单独安装",
   };
@@ -46,7 +46,7 @@
     "hero.lead":
       "Distributed as a single static binary with zero JDK or external disassembler dependencies. Dispatches directly to <code>yaklang/reify</code> (24 native/firmware/VM/embedded &amp; VLIW DSP architectures, 10 loaders), <code>javajive v1.4.1</code> (pure-Go JVM, Java 22–24), and a full <code>.NET</code> CIL-to-C# decompiler — backed by 8-arch QEMU differential CI and L2 recompilation proofs.",
     "hero.hint.cli": "One-line static binary install · DWARF 5 source build below",
-    "hero.hint.cli.windows": "PowerShell download with SHA-256 check · source build below",
+    "hero.hint.cli.windows": "PowerShell runs install.ps1 · verifies SHA-256 and updates user PATH",
     "hero.hint.mcp": "Universal add-mcp · configures Claude Code / Cursor / Codex (32 tools)",
     "hero.hint.skill": "npx skills installs the 814-line cookbook only · install binary first",
     "hero.cta1": "Install Guide",
@@ -322,7 +322,7 @@
 
     "qs.cli.relTitle": "One-Line Release Install (sha256 verified)",
     "qs.cli.relNote": "Detects linux/darwin and amd64/arm64, verifies sha256sums.txt, and installs to ~/.local/bin.",
-    "qs.cli.relNoteWin": "Detects amd64/arm64, downloads the matching .zip, and verifies sha256sums.txt; adds the extracted directory to the current session PATH.",
+    "qs.cli.relNoteWin": "Runs install.ps1, detects amd64/arm64, verifies sha256sums.txt, installs to %LOCALAPPDATA%\\reify\\bin, and updates user PATH.",
     "qs.cli.srcTitle": "Build from Source (DWARF 5) & First Run",
     "qs.cli.srcNote": "Requires Go 1.25+, cgo, and PCRE2; warm build takes ~0.6–5 s and bundles all 24 arch parsers, javajive v1.4.1, and the .NET CIL decompiler.",
     "qs.cli.srcNoteWin": "Requires Go 1.25+ and MinGW-w64 GCC (cgo); the single binary bundles all 24 arch parsers, javajive v1.4.1, and the .NET CIL decompiler.",
@@ -338,7 +338,7 @@
     "qs.sk.ruleNote": "Covers problem-to-command routing, output shaping, and empty-result diagnosis.",
 
     "code.c1": "# Auto-detect platform and install single binary to ~/.local/bin",
-    "code.c1w": "# Download the matching .zip, verify sha256, and extract to %LOCALAPPDATA%\\reify\\bin",
+    "code.c1w": "# Run install.ps1: detect architecture, verify sha256, and install to %LOCALAPPDATA%\\reify\\bin",
     "code.c2": "# Override version or target directory via env vars:",
     "code.c2w": "# Override version or target directory via environment variables:",
     "code.c3": "# Verify triage, by-value search, multi-layer lift, and byte trace",

@@ -70,17 +70,23 @@ cgo 与 PCRE2。
 
 发布流程在 `v*` tag 上构建静态 Linux（`amd64`、`arm64`）、macOS
 （`amd64`、`arm64`）与 Windows（`amd64`、`arm64`）产物，生成 draft
-GitHub release 并上传 `sha256sums.txt`。安装：
+GitHub release 并上传 `sha256sums.txt`。Linux 与 macOS 安装：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 ```
 
-脚本按 `linux`/`darwin` 与 `amd64`/`arm64` 选择产物，校验
-`sha256sums.txt`，默认安装到 `~/.local/bin`。可用 `REIFY_VERSION`、
-`REIFY_INSTALL_DIR`、`REIFY_REPO`、`REIFY_BASE_URL` 覆盖。Windows 请下载
-对应的 `.zip`，解压 `reify.exe` 并加入 `PATH`；shell 安装脚本只覆盖
-Linux 与 macOS。
+Windows 使用 PowerShell 安装：
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.ps1 | iex"
+```
+
+两个脚本都识别系统与 CPU 架构，下载对应产物，校验 `sha256sums.txt`，
+安装二进制并运行 `version`。默认目录在 Linux/macOS 为 `~/.local/bin`，
+在 Windows 为 `%LOCALAPPDATA%\reify\bin`。Windows 还会写入用户 `PATH`。
+可用 `REIFY_VERSION`、`REIFY_INSTALL_DIR`、`REIFY_REPO`、`REIFY_BASE_URL`
+覆盖默认值。
 
 ### 固定依赖
 

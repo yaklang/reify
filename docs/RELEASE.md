@@ -56,8 +56,10 @@ sha256sums.txt
 ```
 
 每个压缩包只含一个 `reify`（Windows 为 `reify.exe`）。`sha256sums.txt` 覆盖所有
-压缩包。release workflow 在 tag push 时生成 draft release，不自动 publish；手动
-触发（`workflow_dispatch`）只构建并上传 workflow artifact，不创建 release。
+压缩包。release 同时附带 `install.sh` 与 `install.ps1`，分别用于
+Linux/macOS 与 Windows 安装。release workflow 在 tag push 时生成 draft
+release，不自动 publish；手动触发（`workflow_dispatch`）只构建并上传
+workflow artifact，不创建 release。
 
 ## 构建矩阵
 
