@@ -93,6 +93,76 @@ func decodeRPCResponse(t *testing.T, payload []byte) rpcResponse {
 	return response
 }
 
+type sseTestEvent struct {
+	event string
+	data  string
+}
+
+func parseSSEEvents(payload []byte) []sseTestEvent {
+	var events []sseTestEvent
+	var current sseTestEvent
+	for _, line := range strings.Split(string(payload), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" {
+			if current.event != "" || current.data != "" {
+				events = append(events, current)
+				current = sseTestEvent{}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			current.event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		}
+		if strings.HasPrefix(line, "data:") {
+			value := strings.TrimPrefix(line, "data:")
+			value = strings.TrimPrefix(value, " ")
+			if current.data != "" {
+				current.data += "\n"
+			}
+			current.data += value
+		}
+	}
+	if current.event != "" || current.data != "" {
+		events = append(events, current)
+	}
+	return events
+}
+
+func readNextSSEMessage(t *testing.T, reader *bufio.Reader) (string, string) {
+	t.Helper()
+	var event, data string
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read SSE stream: %v", err)
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			if event != "" || data != "" {
+				return event, data
+			}
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		}
+		if strings.HasPrefix(line, "data:") {
+			value := strings.TrimPrefix(line, "data:")
+			value = strings.TrimPrefix(value, " ")
+			if data != "" {
+				data += "\n"
+			}
+			data += value
+		}
+	}
+}
+
 func TestHTTPStreamableLifecycle(t *testing.T) {
 	_, server := newTestHTTPServer(t, HTTPOptions{})
 	client := server.Client()
@@ -300,19 +370,24 @@ func TestHTTPStreamableRejectsInvalidRequests(t *testing.T) {
 	t.Run("methods", func(t *testing.T) {
 		sessionID, _ := initializeHTTP(t, client, endpoint, nil)
 		resp, _ := doJSONRequest(t, client, http.MethodGet, endpoint, "", nil)
-		if resp.StatusCode != http.StatusMethodNotAllowed {
-			t.Fatalf("GET /mcp status=%d want 405", resp.StatusCode)
+		if resp.StatusCode != http.StatusNotAcceptable {
+			t.Fatalf("GET /mcp without Accept status=%d want 406", resp.StatusCode)
 		}
-		if allow := resp.Header.Get("Allow"); !strings.Contains(allow, "POST") {
-			t.Fatalf("GET /mcp Allow=%q", allow)
+		resp, _ = doJSONRequest(t, client, http.MethodGet, endpoint, "", map[string]string{"Accept": "text/event-stream"})
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("GET /mcp without session status=%d want 400", resp.StatusCode)
 		}
-		resp, _ = doJSONRequest(t, client, http.MethodGet, endpoint, "", sessionHeaders(sessionID))
-		if resp.StatusCode != http.StatusMethodNotAllowed {
-			t.Fatalf("GET /mcp with session status=%d want 405", resp.StatusCode)
-		}
-		resp, _ = doJSONRequest(t, client, http.MethodGet, endpoint, "", map[string]string{"Mcp-Session-Id": "missing"})
+		resp, _ = doJSONRequest(t, client, http.MethodGet, endpoint, "", map[string]string{
+			"Accept": "text/event-stream", "Mcp-Session-Id": "missing",
+		})
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("GET /mcp with unknown session status=%d want 404", resp.StatusCode)
+		}
+		resp, _ = doJSONRequest(t, client, http.MethodGet, endpoint, "", map[string]string{
+			"Accept": "text/event-stream", "Mcp-Session-Id": sessionID, "MCP-Protocol-Version": "1999-01-01",
+		})
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("GET /mcp with unsupported protocol status=%d want 400", resp.StatusCode)
 		}
 		resp, _ = doJSONRequest(t, client, http.MethodDelete, endpoint, "", nil)
 		if resp.StatusCode != http.StatusBadRequest {
@@ -667,6 +742,168 @@ func TestHTTPLegacySSE(t *testing.T) {
 	resp, _ = doJSONRequest(t, client, http.MethodPost, messagesURL.String(), initBody, nil)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("legacy POST after close status=%d want 404", resp.StatusCode)
+	}
+}
+
+func TestHTTPStreamableSSEPostResponses(t *testing.T) {
+	_, server := newTestHTTPServer(t, HTTPOptions{})
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	endpoint := server.URL + httpMCPPath
+	sseAccept := "application/json;q=0.5, text/event-stream;q=1.0"
+
+	initBody := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sse-test","version":"0"}}}`
+	resp, payload := doJSONRequest(t, client, http.MethodPost, endpoint, initBody,
+		map[string]string{"Accept": sseAccept})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("SSE initialize status=%d body=%s", resp.StatusCode, payload)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("SSE initialize Content-Type=%q", ct)
+	}
+	sessionID := resp.Header.Get("Mcp-Session-Id")
+	if sessionID == "" {
+		t.Fatal("SSE initialize missing Mcp-Session-Id")
+	}
+	events := parseSSEEvents(payload)
+	if len(events) != 1 || events[0].event != "message" {
+		t.Fatalf("SSE initialize events=%+v payload=%q", events, payload)
+	}
+	initResp := decodeRPCResponse(t, []byte(events[0].data))
+	initResult, ok := initResp.Result.(map[string]any)
+	if !ok || initResult["protocolVersion"] != protocolVersion {
+		t.Fatalf("SSE initialize response=%s", events[0].data)
+	}
+
+	headers := sessionHeaders(sessionID)
+	headers["Accept"] = sseAccept
+	resp, payload = doJSONRequest(t, client, http.MethodPost, endpoint,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, headers)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("SSE tools/list status=%d body=%s", resp.StatusCode, payload)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("SSE tools/list Content-Type=%q", ct)
+	}
+	events = parseSSEEvents(payload)
+	if len(events) != 1 || events[0].event != "message" {
+		t.Fatalf("SSE tools/list events=%+v payload=%q", events, payload)
+	}
+	var list struct {
+		Result struct {
+			Tools []map[string]any `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(events[0].data), &list); err != nil {
+		t.Fatalf("decode SSE tools/list: %v (%s)", err, events[0].data)
+	}
+	if len(list.Result.Tools) != 32 {
+		t.Fatalf("SSE tools/list count=%d want 32", len(list.Result.Tools))
+	}
+
+	headers = sessionHeaders(sessionID)
+	headers["Accept"] = sseAccept
+	resp, payload = doJSONRequest(t, client, http.MethodPost, endpoint,
+		`{"jsonrpc":"2.0","id":3,"method":"no/such_method"}`, headers)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("SSE error response status=%d", resp.StatusCode)
+	}
+	events = parseSSEEvents(payload)
+	if len(events) != 1 {
+		t.Fatalf("SSE error events=%+v", events)
+	}
+	errorResp := decodeRPCResponse(t, []byte(events[0].data))
+	if errorResp.Error == nil || errorResp.Error.Code != -32601 {
+		t.Fatalf("SSE error response=%s", events[0].data)
+	}
+
+	// Equal quality keeps the default JSON response.
+	resp, payload = doJSONRequest(t, client, http.MethodPost, endpoint,
+		`{"jsonrpc":"2.0","id":4,"method":"ping"}`, sessionHeaders(sessionID))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("JSON ping status=%d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("equal quality Content-Type=%q want application/json", ct)
+	}
+	if ping := decodeRPCResponse(t, payload); ping.Error != nil {
+		t.Fatalf("JSON ping response: %s", payload)
+	}
+}
+
+func TestHTTPStreamableGETSSEStream(t *testing.T) {
+	handler, server := newTestHTTPServer(t, HTTPOptions{SSEKeepAlive: 20 * time.Millisecond})
+	client := server.Client()
+	endpoint := server.URL + httpMCPPath
+	sessionID, _ := initializeHTTP(t, client, endpoint, nil)
+	handler.mu.Lock()
+	sess := handler.streamSessions[sessionID]
+	handler.mu.Unlock()
+	if sess == nil {
+		t.Fatal("streamable session not found")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Mcp-Session-Id", sessionID)
+	req.Header.Set("MCP-Protocol-Version", protocolVersion)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /mcp SSE status=%d want 200", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("GET /mcp SSE Content-Type=%q", ct)
+	}
+	reader := bufio.NewReader(resp.Body)
+
+	notification := `{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"p1","progress":1,"total":2}}`
+	if !sess.queueServerMessage([]byte(notification)) {
+		t.Fatal("queueServerMessage rejected")
+	}
+	event, data := readNextSSEMessage(t, reader)
+	if event != "message" {
+		t.Fatalf("GET /mcp SSE event=%q data=%q", event, data)
+	}
+	var serverMessage struct {
+		Method string `json:"method"`
+	}
+	if err := json.Unmarshal([]byte(data), &serverMessage); err != nil {
+		t.Fatalf("decode server message: %v (%s)", err, data)
+	}
+	if serverMessage.Method != "notifications/progress" {
+		t.Fatalf("server message=%s", data)
+	}
+
+	sawKeepAlive := false
+	for i := 0; i < 16; i++ {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read keepalive: %v", err)
+		}
+		if strings.TrimRight(line, "\r\n") == ": keepalive" {
+			sawKeepAlive = true
+			break
+		}
+	}
+	if !sawKeepAlive {
+		t.Fatal("GET /mcp SSE stream did not emit keepalive")
+	}
+
+	cancel()
+	_ = resp.Body.Close()
+	resp, payload := doJSONRequest(t, client, http.MethodPost, endpoint,
+		`{"jsonrpc":"2.0","id":5,"method":"ping"}`, sessionHeaders(sessionID))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("session unusable after GET stream close: status=%d body=%s", resp.StatusCode, payload)
 	}
 }
 

@@ -33,6 +33,8 @@ const (
 	defaultHTTPSessionTTL  = 30 * time.Minute
 	defaultHTTPMaxSessions = 128
 	legacyEventBufferSize  = 64
+	serverEventBufferSize  = 32
+	defaultSSEKeepAlive    = 15 * time.Second
 )
 
 var (
@@ -43,10 +45,11 @@ var (
 // HTTPOptions configures the HTTP transports. Zero values select safe default
 // session limits and disable bearer authentication.
 type HTTPOptions struct {
-	AuthToken   string
-	ErrOut      io.Writer
-	SessionTTL  time.Duration
-	MaxSessions int
+	AuthToken    string
+	ErrOut       io.Writer
+	SessionTTL   time.Duration
+	MaxSessions  int
+	SSEKeepAlive time.Duration
 }
 
 // ValidateHTTPListen checks an HTTP listen address and requires a token when
@@ -81,11 +84,12 @@ func isLoopbackHost(host string) bool {
 }
 
 type httpSession struct {
-	id       string
-	proto    *session
-	ctx      context.Context
-	cancel   context.CancelFunc
-	lastUsed atomic.Int64
+	id           string
+	proto        *session
+	ctx          context.Context
+	cancel       context.CancelFunc
+	lastUsed     atomic.Int64
+	serverEvents chan json.RawMessage
 }
 
 type legacySession struct {
@@ -99,10 +103,11 @@ type legacySession struct {
 // HTTPServer serves the MCP tool surface over Streamable HTTP at /mcp and the
 // legacy HTTP+SSE transport at /sse and /messages.
 type HTTPServer struct {
-	errOut      io.Writer
-	token       string
-	sessionTTL  time.Duration
-	maxSessions int
+	errOut       io.Writer
+	token        string
+	sessionTTL   time.Duration
+	maxSessions  int
+	sseKeepAlive time.Duration
 
 	baseCtx      context.Context
 	cancelBase   context.CancelFunc
@@ -134,6 +139,10 @@ func NewHTTPServer(options HTTPOptions) *HTTPServer {
 	if maxSessions <= 0 {
 		maxSessions = defaultHTTPMaxSessions
 	}
+	keepAlive := options.SSEKeepAlive
+	if keepAlive <= 0 {
+		keepAlive = defaultSSEKeepAlive
+	}
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	baseCtx, releaseCache := service.WithArtifactCache(baseCtx)
 	return &HTTPServer{
@@ -141,6 +150,7 @@ func NewHTTPServer(options HTTPOptions) *HTTPServer {
 		token:          strings.TrimSpace(options.AuthToken),
 		sessionTTL:     ttl,
 		maxSessions:    maxSessions,
+		sseKeepAlive:   keepAlive,
 		baseCtx:        baseCtx,
 		cancelBase:     cancelBase,
 		releaseCache:   releaseCache,
@@ -382,27 +392,62 @@ func parseRPCEnvelope(body []byte) (*rpcEnvelope, *rpcError) {
 	return &env, nil
 }
 
-func hasBothStreamableMediaTypes(header string) bool {
-	seenJSON, seenSSE := false, false
+func parseAcceptQualities(header string) map[string]float64 {
+	qualities := make(map[string]float64)
 	for _, part := range strings.Split(header, ",") {
 		media, params, err := mime.ParseMediaType(strings.TrimSpace(part))
 		if err != nil {
 			continue
 		}
+		q := 1.0
 		if rawQ, ok := params["q"]; ok {
-			q, err := strconv.ParseFloat(rawQ, 64)
-			if err != nil || q <= 0 {
+			parsed, err := strconv.ParseFloat(rawQ, 64)
+			if err != nil || parsed < 0 || parsed > 1 {
 				continue
 			}
+			q = parsed
 		}
-		switch strings.ToLower(media) {
-		case "application/json":
-			seenJSON = true
-		case "text/event-stream":
-			seenSSE = true
+		if q <= 0 {
+			continue
+		}
+		media = strings.ToLower(media)
+		if q > qualities[media] {
+			qualities[media] = q
 		}
 	}
-	return seenJSON && seenSSE
+	return qualities
+}
+
+// negotiateStreamableAccept requires both media types and reports whether the
+// client prefers an SSE response over JSON.
+func negotiateStreamableAccept(header string) (preferSSE bool, ok bool) {
+	qualities := parseAcceptQualities(header)
+	jsonQ, jsonOK := qualities["application/json"]
+	sseQ, sseOK := qualities["text/event-stream"]
+	if !jsonOK || !sseOK {
+		return false, false
+	}
+	return sseQ > jsonQ, true
+}
+
+func acceptsEventStream(header string) bool {
+	qualities := parseAcceptQualities(header)
+	return qualities["text/event-stream"] > 0
+}
+
+func (s *httpSession) queueServerMessage(payload []byte) bool {
+	if len(payload) == 0 {
+		return false
+	}
+	message := append(json.RawMessage(nil), payload...)
+	select {
+	case s.serverEvents <- message:
+		return true
+	case <-s.ctx.Done():
+		return false
+	default:
+		return false
+	}
 }
 
 func isJSONContentType(header string) bool {
@@ -471,10 +516,11 @@ func (h *HTTPServer) createStreamSession() (*httpSession, error) {
 	}
 	ctx, cancel := context.WithCancel(h.baseCtx)
 	sess := &httpSession{
-		id:     id,
-		proto:  newSession(h.errOut, h.callSem, h.work),
-		ctx:    ctx,
-		cancel: cancel,
+		id:           id,
+		proto:        newSession(h.errOut, h.callSem, h.work),
+		ctx:          ctx,
+		cancel:       cancel,
+		serverEvents: make(chan json.RawMessage, serverEventBufferSize),
 	}
 	sess.lastUsed.Store(now.UnixNano())
 	h.streamSessions[id] = sess
@@ -605,14 +651,59 @@ func (h *HTTPServer) serveStreamableGet(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "unsupported MCP-Protocol-Version", http.StatusBadRequest)
 		return
 	}
-	if id := strings.TrimSpace(r.Header.Get("Mcp-Session-Id")); id != "" {
-		if _, ok := h.getStreamSession(id); !ok {
-			http.Error(w, "MCP session not found", http.StatusNotFound)
+	if !acceptsEventStream(r.Header.Get("Accept")) {
+		http.Error(w, "Accept must list text/event-stream", http.StatusNotAcceptable)
+		return
+	}
+	id := strings.TrimSpace(r.Header.Get("Mcp-Session-Id"))
+	if id == "" {
+		http.Error(w, "missing Mcp-Session-Id", http.StatusBadRequest)
+		return
+	}
+	sess, ok := h.getStreamSession(id)
+	if !ok {
+		http.Error(w, "MCP session not found", http.StatusNotFound)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
+		return
+	}
+	flusher.Flush()
+	sess.lastUsed.Store(time.Now().UnixNano())
+	ticker := time.NewTicker(h.sseKeepAlive)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
 			return
+		case <-sess.ctx.Done():
+			return
+		case message := <-sess.serverEvents:
+			if len(message) == 0 {
+				continue
+			}
+			if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", message); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-ticker.C:
+			sess.lastUsed.Store(time.Now().UnixNano())
+			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
 		}
 	}
-	w.Header().Set("Allow", "POST, DELETE")
-	http.Error(w, "SSE stream is not offered at this endpoint; use POST /mcp", http.StatusMethodNotAllowed)
 }
 
 func (h *HTTPServer) serveStreamableDelete(w http.ResponseWriter, r *http.Request) {
@@ -633,7 +724,8 @@ func (h *HTTPServer) serveStreamableDelete(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *HTTPServer) serveStreamablePost(w http.ResponseWriter, r *http.Request) {
-	if !hasBothStreamableMediaTypes(r.Header.Get("Accept")) {
+	preferSSE, ok := negotiateStreamableAccept(r.Header.Get("Accept"))
+	if !ok {
 		http.Error(w, "Accept must list application/json and text/event-stream", http.StatusNotAcceptable)
 		return
 	}
@@ -660,7 +752,7 @@ func (h *HTTPServer) serveStreamablePost(w http.ResponseWriter, r *http.Request)
 			writeRPCError(w, http.StatusBadRequest, -32600, "initialize must be a JSON-RPC request with an id")
 			return
 		}
-		h.serveStreamableInitialize(w, r, body, env)
+		h.serveStreamableInitialize(w, r, body, env, preferSSE)
 		return
 	}
 	if !validProtocolHeader(r) {
@@ -690,11 +782,10 @@ func (h *HTTPServer) serveStreamablePost(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, done := bindRequestContext(r, sess.ctx)
 	defer done()
-	response := h.dispatchStreamRequest(sess, ctx, body, env)
-	writeRPCResponse(w, http.StatusOK, response)
+	h.respondStreamable(w, ctx, sess, body, env, preferSSE)
 }
 
-func (h *HTTPServer) serveStreamableInitialize(w http.ResponseWriter, r *http.Request, body []byte, env *rpcEnvelope) {
+func (h *HTTPServer) serveStreamableInitialize(w http.ResponseWriter, r *http.Request, body []byte, env *rpcEnvelope, preferSSE bool) {
 	sess, err := h.createStreamSession()
 	if err != nil {
 		http.Error(w, err.Error(), sessionErrorStatus(err))
@@ -708,6 +799,14 @@ func (h *HTTPServer) serveStreamableInitialize(w http.ResponseWriter, r *http.Re
 	}()
 	ctx, done := bindRequestContext(r, sess.ctx)
 	defer done()
+	if preferSSE {
+		w.Header().Set("Mcp-Session-Id", sess.id)
+		response, completed := h.respondStreamable(w, ctx, sess, body, env, true)
+		if completed && response.Error == nil {
+			keep = true
+		}
+		return
+	}
 	response := h.dispatchStreamRequest(sess, ctx, body, env)
 	if response.Error != nil {
 		writeRPCResponse(w, http.StatusOK, response)
@@ -716,6 +815,61 @@ func (h *HTTPServer) serveStreamableInitialize(w http.ResponseWriter, r *http.Re
 	keep = true
 	w.Header().Set("Mcp-Session-Id", sess.id)
 	writeRPCResponse(w, http.StatusOK, response)
+}
+
+// respondStreamable writes one JSON-RPC request response either as JSON or as
+// a Streamable HTTP SSE stream. The SSE path flushes headers immediately,
+// sends keepalive comments while work runs, then emits one message event and
+// closes.
+func (h *HTTPServer) respondStreamable(w http.ResponseWriter, ctx context.Context, sess *httpSession, body []byte, env *rpcEnvelope, preferSSE bool) (rpcResponse, bool) {
+	if !preferSSE {
+		response := h.dispatchStreamRequest(sess, ctx, body, env)
+		writeRPCResponse(w, http.StatusOK, response)
+		return response, true
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		response := h.dispatchStreamRequest(sess, ctx, body, env)
+		writeRPCResponse(w, http.StatusOK, response)
+		return response, true
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
+		return rpcResponse{}, false
+	}
+	flusher.Flush()
+	results := make(chan rpcResponse, 1)
+	go func() {
+		results <- h.dispatchStreamRequest(sess, ctx, body, env)
+	}()
+	ticker := time.NewTicker(h.sseKeepAlive)
+	defer ticker.Stop()
+	for {
+		select {
+		case response := <-results:
+			payload, err := encodeRPCResponse(response)
+			if err != nil {
+				fmt.Fprintf(h.errOut, "reify mcp: encode SSE response: %v\n", err)
+				return rpcResponse{}, false
+			}
+			if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", payload); err != nil {
+				return rpcResponse{}, false
+			}
+			flusher.Flush()
+			return response, true
+		case <-ticker.C:
+			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+				return rpcResponse{}, false
+			}
+			flusher.Flush()
+		case <-ctx.Done():
+			return rpcResponse{}, false
+		}
+	}
 }
 
 func (h *HTTPServer) dispatchStreamRequest(sess *httpSession, ctx context.Context, body []byte, env *rpcEnvelope) rpcResponse {

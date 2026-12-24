@@ -506,7 +506,10 @@ Transports:
 Non-loopback --listen addresses require --auth-token or
 REIFY_MCP_AUTH_TOKEN. Origin headers are validated on every HTTP request.
 Streamable HTTP POST /mcp requires Content-Type: application/json and an
-Accept header listing both application/json and text/event-stream.
+Accept header listing both application/json and text/event-stream. POST
+responses are JSON by default; ranking text/event-stream above
+application/json selects an SSE stream. GET /mcp with Accept:
+text/event-stream opens the session SSE stream.
 `,
 }
 
