@@ -119,7 +119,7 @@
                 </div>
 
                 <div class="install-cmd" data-tab-panel="hero-cmd" data-panel-id="hero-cli">
-                  <code id="hero-cmd-cli"><span data-os-variant="unix">curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh</span><span data-os-variant="windows" hidden>$a = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }; $u = "https://github.com/yaklang/reify/releases/latest/download"; $z = "$env:TEMP\reify-windows-$a.zip"; curl.exe -fsSL "$u/reify-windows-$a.zip" -o $z; $h = (curl.exe -fsSL "$u/sha256sums.txt" | Select-String "reify-windows-$a\.zip$").Line.Split()[0]; if ((Get-FileHash $z -Algorithm SHA256).Hash -ne $h) { throw "checksum mismatch" }; $d = "$env:LOCALAPPDATA\reify\bin"; Expand-Archive $z $d -Force; Remove-Item $z; $env:Path += ";$d"; reify.exe version</span></code>
+                  <code id="hero-cmd-cli"><span data-os-variant="unix">curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh</span><span data-os-variant="windows" hidden>powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.ps1 | iex"</span></code>
                   <button class="copy-btn" type="button" data-copy="hero-cmd-cli">
                     <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
                     <span data-i18n="common.copy">复制</span>
@@ -1166,30 +1166,14 @@ curl -fsSL \
   https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 
 <span class="tok-c" data-i18n="code.c2"># 可通过环境变量指定版本或安装路径：</span>
-<span class="tok-c"># REIFY_VERSION=v0.4.0 REIFY_INSTALL_DIR=/usr/local/bin</span></span><span data-os-variant="windows" hidden><span class="tok-c" data-i18n="code.c1w"># 下载对应架构 .zip，校验 sha256 并解压至 %LOCALAPPDATA%\reify\bin</span>
-$a = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
-$v = if ($env:REIFY_VERSION) { "/download/$($env:REIFY_VERSION)" } else { "/latest/download" }
-$u = "https://github.com/yaklang/reify/releases$v"
-$z = "$env:TEMP\reify-windows-$a.zip"
-curl.exe -fsSL "$u/reify-windows-$a.zip" -o $z
-$h = (curl.exe -fsSL "$u/sha256sums.txt" |
-  Select-String "reify-windows-$a\.zip$").Line.Split()[0]
-if ((Get-FileHash $z -Algorithm SHA256).Hash -ne $h) {
-  throw "checksum mismatch"
-}
-$d = if ($env:REIFY_INSTALL_DIR) { $env:REIFY_INSTALL_DIR } else {
-  "$env:LOCALAPPDATA\reify\bin"
-}
-Expand-Archive $z $d -Force
-Remove-Item $z
-$env:Path += ";$d"
-reify.exe version
+<span class="tok-c"># REIFY_VERSION=v0.4.0 REIFY_INSTALL_DIR=/usr/local/bin</span></span><span data-os-variant="windows" hidden><span class="tok-c" data-i18n="code.c1w"># 运行 install.ps1：识别架构，校验 sha256 并安装到 %LOCALAPPDATA%\reify\bin</span>
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.ps1 | iex"
 
 <span class="tok-c" data-i18n="code.c2w"># 可通过环境变量指定版本或安装路径：</span>
 <span class="tok-c"># $env:REIFY_VERSION = "v0.4.0"</span>
 <span class="tok-c"># $env:REIFY_INSTALL_DIR = "C:\Tools\reify"</span></span></code></pre>
                 <div class="code-foot" data-os-variant="unix" data-i18n="qs.cli.relNote">自动识别 linux/darwin 与 amd64/arm64，校验 sha256sums.txt 并安装到 ~/.local/bin。</div>
-                <div class="code-foot" data-os-variant="windows" hidden data-i18n="qs.cli.relNoteWin">识别 amd64/arm64，下载对应 .zip 并校验 sha256sums.txt；解压目录已加入当前会话 PATH。</div>
+                <div class="code-foot" data-os-variant="windows" hidden data-i18n="qs.cli.relNoteWin">运行 install.ps1，识别 amd64/arm64，校验 sha256sums.txt 并安装至 %LOCALAPPDATA%\reify\bin，同时写入用户 PATH。</div>
               </div>
 
               <div class="code-card">
