@@ -1360,6 +1360,8 @@ func runJava(ctx context.Context, args []string, env Env) int {
 
 func runMCP(ctx context.Context, args []string, env Env) int {
 	f := newFlags("mcp", env.Stderr)
+	listen := f.set.String("listen", "", "serve Streamable HTTP (/mcp) and legacy HTTP+SSE (/sse, /messages) on ADDR instead of stdio")
+	authToken := f.set.String("auth-token", os.Getenv("REIFY_MCP_AUTH_TOKEN"), "require Authorization: Bearer TOKEN on HTTP; prefer REIFY_MCP_AUTH_TOKEN; required for non-loopback --listen")
 	positionals, err := f.parse(args)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "reify: %v\n", err)
@@ -1368,6 +1370,17 @@ func runMCP(ctx context.Context, args []string, env Env) int {
 	if len(positionals) != 0 {
 		fmt.Fprintln(env.Stderr, "reify: mcp takes no positional arguments")
 		return ExitUsage
+	}
+	if strings.TrimSpace(*listen) != "" {
+		if err := mcp.ValidateHTTPListen(*listen, *authToken); err != nil {
+			fmt.Fprintf(env.Stderr, "reify: %v\n", err)
+			return ExitUsage
+		}
+		if err := mcp.ServeHTTP(ctx, *listen, mcp.HTTPOptions{AuthToken: *authToken, ErrOut: env.Stderr}); err != nil {
+			fmt.Fprintf(env.Stderr, "reify: mcp: %v\n", err)
+			return ExitBackend
+		}
+		return ExitOK
 	}
 	server := mcp.NewServer(env.Stdin, env.Stdout, env.Stderr)
 	if err := server.Serve(ctx); err != nil && err != io.EOF {

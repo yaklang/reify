@@ -79,7 +79,7 @@ var Specs = []Spec{
 	// Batch is CLI-only: it runs other commands in-process, and an MCP client
 	// already batches requests over JSON-RPC.
 	{Name: "batch", Summary: "run a list of reify commands and return one report per request"},
-	{Name: "mcp", Summary: "run the MCP server on stdio"},
+	{Name: "mcp", Summary: "run the MCP server over stdio, Streamable HTTP or legacy HTTP+SSE"},
 	{Name: "version", Summary: "print the version"},
 	{Name: "help", Summary: "print this help"},
 }

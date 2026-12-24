@@ -1,8 +1,10 @@
-// Package mcp serves the reify tools over the MCP stdio transport.
+// Package mcp serves the reify tools over MCP transports.
 //
-// The transport is newline-delimited JSON-RPC 2.0. A Content-Length frame is
-// also accepted so an LSP-style client can drive the server. Only stderr may
-// carry logs; stdout is reserved for protocol messages.
+// The stdio transport is newline-delimited JSON-RPC 2.0. A Content-Length
+// frame is also accepted so an LSP-style client can drive the server. The HTTP
+// transports serve Streamable HTTP and the legacy HTTP+SSE pair on one
+// listener. Only stderr may carry logs; stdio stdout is reserved for protocol
+// messages.
 package mcp
 
 import (
@@ -17,10 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/yaklang/reify"
 	"github.com/yaklang/reify/internal/command"
 	"github.com/yaklang/reify/internal/projection"
 	"github.com/yaklang/reify/internal/service"
@@ -41,37 +41,23 @@ const (
 
 // Server is one stdio session.
 type Server struct {
-	in     io.Reader
-	out    io.Writer
-	errOut io.Writer
-	reader *bufio.Reader
-	writer io.Writer
-	// initialized becomes true after notifications/initialized. Tools still
-	// work before it, because some clients call immediately.
-	initialized atomic.Bool
-
-	writeMu    sync.Mutex
-	inFlightMu sync.Mutex
-	inFlight   map[string]*inFlightCall
-	callSem    chan struct{}
-	wg         sync.WaitGroup
-}
-
-type inFlightCall struct {
-	cancel   context.CancelFunc
-	canceled atomic.Bool
+	in      io.Reader
+	out     io.Writer
+	reader  *bufio.Reader
+	writer  io.Writer
+	writeMu sync.Mutex
+	*session
 }
 
 // NewServer builds a session over the given streams.
 func NewServer(in io.Reader, out, errOut io.Writer) *Server {
+	work := &workGroup{}
 	return &Server{
-		in:       in,
-		out:      out,
-		errOut:   errOut,
-		reader:   bufio.NewReaderSize(in, 64<<10),
-		writer:   out,
-		inFlight: make(map[string]*inFlightCall),
-		callSem:  make(chan struct{}, maxMCPConcurrentCalls),
+		in:      in,
+		out:     out,
+		reader:  bufio.NewReaderSize(in, 64<<10),
+		writer:  out,
+		session: newSession(errOut, nil, work),
 	}
 }
 
@@ -83,8 +69,10 @@ func (s *Server) Serve(ctx context.Context) error {
 	serveCtx, cancelServe := context.WithCancel(ctx)
 	serveCtx, releaseCache := service.WithArtifactCache(serveCtx)
 	defer func() {
+		s.session.close()
+		s.work.close()
 		cancelServe()
-		s.wg.Wait()
+		s.work.wait()
 		releaseCache()
 	}()
 	type readResult struct {
@@ -113,7 +101,7 @@ func (s *Server) Serve(ctx context.Context) error {
 			if msg.err != nil {
 				if errors.Is(msg.err, io.EOF) {
 					// Drain in-flight requests cleanly before returning EOF.
-					s.wg.Wait()
+					s.work.wait()
 					return io.EOF
 				}
 				cancelServe()
@@ -228,214 +216,38 @@ type rpcError struct {
 }
 
 func (s *Server) handle(ctx context.Context, payload []byte) {
-	var request rpcRequest
-	if err := json.Unmarshal(payload, &request); err != nil {
-		s.writeResponse(rpcResponse{
-			JSONRPC: "2.0",
-			ID:      json.RawMessage("null"),
-			Error:   &rpcError{Code: -32700, Message: "parse error: " + err.Error()},
-		})
-		return
-	}
-	hasID := len(request.ID) > 0 && string(request.ID) != "null"
-	respond := func(result any, rpcErr *rpcError) {
-		if !hasID {
-			return
-		}
-		s.writeResponse(rpcResponse{JSONRPC: "2.0", ID: request.ID, Result: result, Error: rpcErr})
-	}
-
-	switch request.Method {
-	case "initialize":
-		respond(s.initializeResult(request.Params), nil)
-	case "notifications/initialized":
-		s.initialized.Store(true)
-	case "notifications/cancelled":
-		s.handleCancelled(request.Params)
-	case "ping":
-		respond(map[string]any{}, nil)
-	case "tools/list":
-		respond(map[string]any{"tools": tools()}, nil)
-	case "tools/call":
-		s.dispatchToolCall(ctx, request.ID, hasID, request.Params)
-	default:
-		if hasID {
-			s.writeResponse(rpcResponse{
-				JSONRPC: "2.0",
-				ID:      request.ID,
-				Error:   &rpcError{Code: -32601, Message: "method not found: " + request.Method},
-			})
-		}
-	}
-}
-
-func normalizeRequestID(raw json.RawMessage) string {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || string(trimmed) == "null" {
-		return ""
-	}
-	// Canonicalize JSON numeric IDs so 1, 1.0, and 1e0 map to the same key ("1"),
-	// distinct from quoted JSON string IDs ("\"1\"").
-	if trimmed[0] != '"' {
-		if f, err := strconv.ParseFloat(string(trimmed), 64); err == nil {
-			if i := int64(f); float64(i) == f {
-				return strconv.FormatInt(i, 10)
-			}
-			return strconv.FormatFloat(f, 'g', -1, 64)
-		}
-	}
-	return string(trimmed)
-}
-
-func (s *Server) handleCancelled(params json.RawMessage) {
-	var input struct {
-		RequestID json.RawMessage `json:"requestId"`
-	}
-	if err := json.Unmarshal(params, &input); err != nil {
-		return
-	}
-	key := normalizeRequestID(input.RequestID)
-	if key == "" {
-		return
-	}
-	s.inFlightMu.Lock()
-	call := s.inFlight[key]
-	s.inFlightMu.Unlock()
-	if call != nil {
-		call.canceled.Store(true)
-		call.cancel()
-	}
-}
-
-func (s *Server) dispatchToolCall(ctx context.Context, id json.RawMessage, hasID bool, params json.RawMessage) {
-	reqCtx, cancel := context.WithCancel(ctx)
-	key := normalizeRequestID(id)
-	call := &inFlightCall{cancel: cancel}
-	if key != "" {
-		s.inFlightMu.Lock()
-		prev := s.inFlight[key]
-		s.inFlight[key] = call
-		s.inFlightMu.Unlock()
-		if prev != nil {
-			prev.canceled.Store(true)
-			prev.cancel()
-		}
-	}
-	idCopy := append(json.RawMessage(nil), id...)
-	paramsCopy := append(json.RawMessage(nil), params...)
-
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer func() {
-			cancel()
-			if key != "" {
-				s.inFlightMu.Lock()
-				if s.inFlight[key] == call {
-					delete(s.inFlight, key)
-				}
-				s.inFlightMu.Unlock()
-			}
-		}()
-		select {
-		case s.callSem <- struct{}{}:
-			defer func() { <-s.callSem }()
-		case <-reqCtx.Done():
-			return
-		}
-		result, rpcErr := s.callTool(reqCtx, paramsCopy)
-		if !hasID || call.canceled.Load() {
-			return
-		}
-		s.writeResponse(rpcResponse{JSONRPC: "2.0", ID: idCopy, Result: result, Error: rpcErr})
-	}()
-}
-
-func (s *Server) initializeResult(params json.RawMessage) map[string]any {
-	var input struct {
-		ProtocolVersion string `json:"protocolVersion"`
-	}
-	_ = json.Unmarshal(params, &input)
-	version := protocolVersion
-	switch input.ProtocolVersion {
-	case "2024-11-05", "2025-03-26", "2025-06-18":
-		version = input.ProtocolVersion
-	}
-	return map[string]any{
-		"protocolVersion": version,
-		"capabilities": map[string]any{
-			"tools": map[string]any{"listChanged": false},
-		},
-		"serverInfo": map[string]any{
-			"name":    serverName,
-			"version": reify.BuildInfo().Version,
-		},
-		"instructions": "Problem -> tool: find entry/main -> reify_entry; who references a string ->" +
-			" reify_strings with with_refs, or reify_xref from_strings; enumerate strings ->" +
-			" reify_strings; find strings by content -> reify_strings with match, match_regex or exact;" +
-			" find any constant by value -> reify_search; disassemble a function -> reify_disasm or" +
-			" reify_lift mode=asm; read pseudo-C -> reify_source or reify_lift mode=source;" +
-			" switch representation -> reify_lift mode=asm|lowir|ssair|source; check a function" +
-			" boundary -> reify_functions check_boundary=true; struct layouts -> reify_structs;" +
-			" call graph -> reify_calls; which function owns an address -> reify_functions address=A" +
-			" or reify_explain address=A. Every result carries the same JSON envelope and a stable" +
-			" error code.",
-	}
+	s.session.handle(ctx, payload, s.writeResponse, true)
 }
 
 func (s *Server) writeResponse(response rpcResponse) {
 	// Marshal outside writeMu so a large tool result never head-of-line blocks
 	// a concurrent ping or error reply on stdout.
+	payload, err := encodeRPCResponse(response)
+	if err != nil {
+		fmt.Fprintf(s.errOut, "reify mcp: encode: %v\n", err)
+		return
+	}
+	payload = append(payload, '\n')
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if _, err := s.writer.Write(payload); err != nil {
+		fmt.Fprintf(s.errOut, "reify mcp: write: %v\n", err)
+	}
+}
+
+func encodeRPCResponse(response rpcResponse) ([]byte, error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(response); err != nil {
-		fmt.Fprintf(s.errOut, "reify mcp: encode: %v\n", err)
-		return
+		return nil, err
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if _, err := s.writer.Write(buf.Bytes()); err != nil {
-		fmt.Fprintf(s.errOut, "reify mcp: write: %v\n", err)
-	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 type toolCallParams struct {
 	Name      string                     `json:"name"`
 	Arguments map[string]json.RawMessage `json:"arguments"`
-}
-
-func (s *Server) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
-	var params toolCallParams
-	if err := json.Unmarshal(raw, &params); err != nil {
-		return nil, &rpcError{Code: -32602, Message: "invalid params: " + err.Error()}
-	}
-	if params.Name == "" {
-		return nil, &rpcError{Code: -32602, Message: "invalid params: name is required"}
-	}
-	value, rpcErr := queryValue(ctx, params)
-	if rpcErr != nil {
-		return nil, rpcErr
-	}
-	compact, err := json.Marshal(value)
-	if err != nil {
-		return nil, &rpcError{Code: -32603, Message: "encode result: " + err.Error()}
-	}
-	textStr := string(compact)
-	if len(compact) <= maxMCPPrettyBytes {
-		var indented bytes.Buffer
-		if err := json.Indent(&indented, compact, "", "  "); err == nil {
-			textStr = indented.String()
-		}
-	}
-	result := map[string]any{
-		"content":           []map[string]any{{"type": "text", "text": textStr}},
-		"structuredContent": json.RawMessage(compact),
-	}
-	if value["ok"] == false {
-		result["isError"] = true
-	}
-	return result, nil
 }
 
 // queryValue executes a typed query without sending JSON-RPC or starting a CLI.
