@@ -162,8 +162,37 @@ ID 由输入本身推导，不含时间或随机数。
 
 ## MCP 契约
 
-传输：stdio，换行分隔的 JSON-RPC 2.0。同时接受 `Content-Length` 帧。
-stdout 只写协议消息；日志写 stderr。
+传输：
+
+- **stdio（默认）**：换行分隔的 JSON-RPC 2.0；同时接受 `Content-Length` 帧。
+  stdout 只写协议消息；日志写 stderr。
+- **Streamable HTTP**：`reify mcp --listen 127.0.0.1:7331` 在 `/mcp` 提供
+  MCP 2025-06-18 / 2025-03-26 传输。
+  - `POST /mcp`：必须带 `Content-Type: application/json` 与同时列出
+    `application/json`、`text/event-stream` 的 `Accept`。请求返回 JSON；
+    通知与客户端响应返回 `202 Accepted`；畸形 JSON 返回 `400`，超限返回
+    `413`。
+  - `initialize` 返回 `Mcp-Session-Id`；后续请求必须携带该头和
+    `MCP-Protocol-Version`（`2024-11-05`、`2025-03-26`、`2025-06-18` 之一，
+    缺失按 `2025-03-26` 兼容）。未知或过期会话返回 `404`。
+  - `GET /mcp` 返回 `405`（不提供独立服务器主动流）；`DELETE /mcp` 终止会话
+    并返回 `204`。
+- **旧 HTTP+SSE**：MCP 2024-11-05 兼容路径
+  - `GET /sse` 建立 SSE 流，首事件 `endpoint` 给出
+    `/messages?sessionId=<id>`。
+  - `POST /messages?sessionId=<id>` 接受单条 JSON-RPC 消息并返回
+    `202 Accepted`；请求结果通过 `message` 事件发送。
+
+所有 HTTP 端点共用同一监听器与 `internal/mcp` 会话分发核心。
+
+### HTTP 安全与限制
+
+- 默认示例绑定 `127.0.0.1`；非回环监听必须设置 `--auth-token` 或
+  `REIFY_MCP_AUTH_TOKEN`，请求需带 `Authorization: Bearer <token>`。
+- 存在 `Origin` 时只接受回环来源，否则返回 `403`。
+- 请求体上限 `16 MiB`；单服务启动上限 `128` 个并发会话；Streamable HTTP
+  空闲会话默认 `30m` 过期；全服务工具并发上限 `16`。
+- 服务不终止 TLS；远程部署应放在本机 TLS 反向代理之后。
 
 ### initialize
 
@@ -266,7 +295,10 @@ MCP 始终返回 JSON envelope。
 # 启动 server
 reify mcp
 
-# 手工探测
+# HTTP 传输：Streamable HTTP (/mcp) 与旧 HTTP+SSE (/sse + /messages)
+reify mcp --listen 127.0.0.1:7331
+
+# 手工探测 stdio
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \

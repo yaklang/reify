@@ -42,7 +42,9 @@ CLI 与 MCP 共用同一 service 路径与信封：
 
 基础设施命令 `mcp`、`version`、`help` 不暴露为 MCP 工具；它们不读写镜像，
 也不属于数据查询面。`batch` 仅 CLI：它在进程内调用 CLI 入口，MCP 客户端
-用 JSON-RPC 批量请求。
+用 JSON-RPC 批量请求。`mcp` 的传输层包含 stdio、Streamable HTTP（`/mcp`）
+与旧 HTTP+SSE（`/sse`、`/messages`），三者共用 `internal/mcp/session.go` 的
+JSON-RPC 会话与工具分发。
 
 ## 定义来源
 
