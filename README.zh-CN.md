@@ -210,7 +210,7 @@ strip 时，`functions` 仍会给出 `.eh_frame` 与扫描边界，并带上 `so
 | 命令 | 回答 |
 | --- | --- |
 | `batch` | 一个进程执行多个命令，每个请求一份报告 |
-| `mcp` | 在 stdio 上运行 MCP 服务 |
+| `mcp` | 通过 stdio、Streamable HTTP 或旧 HTTP+SSE 运行 MCP 服务 |
 
 ## 任务配方
 
@@ -351,6 +351,7 @@ echo '["sections", "/bin/ls"]' | reify batch
 
 ```sh
 reify mcp
+reify mcp --listen 127.0.0.1:7331
 reify version
 reify --help
 ```
@@ -426,7 +427,24 @@ reify --help
 
 ## MCP
 
-`reify mcp` 在 stdio 上提供 32 个 JSON-RPC 工具。工具集对应 CLI 的数据面，
+`reify mcp` 提供 32 个 JSON-RPC 工具。默认传输为 stdio；
+`reify mcp --listen 127.0.0.1:7331` 在同一监听端口上提供两种 HTTP 传输：
+
+- **Streamable HTTP**（MCP 2025-06-18 / 2025-03-26）：`/mcp`。
+  `POST /mcp` 需要 `Content-Type: application/json`，且 `Accept` 同时列出
+  `application/json` 与 `text/event-stream`。`initialize` 返回
+  `Mcp-Session-Id`；后续请求携带该头与 `MCP-Protocol-Version`。请求以 JSON
+  返回，通知与客户端响应返回 `202 Accepted`，`DELETE /mcp` 结束会话；
+  `GET /mcp` 返回 `405`，因为服务端不提供独立的服务器主动 SSE 流。
+- **旧 HTTP+SSE**（MCP 2024-11-05）：`/sse` 与 `/messages`。
+  `GET /sse` 先发送 `endpoint` 事件，给出 `/messages?sessionId=...`；
+  `POST` 该地址返回 `202 Accepted`，结果通过 SSE `message` 事件发送。
+
+非回环 `--listen` 地址需要 `--auth-token` 或 `REIFY_MCP_AUTH_TOKEN`
+（Bearer）。所有 HTTP 请求校验 `Origin`；只接受回环来源。明文 HTTP 仅用于
+本机或本机 TLS 反向代理。两种 HTTP 传输与 stdio 共用同一套 32 工具会话核心。
+
+工具集对应 CLI 的数据面，
 项目库拆成 `reify_project_create`、`reify_project_list`、
 `reify_project_stats`、`reify_project_gc`、`reify_project_analyze` 与
 `reify_project_read`。`batch` 只在 CLI 提供。
@@ -438,7 +456,8 @@ reify --help
   `coverage`。
 
 `scripts/mcp-smoke.py ./bin/reify` 通过 stdio 覆盖 `initialize`、
-`tools/list`、`detect`、`structs` 与 Java。
+`tools/list`、`detect`、`structs` 与 Java。`go test ./internal/mcp` 另覆盖
+两种 HTTP 传输、会话生命周期、Origin 与 Bearer 鉴权、请求限制和取消。
 
 ## Skill
 

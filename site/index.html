@@ -1249,8 +1249,11 @@ printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}'
   '{"jsonrpc":"2.0","method":"notifications/initialized"}'
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-) | reify mcp</span></code></pre>
-                <div class="code-foot" data-i18n="qs.mcp.cliNote">stdout 仅输出纯净 JSON-RPC 2.0，日志写 stderr；支持 store / refresh / summary。</div>
+) | reify mcp</span>
+
+<span class="tok-c" data-i18n="code.m4"># HTTP 传输：Streamable HTTP（/mcp）与旧 HTTP+SSE（/sse、/messages）</span>
+reify mcp --listen 127.0.0.1:7331</code></pre>
+                <div class="code-foot" data-i18n="qs.mcp.cliNote">默认 stdio；--listen 启用 /mcp（Streamable HTTP）与 /sse + /messages（旧 SSE）；非回环需鉴权。</div>
               </div>
 
               <div class="code-card">
