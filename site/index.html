@@ -105,11 +105,21 @@
                     <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-mcp">MCP</button>
                     <button class="mini-tab" type="button" role="tab" aria-selected="false" data-tab-target="hero-skill">Skill</button>
                   </div>
+                  <div class="os-switch" role="group" aria-label="选择操作系统" data-i18n-aria="a11y.os">
+                    <span class="os-label" data-i18n="os.label">系统</span>
+                    <div class="mini-tabs">
+                      <button class="mini-tab" type="button" data-os-target="windows" aria-pressed="false">Windows</button>
+                      <button class="mini-tab" type="button" data-os-target="macos" aria-pressed="false">macOS</button>
+                      <button class="mini-tab" type="button" data-os-target="linux" aria-pressed="false">Linux</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="install-hint-row">
                   <span class="install-hint" data-hero-hint data-i18n="hero.hint.cli">单文件一键安装 · 下方提供 DWARF 5 源码构建</span>
                 </div>
 
                 <div class="install-cmd" data-tab-panel="hero-cmd" data-panel-id="hero-cli">
-                  <code id="hero-cmd-cli">curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh</code>
+                  <code id="hero-cmd-cli"><span data-os-variant="unix">curl -fsSL https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh</span><span data-os-variant="windows" hidden>$a = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }; $u = "https://github.com/yaklang/reify/releases/latest/download"; $z = "$env:TEMP\reify-windows-$a.zip"; curl.exe -fsSL "$u/reify-windows-$a.zip" -o $z; $h = (curl.exe -fsSL "$u/sha256sums.txt" | Select-String "reify-windows-$a\.zip$").Line.Split()[0]; if ((Get-FileHash $z -Algorithm SHA256).Hash -ne $h) { throw "checksum mismatch" }; $d = "$env:LOCALAPPDATA\reify\bin"; Expand-Archive $z $d -Force; Remove-Item $z; $env:Path += ";$d"; reify.exe version</span></code>
                   <button class="copy-btn" type="button" data-copy="hero-cmd-cli">
                     <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
                     <span data-i18n="common.copy">复制</span>
@@ -638,6 +648,7 @@ bash scripts/cross-arch-diff.sh ./bin/reify amd64 arm64 riscv64 s390x
 python3 scripts/mcp-smoke.py ./bin/reify
 diff &lt;(./bin/reify detect /bin/ls --json --deterministic | sha256sum) \
      &lt;(./bin/reify detect /bin/ls --json --deterministic | sha256sum)</code></pre>
+              <div class="code-foot" data-os-variant="windows" hidden data-i18n="ver.repro.noteWin">这组脚本依赖 bash、python3 与 /bin/ls；Windows 请在 WSL 中运行。</div>
             </div>
           </div>
 
@@ -1123,6 +1134,16 @@ IL_0040:
             <p class="sec-lede" data-i18n="in.lede">单一静态二进制即可运行，复制命令接入终端、MCP 客户端或任意支持 Agent Skill 的编程助手。</p>
           </div>
 
+          <div class="os-row">
+            <span class="os-label" data-i18n="os.label">系统</span>
+            <div class="mini-tabs" role="group" aria-label="选择操作系统" data-i18n-aria="a11y.os">
+              <button class="mini-tab" type="button" data-os-target="windows" aria-pressed="false">Windows</button>
+              <button class="mini-tab" type="button" data-os-target="macos" aria-pressed="false">macOS</button>
+              <button class="mini-tab" type="button" data-os-target="linux" aria-pressed="false">Linux</button>
+            </div>
+            <span class="os-note" data-i18n="os.note">命令按所选系统显示</span>
+          </div>
+
           <div class="tab-bar" role="tablist" aria-label="安装与接入方式" data-i18n-aria="a11y.tab.quickstart" data-tab-group="quickstart">
             <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab-target="qs-cli" data-i18n="qs.tab.cli">1. CLI 单二进制安装</button>
             <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="qs-mcp" data-i18n="qs.tab.mcp">2. MCP Server（32 工具）</button>
@@ -1140,13 +1161,35 @@ IL_0040:
                     <span data-i18n="common.copy">复制</span>
                   </button>
                 </div>
-                <pre id="code-cli-install"><code><span class="tok-c" data-i18n="code.c1"># 自动识别平台并安装单文件至 ~/.local/bin</span>
+                <pre id="code-cli-install"><code><span data-os-variant="unix"><span class="tok-c" data-i18n="code.c1"># 自动识别平台并安装单文件至 ~/.local/bin</span>
 curl -fsSL \
   https://raw.githubusercontent.com/yaklang/reify/main/scripts/install.sh | sh
 
 <span class="tok-c" data-i18n="code.c2"># 可通过环境变量指定版本或安装路径：</span>
-<span class="tok-c"># REIFY_VERSION=v0.4.0 REIFY_INSTALL_DIR=/usr/local/bin</span></code></pre>
-                <div class="code-foot" data-i18n="qs.cli.relNote">自动识别 linux/darwin 与 amd64/arm64 并校验 sha256sums.txt；Windows 下载 .zip 解压即可。</div>
+<span class="tok-c"># REIFY_VERSION=v0.4.0 REIFY_INSTALL_DIR=/usr/local/bin</span></span><span data-os-variant="windows" hidden><span class="tok-c" data-i18n="code.c1w"># 下载对应架构 .zip，校验 sha256 并解压至 %LOCALAPPDATA%\reify\bin</span>
+$a = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
+$v = if ($env:REIFY_VERSION) { "/download/$($env:REIFY_VERSION)" } else { "/latest/download" }
+$u = "https://github.com/yaklang/reify/releases$v"
+$z = "$env:TEMP\reify-windows-$a.zip"
+curl.exe -fsSL "$u/reify-windows-$a.zip" -o $z
+$h = (curl.exe -fsSL "$u/sha256sums.txt" |
+  Select-String "reify-windows-$a\.zip$").Line.Split()[0]
+if ((Get-FileHash $z -Algorithm SHA256).Hash -ne $h) {
+  throw "checksum mismatch"
+}
+$d = if ($env:REIFY_INSTALL_DIR) { $env:REIFY_INSTALL_DIR } else {
+  "$env:LOCALAPPDATA\reify\bin"
+}
+Expand-Archive $z $d -Force
+Remove-Item $z
+$env:Path += ";$d"
+reify.exe version
+
+<span class="tok-c" data-i18n="code.c2w"># 可通过环境变量指定版本或安装路径：</span>
+<span class="tok-c"># $env:REIFY_VERSION = "v0.4.0"</span>
+<span class="tok-c"># $env:REIFY_INSTALL_DIR = "C:\Tools\reify"</span></span></code></pre>
+                <div class="code-foot" data-os-variant="unix" data-i18n="qs.cli.relNote">自动识别 linux/darwin 与 amd64/arm64，校验 sha256sums.txt 并安装到 ~/.local/bin。</div>
+                <div class="code-foot" data-os-variant="windows" hidden data-i18n="qs.cli.relNoteWin">识别 amd64/arm64，下载对应 .zip 并校验 sha256sums.txt；解压目录已加入当前会话 PATH。</div>
               </div>
 
               <div class="code-card">
@@ -1157,15 +1200,25 @@ curl -fsSL \
                     <span data-i18n="common.copy">复制</span>
                   </button>
                 </div>
-                <pre id="code-cli-source"><code>git clone https://github.com/yaklang/reify &amp;&amp; cd reify
+                <pre id="code-cli-source"><code><span data-os-variant="unix">git clone https://github.com/yaklang/reify &amp;&amp; cd reify
 GOEXPERIMENT=dwarf5 go build -trimpath -ldflags "-s -w" -o bin/reify ./cmd/reify
 
 <span class="tok-c" data-i18n="code.c3"># 立即验证画像、按值搜索、四层提升与字节溯源</span>
 ./bin/reify detect /bin/ls --detail summary --json
 ./bin/reify search /bin/ls --value "GNU coreutils" --substring --with-refs --json
 ./bin/reify lift /bin/ls --func sub_0x3040 --mode source --code-only --line-addresses
-./bin/reify trace /bin/ls --addr 0x341e --json</code></pre>
-                <div class="code-foot" data-i18n="qs.cli.srcNote">需 Go 1.25+、cgo 与 PCRE2；热构建约 0.6–5 秒，单文件包含全部 24 架构解析器、javajive v1.4.1 与 .NET CIL 反编译器。</div>
+./bin/reify trace /bin/ls --addr 0x341e --json</span><span data-os-variant="windows" hidden>git clone https://github.com/yaklang/reify
+cd reify
+$env:GOEXPERIMENT = "dwarf5"
+$env:CGO_ENABLED = "1"
+go build -trimpath -ldflags "-s -w" -o bin\reify.exe ./cmd/reify
+
+<span class="tok-c" data-i18n="code.c3w"># 立即验证 PE 画像与结构体恢复（示例目标 notepad.exe）</span>
+$t = "$env:WINDIR\System32\notepad.exe"
+.\bin\reify.exe detect $t --detail summary --json
+.\bin\reify.exe structs $t --max-structs 5 --json</span></code></pre>
+                <div class="code-foot" data-os-variant="unix" data-i18n="qs.cli.srcNote">需 Go 1.25+、cgo 与 PCRE2；热构建约 0.6–5 秒，单文件包含全部 24 架构解析器、javajive v1.4.1 与 .NET CIL 反编译器。</div>
+                <div class="code-foot" data-os-variant="windows" hidden data-i18n="qs.cli.srcNoteWin">需 Go 1.25+ 与 MinGW-w64 GCC（cgo）；单文件包含全部 24 架构解析器、javajive v1.4.1 与 .NET CIL 反编译器。</div>
               </div>
             </div>
           </div>
@@ -1186,12 +1239,17 @@ npx add-mcp "reify mcp" --name reify -g
 claude mcp add reify -- reify mcp
 codex mcp add reify -- reify mcp
 
-<span class="tok-c" data-i18n="code.m2"># stdio 握手自检（列出全部 32 个已注册工具）</span>
+<span data-os-variant="unix"><span class="tok-c" data-i18n="code.m2"># stdio 握手自检（列出全部 32 个已注册工具）</span>
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | reify mcp</code></pre>
+  | reify mcp</span><span data-os-variant="windows" hidden><span class="tok-c" data-i18n="code.m2w"># PowerShell stdio 握手自检（列出全部 32 个已注册工具）</span>
+@(
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}'
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+) | reify mcp</span></code></pre>
                 <div class="code-foot" data-i18n="qs.mcp.cliNote">stdout 仅输出纯净 JSON-RPC 2.0，日志写 stderr；支持 store / refresh / summary。</div>
               </div>
 

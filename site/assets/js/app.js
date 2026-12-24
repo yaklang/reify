@@ -3,11 +3,14 @@
 
   const STORAGE_THEME = "reify-site-theme";
   const STORAGE_LANG = "reify-site-lang";
+  const STORAGE_OS = "reify-site-os";
+  const OS_VALUES = ["windows", "macos", "linux"];
 
   const zhDict = {
     "common.copied": "已复制",
     "toast.copied": "已复制到剪贴板",
     "toast.failed": "复制失败，请手动复制",
+    "hero.hint.cli.windows": "PowerShell 下载校验 sha256 · 下方可源码构建",
     "hero.hint.mcp": "通用 add-mcp · 自动写入 Claude Code / Cursor / Codex（32 工具）",
     "hero.hint.skill": "npx skills 只装 814 行手册 · 二进制需先单独安装",
   };
@@ -21,6 +24,7 @@
     "a11y.tab.decompile": "Decompilation layers",
     "a11y.tab.support": "Capabilities and command surface",
     "a11y.tab.quickstart": "Installation and integration methods",
+    "a11y.os": "Choose operating system",
 
     "nav.results": "Results",
     "nav.verification": "Verification",
@@ -28,6 +32,9 @@
     "nav.capabilities": "Capabilities",
     "nav.install": "Install",
     "nav.docs": "Docs",
+
+    "os.label": "OS",
+    "os.note": "Commands follow the selected OS",
 
     "common.copy": "Copy",
     "common.copied": "Copied",
@@ -39,6 +46,7 @@
     "hero.lead":
       "Distributed as a single static binary with zero JDK or external disassembler dependencies. Dispatches directly to <code>yaklang/reify</code> (24 native/firmware/VM/embedded &amp; VLIW DSP architectures, 10 loaders), <code>javajive v1.4.1</code> (pure-Go JVM, Java 22–24), and a full <code>.NET</code> CIL-to-C# decompiler — backed by 8-arch QEMU differential CI and L2 recompilation proofs.",
     "hero.hint.cli": "One-line static binary install · DWARF 5 source build below",
+    "hero.hint.cli.windows": "PowerShell download with SHA-256 check · source build below",
     "hero.hint.mcp": "Universal add-mcp · configures Claude Code / Cursor / Codex (32 tools)",
     "hero.hint.skill": "npx skills installs the 814-line cookbook only · install binary first",
     "hero.cta1": "Install Guide",
@@ -190,6 +198,8 @@
     "code.v1": "# 1. Full unit & race suite (firmware, .NET CIL, P0–P2, CLI/MCP & direct JSON parity gates)",
     "code.v2": "# 2. Cross-architecture QEMU differential suite (8 arches: amd64 386 arm64 arm riscv64 mips64el ppc64le s390x)",
     "code.v3": "# 3. MCP 32-tool stdio smoke + deterministic double-run SHA-256 verification",
+    "ver.repro.noteWin":
+      "These scripts rely on bash, python3, and /bin/ls; on Windows, run them inside WSL.",
     "ver.note":
       "Transparency note: all <code>v0.4.0</code> verification records come from public commits and GitHub Actions runs (<code>yaklang#5718</code>, <code>javajive v1.4.1</code>, <code>reify#7</code>) plus 22 committed live JSON reports in <code>data/index.json</code>, with zero hardcoded sample shortcuts. See <a href=\"https://github.com/yaklang/reify/blob/main/CHANGELOG.md\" target=\"_blank\" rel=\"noreferrer\">CHANGELOG.md</a> and <a href=\"https://github.com/yaklang/reify/blob/main/docs/VERIFICATION.md\" target=\"_blank\" rel=\"noreferrer\">docs/VERIFICATION.md</a>.",
 
@@ -311,9 +321,11 @@
     "qs.tab.skill": "3. Agent Skill Cookbook",
 
     "qs.cli.relTitle": "One-Line Release Install (sha256 verified)",
-    "qs.cli.relNote": "Auto-detects linux/darwin + amd64/arm64 and verifies sha256sums.txt; on Windows, extract the release .zip.",
+    "qs.cli.relNote": "Detects linux/darwin and amd64/arm64, verifies sha256sums.txt, and installs to ~/.local/bin.",
+    "qs.cli.relNoteWin": "Detects amd64/arm64, downloads the matching .zip, and verifies sha256sums.txt; adds the extracted directory to the current session PATH.",
     "qs.cli.srcTitle": "Build from Source (DWARF 5) & First Run",
     "qs.cli.srcNote": "Requires Go 1.25+, cgo, and PCRE2; warm build takes ~0.6–5 s and bundles all 24 arch parsers, javajive v1.4.1, and the .NET CIL decompiler.",
+    "qs.cli.srcNoteWin": "Requires Go 1.25+ and MinGW-w64 GCC (cgo); the single binary bundles all 24 arch parsers, javajive v1.4.1, and the .NET CIL decompiler.",
 
     "qs.mcp.cliTitle": "Universal One-Line Setup (Claude Code / Cursor / Codex)",
     "qs.mcp.cliNote": "stdout emits pure JSON-RPC 2.0 while logs go to stderr; supports store, refresh, and summary.",
@@ -326,10 +338,14 @@
     "qs.sk.ruleNote": "Covers problem-to-command routing, output shaping, and empty-result diagnosis.",
 
     "code.c1": "# Auto-detect platform and install single binary to ~/.local/bin",
+    "code.c1w": "# Download the matching .zip, verify sha256, and extract to %LOCALAPPDATA%\\reify\\bin",
     "code.c2": "# Override version or target directory via env vars:",
+    "code.c2w": "# Override version or target directory via environment variables:",
     "code.c3": "# Verify triage, by-value search, multi-layer lift, and byte trace",
+    "code.c3w": "# Verify PE triage and struct recovery (sample target: notepad.exe)",
     "code.m1": "# Automatically write client MCP configuration",
     "code.m2": "# Verify stdio handshake (lists all 32 registered tools)",
+    "code.m2w": "# Verify stdio handshake in PowerShell (lists all 32 registered tools)",
     "code.m3": "// tools/call examples (identical contract to CLI)",
     "code.s0": "# 0. Confirm reify is on PATH (install the binary first)",
     "code.s1": "# 1. Install the 814-line cookbook across agents",
@@ -356,6 +372,7 @@
   };
 
   let currentLang = "zh";
+  let currentOS = "linux";
   let toastTimer = null;
 
   function captureDefaultZh() {
@@ -388,9 +405,71 @@
       "hero-mcp": "hero.hint.mcp",
       "hero-skill": "hero.hint.skill",
     };
-    const key = keyMap[target] || "hero.hint.cli";
+    let key = keyMap[target] || "hero.hint.cli";
+    if (target === "hero-cli" && currentOS === "windows") {
+      key = "hero.hint.cli.windows";
+    }
     hint.setAttribute("data-i18n", key);
     hint.textContent = t(key);
+  }
+
+  function normalizeOS(os) {
+    return OS_VALUES.includes(os) ? os : "linux";
+  }
+
+  function detectOS() {
+    const nav = window.navigator || {};
+    const raw = [
+      nav.userAgentData && nav.userAgentData.platform,
+      nav.platform,
+      nav.userAgent,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    if (/win/i.test(raw)) return "windows";
+    if (/mac|iphone|ipad|ipod/i.test(raw)) return "macos";
+    if (/linux|android|cros/i.test(raw)) return "linux";
+    return "linux";
+  }
+
+  function applyOS(os, persist = true) {
+    currentOS = normalizeOS(os);
+    const family = currentOS === "windows" ? "windows" : "unix";
+    document.documentElement.setAttribute("data-os", currentOS);
+    document.querySelectorAll("[data-os-target]").forEach((btn) => {
+      const active = btn.getAttribute("data-os-target") === currentOS;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    document.querySelectorAll("[data-os-variant]").forEach((el) => {
+      el.hidden = el.getAttribute("data-os-variant") !== family;
+    });
+    updateHeroHint();
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_OS, currentOS);
+      } catch (_) {}
+    }
+  }
+
+  function initOS() {
+    const params = new URLSearchParams(window.location.search);
+    const queryOS = params.get("os");
+    let saved = null;
+    try {
+      saved = localStorage.getItem(STORAGE_OS);
+    } catch (_) {}
+    const initial = OS_VALUES.includes(queryOS)
+      ? queryOS
+      : OS_VALUES.includes(saved)
+        ? saved
+        : detectOS();
+    applyOS(initial, false);
+    document.querySelectorAll("[data-os-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyOS(btn.getAttribute("data-os-target"), true);
+      });
+    });
   }
 
   function applyLanguage(lang, persist = true) {
@@ -534,13 +613,19 @@
     if (!ok) throw new Error("copy failed");
   }
 
+  function visibleCopyText(target) {
+    const clone = target.cloneNode(true);
+    clone.querySelectorAll("[hidden]").forEach((el) => el.remove());
+    return (clone.textContent || "").trim();
+  }
+
   function initCopyButtons() {
     document.querySelectorAll("[data-copy]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-copy");
         const target = id ? document.getElementById(id) : null;
         if (!target) return;
-        const text = (target.innerText || target.textContent || "").trim();
+        const text = visibleCopyText(target);
         try {
           await copyText(text);
           const label = btn.querySelector("span");
@@ -634,6 +719,7 @@
     initLanguage();
     initTheme();
     initTabs();
+    initOS();
     initCopyButtons();
     initMobileNav();
   });

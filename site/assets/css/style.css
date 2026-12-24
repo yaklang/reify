@@ -157,6 +157,7 @@ p code, li code, td code, .note-bar code {
   transform: translateY(-160%);
 }
 .skip-link:focus { transform: translateY(0); }
+[data-os-variant][hidden] { display: none !important; }
 
 .wrap { width: min(100% - 2 * var(--gutter), var(--max)); margin-inline: auto; }
 
@@ -314,9 +315,12 @@ p code, li code, td code, .note-bar code {
   box-shadow: var(--shadow-plate);
 }
 .install-bar-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 7px 12px; background: var(--code-head); border-bottom: 1px solid var(--rule-mid);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 10px;
+  padding: 7px 12px 4px; background: var(--code-head);
   flex-wrap: wrap;
+}
+.install-hint-row {
+  padding: 0 12px 7px; background: var(--code-head); border-bottom: 1px solid var(--rule-mid);
 }
 .mini-tabs { display: inline-flex; gap: 4px; }
 .mini-tab {
@@ -329,9 +333,16 @@ p code, li code, td code, .note-bar code {
   background: var(--paper-card); border-color: var(--rule-mid); color: var(--crimson);
 }
 .install-hint { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+.os-switch { display: inline-flex; align-items: center; gap: 6px; }
+.os-label { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+.os-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-bottom: 12px;
+}
+.os-note { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
 
 .install-cmd {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
   padding: 12px 14px; background: var(--code-bg);
 }
 .install-cmd[hidden] { display: none; }
@@ -568,6 +579,10 @@ p code, li code, td code, .note-bar code {
 }
 .copy-btn:hover { border-color: var(--crimson); color: var(--crimson); }
 .copy-btn .icon { width: 13px; height: 13px; }
+#code-cli-install code,
+#code-cli-source code {
+  white-space: pre-wrap; overflow-wrap: normal;
+}
 
 .tok-k { color: var(--tok-k); }
 .tok-s { color: var(--tok-s); }
