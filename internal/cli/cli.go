@@ -493,9 +493,20 @@ so every binary appears once whether or not create ran. gc is a dry run by
 default; --dry-run=false applies it. --store defaults to
 $YAKIT_HOME/reify-projects or ~/yakit-projects/reify-projects.
 `,
-	"mcp": `usage: reify mcp
+	"mcp": `usage: reify mcp [--listen ADDR] [--auth-token TOKEN]
 
-Run the MCP stdio server.
+Serve the 32 MCP tools over stdio by default.
+
+Transports:
+  stdio (default)   newline-delimited JSON-RPC 2.0 on stdin/stdout;
+                    Content-Length frames are also accepted
+  --listen ADDR     HTTP on ADDR: Streamable HTTP at /mcp and legacy
+                    2024-11-05 HTTP+SSE at /sse and /messages
+
+Non-loopback --listen addresses require --auth-token or
+REIFY_MCP_AUTH_TOKEN. Origin headers are validated on every HTTP request.
+Streamable HTTP POST /mcp requires Content-Type: application/json and an
+Accept header listing both application/json and text/event-stream.
 `,
 }
 
@@ -537,7 +548,7 @@ var commandWhen = map[string]string{
 	"java":      "List classes and methods in .class/.jar, or decompile one class.",
 	"project":   "Keep a durable per-binary store so analysis does not re-parse on every call.",
 	"batch":     "Run several reify commands in one process with one shared load.",
-	"mcp":       "Serve the same commands as MCP tools over stdio.",
+	"mcp":       "Serve the same commands as MCP tools over stdio or HTTP transports.",
 }
 
 // commandExamples holds two or three commands a caller can copy as-is.
@@ -570,7 +581,7 @@ var commandExamples = map[string][]string{
 	"java":      {"reify java app.jar --class com.example.Main --source", "reify java app.jar --json"},
 	"project":   {"reify project create /bin/ls", "reify project analyze <id> --all", "reify project read <id> --func main --mode source"},
 	"batch":     {"reify batch --file requests.json --json", `echo '["sections", "/bin/ls"]' | reify batch`},
-	"mcp":       {"reify mcp"},
+	"mcp":       {"reify mcp", "reify mcp --listen 127.0.0.1:7331"},
 }
 
 // formatCommandHelp prepends the "when" paragraph and copyable examples to the
