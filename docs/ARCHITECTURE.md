@@ -169,14 +169,19 @@ ID 由输入本身推导，不含时间或随机数。
 - **Streamable HTTP**：`reify mcp --listen 127.0.0.1:7331` 在 `/mcp` 提供
   MCP 2025-06-18 / 2025-03-26 传输。
   - `POST /mcp`：必须带 `Content-Type: application/json` 与同时列出
-    `application/json`、`text/event-stream` 的 `Accept`。请求返回 JSON；
-    通知与客户端响应返回 `202 Accepted`；畸形 JSON 返回 `400`，超限返回
-    `413`。
+    `application/json`、`text/event-stream` 的 `Accept`。默认返回 JSON；当
+    `text/event-stream` 的 q 值高于 `application/json` 时返回 SSE 流（先写
+    `: connected`，运行中发送 `: keepalive` 注释，完成后发送一条 `message`
+    事件并关闭）。通知与客户端响应返回 `202 Accepted`；畸形 JSON 返回
+    `400`，超限返回 `413`。
   - `initialize` 返回 `Mcp-Session-Id`；后续请求必须携带该头和
     `MCP-Protocol-Version`（`2024-11-05`、`2025-03-26`、`2025-06-18` 之一，
     缺失按 `2025-03-26` 兼容）。未知或过期会话返回 `404`。
-  - `GET /mcp` 返回 `405`（不提供独立服务器主动流）；`DELETE /mcp` 终止会话
-    并返回 `204`。
+  - `GET /mcp`：必须带 `Accept: text/event-stream`、`Mcp-Session-Id` 与
+    （若有）`MCP-Protocol-Version`；返回会话级 SSE 流。连接后先发送
+    `: connected`，默认每 `15s` 发送 `: keepalive`，并转发服务器主动的
+    `message` 事件；当前工具面不产生主动通知。断开会话不影响会话本身。
+  - `DELETE /mcp` 终止会话并返回 `204`。
 - **旧 HTTP+SSE**：MCP 2024-11-05 兼容路径
   - `GET /sse` 建立 SSE 流，首事件 `endpoint` 给出
     `/messages?sessionId=<id>`。

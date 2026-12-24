@@ -433,9 +433,13 @@ reify --help
 - **Streamable HTTP**（MCP 2025-06-18 / 2025-03-26）：`/mcp`。
   `POST /mcp` 需要 `Content-Type: application/json`，且 `Accept` 同时列出
   `application/json` 与 `text/event-stream`。`initialize` 返回
-  `Mcp-Session-Id`；后续请求携带该头与 `MCP-Protocol-Version`。请求以 JSON
-  返回，通知与客户端响应返回 `202 Accepted`，`DELETE /mcp` 结束会话；
-  `GET /mcp` 返回 `405`，因为服务端不提供独立的服务器主动 SSE 流。
+  `Mcp-Session-Id`；后续请求携带该头与 `MCP-Protocol-Version`。请求默认
+  返回 JSON。若 `Accept` 把 `text/event-stream` 的权重排在
+  `application/json` 之前，服务端返回 SSE 响应流：工作中发送 keepalive
+  注释，完成后发送一条携带 JSON-RPC 响应的 `message` 事件并关闭流。通知与
+  客户端响应返回 `202 Accepted`，`DELETE /mcp` 结束会话。带
+  `Accept: text/event-stream` 的 `GET /mcp` 打开会话级 SSE 流，接收服务器
+  主动消息与 keepalive；当前工具面不产生服务器主动通知。
 - **旧 HTTP+SSE**（MCP 2024-11-05）：`/sse` 与 `/messages`。
   `GET /sse` 先发送 `endpoint` 事件，给出 `/messages?sessionId=...`；
   `POST` 该地址返回 `202 Accepted`，结果通过 SSE `message` 事件发送。

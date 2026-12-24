@@ -328,7 +328,7 @@
     "qs.cli.srcNoteWin": "Requires Go 1.25+ and MinGW-w64 GCC (cgo); the single binary bundles all 24 arch parsers, javajive v1.4.1, and the .NET CIL decompiler.",
 
     "qs.mcp.cliTitle": "Universal One-Line Setup (Claude Code / Cursor / Codex)",
-    "qs.mcp.cliNote": "stdio by default; --listen enables /mcp (Streamable HTTP) and /sse + /messages (legacy SSE); non-loopback binds require auth.",
+    "qs.mcp.cliNote": "stdio by default; --listen enables /mcp (JSON/SSE response streams and GET SSE) and /sse + /messages (legacy SSE); non-loopback binds require auth.",
     "qs.mcp.jsonTitle": "Standard mcpServers JSON & Call Examples",
     "qs.mcp.jsonNote": "Use an absolute binary path for source builds; failures return <code>isError: true</code> with structured error codes.",
 
@@ -346,7 +346,7 @@
     "code.m1": "# Automatically write client MCP configuration",
     "code.m2": "# Verify stdio handshake (lists all 32 registered tools)",
     "code.m2w": "# Verify stdio handshake in PowerShell (lists all 32 registered tools)",
-    "code.m4": "# HTTP transport: Streamable HTTP (/mcp) and legacy HTTP+SSE (/sse, /messages)",
+    "code.m4": "# HTTP transport: Streamable HTTP (/mcp, JSON/SSE responses + GET SSE) and legacy HTTP+SSE (/sse, /messages)",
     "code.m3": "// tools/call examples (identical contract to CLI)",
     "code.s0": "# 0. Confirm reify is on PATH (install the binary first)",
     "code.s1": "# 1. Install the 814-line cookbook across agents",
