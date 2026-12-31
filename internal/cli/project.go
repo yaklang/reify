@@ -7,8 +7,8 @@ import (
 
 	"github.com/yaklang/yaklang/common/yak/reify/project"
 
-	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
+	"github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 // runProject dispatches the durable project store verbs. The store owns the

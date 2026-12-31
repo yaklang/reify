@@ -31,6 +31,7 @@ func runCLI(t *testing.T, args ...string) map[string]any {
 
 func callMCP(t *testing.T, name string, args map[string]any) map[string]any {
 	t.Helper()
+	name, args = translateLegacyMCPCall(name, args)
 	payload, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 		"params": map[string]any{"name": name, "arguments": args},
@@ -92,14 +93,8 @@ func listMCPTools(t *testing.T) []string {
 }
 
 func TestCLICommandNamesMatchMCPTools(t *testing.T) {
-	// Infrastructure commands do not read an image. batch is CLI-only because
-	// it runs other commands in-process and MCP clients batch over JSON-RPC.
-	infra := map[string]bool{"mcp": true, "version": true, "help": true, "batch": true}
-	want := make(map[string]bool, len(command.CLI()))
-	for _, spec := range command.CLI() {
-		if infra[spec.Name] {
-			continue
-		}
+	want := make(map[string]bool)
+	for _, spec := range command.MCPTools() {
 		for _, name := range spec.ToolNames() {
 			want[name] = true
 		}
@@ -113,12 +108,12 @@ func TestCLICommandNamesMatchMCPTools(t *testing.T) {
 	}
 	for name := range want {
 		if !got[name] {
-			t.Errorf("CLI command has no MCP tool: %s", name)
+			t.Errorf("MCP tool missing: %s", name)
 		}
 	}
 	for name := range got {
 		if !want[name] {
-			t.Errorf("MCP tool has no CLI command: %s", name)
+			t.Errorf("MCP tool has no contract entry: %s", name)
 		}
 	}
 }

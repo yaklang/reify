@@ -145,8 +145,8 @@ func TestMCPHTTPListenCLI(t *testing.T) {
 	if err := json.Unmarshal(body, &list); err != nil {
 		t.Fatalf("decode tools/list: %v (%s)", err, body)
 	}
-	if len(list.Result.Tools) != 32 {
-		t.Fatalf("tools/list count=%d want 32", len(list.Result.Tools))
+	if len(list.Result.Tools) != 4 {
+		t.Fatalf("tools/list count=%d want 4", len(list.Result.Tools))
 	}
 
 	cancel()

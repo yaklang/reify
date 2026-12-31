@@ -227,13 +227,13 @@ func TestP1P2EmbeddedAndDSPCLIMCPParity(t *testing.T) {
 			name: "xtensa", path: xtensaPath,
 			extraCLI: []string{"--loader", "raw", "--arch", "esp32", "--base-addr", "0x40000000"},
 			extraMCP: map[string]any{"loader": "raw", "arch": "esp32", "base_addr": "0x40000000"},
-			wantArch: "xtensa", funcName: "0x40000000", wantAsm: "entry a1, 32", wantSrcIn: "p0 + p1",
+			wantArch: "xtensa", funcName: "0x40000000", wantAsm: "entry a1, 32", wantSrcIn: "(p0) + p1",
 		},
 		{
 			name: "tricore", path: tcPath,
 			extraCLI: []string{"--arch", "tc16"},
 			extraMCP: map[string]any{"arch": "tc16"},
-			wantArch: "tricore", funcName: "0x80000000", wantAsm: "mov d2, d4", wantSrcIn: "p0 + p1",
+			wantArch: "tricore", funcName: "0x80000000", wantAsm: "mov d2, d4", wantSrcIn: "(p0) + p1",
 		},
 		{
 			name: "sw_64", path: swPath,
@@ -247,13 +247,13 @@ func TestP1P2EmbeddedAndDSPCLIMCPParity(t *testing.T) {
 			name: "v850", path: v850Path,
 			extraCLI: []string{"--arch", "rh850"},
 			extraMCP: map[string]any{"arch": "rh850"},
-			wantArch: "v850", funcName: "0x1000", wantAsm: "jmp [r31]", wantSrcIn: "p0 + p1",
+			wantArch: "v850", funcName: "0x1000", wantAsm: "jmp [r31]", wantSrcIn: "(p0) + p1",
 		},
 		{
 			name: "arc", path: arcPath,
 			extraCLI: []string{"--arch", "arcv2"},
 			extraMCP: map[string]any{"arch": "arcv2"},
-			wantArch: "arc", funcName: "0x2000", wantAsm: "j_s [blink]", wantSrcIn: "p0 + p1",
+			wantArch: "arc", funcName: "0x2000", wantAsm: "j_s [blink]", wantSrcIn: "(p0) + p1",
 		},
 		{
 			name: "ppc_vle", path: vlePath,

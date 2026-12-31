@@ -128,11 +128,10 @@ func TestMCPExposesSearchAndStringsEntries(t *testing.T) {
 	for _, name := range tools {
 		have[name] = true
 	}
-	if !have["reify_search"] {
-		t.Fatal("MCP has no reify_search tool")
-	}
-	if !have["reify_strings"] || !have["reify_constants"] || !have["reify_disasm"] || !have["reify_source"] {
-		t.Fatal("one of the first-class entries is missing from MCP")
+	for _, name := range []string{"reify_inspect", "reify_analyze", "reify_search", "reify_project"} {
+		if !have[name] {
+			t.Fatalf("MCP is missing unified tool %s", name)
+		}
 	}
 	if runtime.GOOS != "linux" {
 		return

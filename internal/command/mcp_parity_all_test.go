@@ -24,7 +24,24 @@ func assertCLIMCPParity(t *testing.T, tool string, cliArgs []string, mcpArgs map
 	if normalized(t, cliReport) != normalized(t, mcpReport) {
 		cliJSON, _ := json.Marshal(cliReport)
 		mcpJSON, _ := json.Marshal(mcpReport)
-		t.Fatalf("%s CLI/MCP differ\nCLI: %.600s\nMCP: %.600s", tool, cliJSON, mcpJSON)
+		want, got := string(cliJSON), string(mcpJSON)
+		i := 0
+		for i < len(want) && i < len(got) && want[i] == got[i] {
+			i++
+		}
+		lo := i - 120
+		if lo < 0 {
+			lo = 0
+		}
+		hi := i + 260
+		if hi > len(want) {
+			hi = len(want)
+		}
+		hi2 := i + 260
+		if hi2 > len(got) {
+			hi2 = len(got)
+		}
+		t.Fatalf("%s CLI/MCP differ at %d\nCLI: %s\nMCP: %s", tool, i, want[lo:hi], got[lo:hi2])
 	}
 	return mcpReport
 }
@@ -74,6 +91,15 @@ func buildParityJar(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return jarPath
+}
+
+func isUnifiedMCPTool(name string) bool {
+	switch name {
+	case "reify_inspect", "reify_analyze", "reify_search", "reify_project":
+		return true
+	default:
+		return false
+	}
 }
 
 // TestMCPCLIAllToolsParity exercises every MCP tool except the project group
@@ -152,7 +178,7 @@ func TestMCPCLIAllToolsParity(t *testing.T) {
 	// Every non-project MCP tool must be represented above.
 	all := listMCPTools(t)
 	for _, tool := range all {
-		if strings.HasPrefix(tool, "reify_project_") {
+		if strings.HasPrefix(tool, "reify_project_") || isUnifiedMCPTool(tool) {
 			continue
 		}
 		if !seen[tool] {
@@ -214,7 +240,24 @@ func TestMCPCLIProjectAllToolsParity(t *testing.T) {
 		if normalized(t, cliReport) != normalized(t, mcpReport) {
 			cliJSON, _ := json.Marshal(cliReport)
 			mcpJSON, _ := json.Marshal(mcpReport)
-			t.Fatalf("%s CLI/MCP differ\nCLI: %.600s\nMCP: %.600s", tool, cliJSON, mcpJSON)
+			want, got := string(cliJSON), string(mcpJSON)
+			i := 0
+			for i < len(want) && i < len(got) && want[i] == got[i] {
+				i++
+			}
+			lo := i - 150
+			if lo < 0 {
+				lo = 0
+			}
+			hi := i + 300
+			if hi > len(want) {
+				hi = len(want)
+			}
+			hi2 := i + 300
+			if hi2 > len(got) {
+				hi2 = len(got)
+			}
+			t.Fatalf("%s CLI/MCP differ at %d\nCLI: %s\nMCP: %s", tool, i, want[lo:hi], got[lo:hi2])
 		}
 		return mcpReport
 	}

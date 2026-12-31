@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
+	"github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 // maxBatchRequests bounds one batch. A larger list is a usage error rather

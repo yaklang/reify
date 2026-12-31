@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 // TestToolsListSchemaContract guards the tools/list response shape that MCP
@@ -40,15 +42,17 @@ func TestToolsListSchemaContract(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &response); err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Result.Tools) != 32 {
-		t.Fatalf("want 32 tools, got %d", len(response.Result.Tools))
+	if len(response.Result.Tools) != 4 {
+		t.Fatalf("want 4 tools, got %d", len(response.Result.Tools))
 	}
-	projectEmptyRequired := map[string]bool{
-		"reify_project_list": true, "reify_project_stats": true, "reify_project_gc": true,
-	}
-	seenProjectEmpty := 0
+	wantNames := map[string]bool{"reify_inspect": true, "reify_analyze": true, "reify_search": true, "reify_project": true}
+	seenNames := map[string]bool{}
 	for _, tool := range response.Result.Tools {
 		name, _ := tool["name"].(string)
+		if !wantNames[name] {
+			t.Fatalf("unexpected tool %q", name)
+		}
+		seenNames[name] = true
 		schema, ok := tool["inputSchema"].(map[string]any)
 		if !ok {
 			t.Fatalf("%s: inputSchema is %T", name, tool["inputSchema"])
@@ -71,8 +75,8 @@ func TestToolsListSchemaContract(t *testing.T) {
 				t.Fatalf("%s: required field %q is not declared in properties", name, field)
 			}
 		}
-		if len(required) == 0 && projectEmptyRequired[name] {
-			seenProjectEmpty++
+		if len(required) == 0 {
+			t.Fatalf("%s: want non-empty required array", name)
 		}
 		output, ok := tool["outputSchema"].(map[string]any)
 		if !ok {
@@ -81,77 +85,30 @@ func TestToolsListSchemaContract(t *testing.T) {
 		if _, ok := output["required"].([]any); !ok {
 			t.Fatalf("%s: outputSchema.required=%#v is not an array", name, output["required"])
 		}
-		if projectEmptyRequired[name] && len(required) != 0 {
-			t.Fatalf("%s: want empty required array, got %v", name, required)
-		}
 	}
-	if seenProjectEmpty != len(projectEmptyRequired) {
-		t.Fatalf("saw %d/%d project tools with empty required", seenProjectEmpty, len(projectEmptyRequired))
+	if len(seenNames) != len(wantNames) {
+		t.Fatalf("saw tools %v, want %v", seenNames, wantNames)
 	}
 }
 
 // TestToolSchemasMatchArgumentStructs keeps each advertised property wired to
-// a real argument field. A property outside the struct fails decodeArgs, and
-// a struct field missing from the schema is an undiscoverable capability.
+// a real argument field in the shared binary/service parameter structs.
 func TestToolSchemasMatchArgumentStructs(t *testing.T) {
 	types := map[string]reflect.Type{
-		"reify_detect":          reflect.TypeOf(detectArgs{}),
-		"reify_entry":           reflect.TypeOf(entryArgs{}),
-		"reify_calls":           reflect.TypeOf(callsArgs{}),
-		"reify_verify":          reflect.TypeOf(verifyArgs{}),
-		"reify_table":           reflect.TypeOf(tableArgs{}),
-		"reify_structs":         reflect.TypeOf(structsArgs{}),
-		"reify_lift":            reflect.TypeOf(liftArgs{}),
-		"reify_source":          reflect.TypeOf(sourceArgs{}),
-		"reify_trace":           reflect.TypeOf(traceArgs{}),
-		"reify_java":            reflect.TypeOf(javaArgs{}),
-		"reify_project_create":  reflect.TypeOf(projectCreateArgs{}),
-		"reify_project_list":    reflect.TypeOf(projectListArgs{}),
-		"reify_project_stats":   reflect.TypeOf(projectStatsArgs{}),
-		"reify_project_gc":      reflect.TypeOf(projectGCArgs{}),
-		"reify_project_analyze": reflect.TypeOf(projectAnalyzeArgs{}),
-		"reify_project_read":    reflect.TypeOf(projectReadArgs{}),
-		"reify_symbols":         reflect.TypeOf(symbolsArgs{}),
-		"reify_functions":       reflect.TypeOf(functionsArgs{}),
-		"reify_sections":        reflect.TypeOf(sectionsArgs{}),
-		"reify_relocs":          reflect.TypeOf(simpleArgs{}),
-		"reify_dynamic":         reflect.TypeOf(dynamicArgs{}),
-		"reify_imports":         reflect.TypeOf(importsArgs{}),
-		"reify_debuglink":       reflect.TypeOf(debuglinkArgs{}),
-		"reify_strings":         reflect.TypeOf(stringsArgs{}),
-		"reify_dump":            reflect.TypeOf(dumpArgs{}),
-		"reify_addr2line":       reflect.TypeOf(addr2lineArgs{}),
-		"reify_constants":       reflect.TypeOf(constantsArgs{}),
-		"reify_search":          reflect.TypeOf(constantsArgs{}),
-		"reify_explain":         reflect.TypeOf(explainArgs{}),
-		"reify_xref":            reflect.TypeOf(xrefArgs{}),
-		"reify_extract":         reflect.TypeOf(extractArgs{}),
-		"reify_disasm":          reflect.TypeOf(disasmArgs{}),
-	}
-	// These keys are parsed globally before decodeArgs or preserved by the
-	// value-command endian routing.
-	global := map[string]bool{
-		"hex": true, "summary": true, "store": true, "no_cache": true,
-		"refresh": true, "cache_status": true, "loader": true, "arch": true,
-		"bits": true, "endian": true, "target_endian": true, "base_addr": true,
+		"reify_inspect": reflect.TypeOf(service.InspectParams{}),
+		"reify_analyze": reflect.TypeOf(service.AnalyzeParams{}),
+		"reify_search":  reflect.TypeOf(service.SearchParams{}),
+		"reify_project": reflect.TypeOf(service.ProjectParams{}),
 	}
 	fieldsOf := func(value reflect.Type) map[string]bool {
 		result := map[string]bool{}
-		var walk func(reflect.Type)
-		walk = func(typ reflect.Type) {
-			for index := 0; index < typ.NumField(); index++ {
-				field := typ.Field(index)
-				if field.Anonymous {
-					walk(field.Type)
-					continue
-				}
-				tag := strings.SplitN(field.Tag.Get("json"), ",", 2)[0]
-				if tag != "" && tag != "-" && !global[tag] {
-					result[tag] = true
-				}
+		for index := 0; index < value.NumField(); index++ {
+			field := value.Field(index)
+			tag := strings.SplitN(field.Tag.Get("json"), ",", 2)[0]
+			if tag != "" && tag != "-" {
+				result[tag] = true
 			}
 		}
-		walk(value)
 		return result
 	}
 	toolSet := map[string]bool{}
@@ -167,9 +124,7 @@ func TestToolSchemasMatchArgumentStructs(t *testing.T) {
 		properties := schema["properties"].(map[string]any)
 		schemaProps := map[string]bool{}
 		for key := range properties {
-			if !global[key] {
-				schemaProps[key] = true
-			}
+			schemaProps[key] = true
 		}
 		fields := fieldsOf(typ)
 		for key := range schemaProps {
