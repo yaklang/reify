@@ -117,3 +117,24 @@ func LookupMCP(name string) (Spec, bool) {
 	}
 	return Spec{}, false
 }
+
+// MCPToolSpec is one unified MCP tool contract. The CLI keeps its 31 command
+// entries; the MCP server exposes exactly these four workflow tools.
+type MCPToolSpec struct {
+	Name        string
+	Summary     string
+	CLICommands []string
+}
+
+// ToolNames lists the MCP name for compatibility with contract helpers.
+func (s MCPToolSpec) ToolNames() []string { return []string{s.Name} }
+
+// MCPTools returns the four unified MCP tools.
+func MCPTools() []MCPToolSpec {
+	return []MCPToolSpec{
+		{Name: "reify_inspect", Summary: "identify and inspect binary metadata, entry, sections, symbols, functions, imports, relocations, dynamic dependencies, debuglink and verification", CLICommands: []string{"detect", "entry", "sections", "symbols", "functions", "imports", "relocs", "dynamic", "debuglink", "verify"}},
+		{Name: "reify_analyze", Summary: "disassemble, decompile, lift, recover structs, explain one address, walk calls, trace lines and map addresses for native, .NET and Java inputs", CLICommands: []string{"disasm", "source", "lift", "structs", "explain", "calls", "trace", "addr2line", "java"}},
+		{Name: "reify_search", Summary: "search values, enumerate strings, find xrefs, extract typed data, decode tables and dump bytes", CLICommands: []string{"search", "constants", "strings", "xref", "extract", "table", "dump"}},
+		{Name: "reify_project", Summary: "create, list, stats, analyze, read and gc persistent SQLite projects", CLICommands: []string{"project"}},
+	}
+}

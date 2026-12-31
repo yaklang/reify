@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	bin "github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 func projectObject(t *testing.T, report map[string]any) map[string]any {
@@ -18,66 +20,41 @@ func projectObject(t *testing.T, report map[string]any) map[string]any {
 	return object
 }
 
-func TestCacheDisasmSecondCallIsHit(t *testing.T) {
+func TestAnalyzerVersionOverride(t *testing.T) {
+	t.Setenv("REIFY_ANALYZER_VERSION", "analyzer-v1")
+	if got := bin.AnalyzerVersion(); got != "analyzer-v1" {
+		t.Fatalf("AnalyzerVersion=%q", got)
+	}
+	t.Setenv("REIFY_LOADER_VERSION", "loader-v1")
+	if got := bin.LoaderVersion(); got != "loader-v1" {
+		t.Fatalf("LoaderVersion=%q", got)
+	}
+}
+
+func TestCacheFlagsAcceptedWithoutReportCache(t *testing.T) {
 	path, _ := r6Fixture(t)
 	store := t.TempDir()
 	first := runCLI(t, "disasm", path, "--func", "_start", "--store", store, "--cache-status", "--deterministic", "--json")
-	cache, ok := first["cache"].(map[string]any)
-	if !ok || cache["hit"] != false || cache["project_id"] == "" {
-		t.Fatalf("first call cache: %v", first["cache"])
+	if _, ok := first["cache"]; ok {
+		t.Fatalf("disk report cache was removed but cache block appeared: %v", first["cache"])
 	}
-	second := runCLI(t, "disasm", path, "--func", "_start", "--store", store, "--cache-status", "--deterministic", "--json")
-	hit, ok := second["cache"].(map[string]any)
-	if !ok || hit["hit"] != true {
-		t.Fatalf("second call cache: %v", second["cache"])
-	}
+	second := runCLI(t, "disasm", path, "--func", "_start", "--store", store, "--refresh", "--deterministic", "--json")
 	if first["disassembly"] != second["disassembly"] {
-		t.Fatal("cache hit changed the disassembly")
-	}
-	if _, err := os.Stat(hit["report_path"].(string)); err != nil {
-		t.Fatalf("report cache file: %v", err)
-	}
-	// A different function has a different key, so it still parses.
-	third := runCLI(t, "disasm", path, "--func", "leaf_1", "--store", store, "--cache-status", "--deterministic", "--json")
-	if third["cache"].(map[string]any)["hit"] != false {
-		t.Fatal("different function reused the cache")
-	}
-}
-
-func TestCacheNoCacheAndRefresh(t *testing.T) {
-	path, _ := r6Fixture(t)
-	store := t.TempDir()
-	report := runCLI(t, "sections", path, "--no-cache", "--store", store, "--deterministic", "--json")
-	if _, ok := report["cache"]; ok {
-		t.Fatalf("--no-cache reported a cache decision: %v", report["cache"])
+		t.Fatal("repeat disasm changed the disassembly")
 	}
 	if entries, err := os.ReadDir(store); err == nil && len(entries) > 0 {
-		t.Fatalf("--no-cache wrote to the store: %v", entries)
+		t.Fatalf("analysis wrote report cache files: %v", entries)
 	}
-	runCLI(t, "sections", path, "--store", store, "--cache-status", "--deterministic", "--json")
+	noCache := runCLI(t, "sections", path, "--no-cache", "--store", store, "--deterministic", "--json")
+	if _, ok := noCache["cache"]; ok {
+		t.Fatalf("--no-cache reported a cache decision: %v", noCache["cache"])
+	}
 	refreshed := runCLI(t, "sections", path, "--store", store, "--cache-status", "--deterministic", "--refresh", "--json")
-	cache := refreshed["cache"].(map[string]any)
-	if cache["hit"] != false || cache["invalidated"] != true {
-		t.Fatalf("--refresh cache: %v", cache)
+	if _, ok := refreshed["cache"]; ok {
+		t.Fatalf("--refresh reported a disk cache decision: %v", refreshed["cache"])
 	}
-}
-
-func TestCacheVersionInvalidates(t *testing.T) {
-	path, _ := r6Fixture(t)
-	store := t.TempDir()
-	t.Setenv("REIFY_ANALYZER_VERSION", "analyzer-v1")
-	runCLI(t, "functions", path, "--store", store, "--cache-status", "--deterministic", "--json")
-	hit := runCLI(t, "functions", path, "--store", store, "--cache-status", "--deterministic", "--json")
-	if hit["cache"].(map[string]any)["hit"] != true {
-		t.Fatal("second call with the same version was not a hit")
-	}
-	t.Setenv("REIFY_ANALYZER_VERSION", "analyzer-v2")
-	miss := runCLI(t, "functions", path, "--store", store, "--cache-status", "--deterministic", "--json")
-	if miss["cache"].(map[string]any)["hit"] != false {
-		t.Fatal("analyzer version change reused the old report")
-	}
-	if miss["cache"].(map[string]any)["analyzer_version"] != "analyzer-v2" {
-		t.Fatalf("cache key did not carry the version: %v", miss["cache"])
+	if normalized(t, noCache) != normalized(t, refreshed) {
+		t.Fatal("--no-cache and --refresh changed sections output")
 	}
 }
 

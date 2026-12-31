@@ -17,7 +17,7 @@ import (
 	"github.com/yaklang/reify"
 	"github.com/yaklang/reify/internal/command"
 	"github.com/yaklang/reify/internal/projection"
-	"github.com/yaklang/reify/internal/service"
+	"github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 // Exit codes are part of the CLI contract.

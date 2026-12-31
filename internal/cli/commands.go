@@ -15,8 +15,8 @@ import (
 
 	"github.com/yaklang/reify/internal/command"
 	"github.com/yaklang/reify/internal/mcp"
-	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
+	"github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 func runDetect(ctx context.Context, args []string, env Env) int {
@@ -601,27 +601,49 @@ func runSections(ctx context.Context, args []string, env Env) int {
 		limitValue = 200
 	}
 	limitValue, offsetValue := f.listWindow(limitValue)
-	report := service.Sections(ctx, positionals[0], service.Options{
+	hasFilter := *name != "" || *execOnly
+	options := service.Options{
 		Timeout: duration, Format: *format, SectionsProgramHeaders: *programHeaders,
-		ListLimit: limitValue, ListOffset: offsetValue,
 		DebugFile: *debugFile, Deterministic: *deterministic,
-	})
-	if report.OK {
-		if *name != "" || *execOnly {
-			filtered := report.Sections[:0]
-			for _, section := range report.Sections {
-				if *name != "" && section.Name != *name {
-					continue
-				}
-				if *execOnly && !section.Executable {
-					continue
-				}
-				filtered = append(filtered, section)
+	}
+	if hasFilter {
+		options.ListLimit, options.ListOffset = -1, 0
+	} else {
+		options.ListLimit, options.ListOffset = limitValue, offsetValue
+	}
+	report := service.Sections(ctx, positionals[0], options)
+	if report.OK && hasFilter {
+		filtered := make([]schema.Section, 0, len(report.Sections))
+		for _, section := range report.Sections {
+			if *name != "" && section.Name != *name {
+				continue
 			}
-			report.Sections = filtered
-			if report.Stats != nil {
-				report.Stats.Sections = len(filtered)
+			if *execOnly && !section.Executable {
+				continue
 			}
+			filtered = append(filtered, section)
+		}
+		total := len(filtered)
+		offset := offsetValue
+		if offset < 0 {
+			offset = 0
+		}
+		if offset > total {
+			offset = total
+		}
+		page := filtered[offset:]
+		if limitValue > 0 && len(page) > limitValue {
+			page = page[:limitValue]
+		}
+		report.Sections = page
+		if report.Stats != nil {
+			report.Stats.Sections = total
+			report.Stats.Total = total
+			report.Stats.Returned = len(page)
+			report.Stats.Limit = limitValue
+		}
+		if total > offset+len(page) {
+			report.MarkTruncated("sections")
 		}
 	}
 	report = finish(report, *detail, *save)

@@ -113,6 +113,7 @@ func testCortexMFirmware(flashBase uint32) []byte {
 
 func callMCPToolForTest(t *testing.T, name string, arguments map[string]any) (bool, map[string]any) {
 	t.Helper()
+	name, arguments = translateLegacyMCPCall(name, arguments)
 	req := map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,

@@ -22,8 +22,8 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/yaklang/reify/internal/service"
 	"github.com/yaklang/reify/schema"
+	"github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 // Report is the unified answer returned by every entry point.

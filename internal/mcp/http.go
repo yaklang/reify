@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yaklang/reify/internal/service"
+	"github.com/yaklang/yaklang/common/yak/binary/service"
 )
 
 // HTTP endpoint paths. A single listener hosts the current Streamable HTTP

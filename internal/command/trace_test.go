@@ -15,6 +15,7 @@ import (
 
 func callMCPRaw(t *testing.T, name string, args map[string]any) map[string]any {
 	t.Helper()
+	name, args = translateLegacyMCPCall(name, args)
 	payload, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 		"params": map[string]any{"name": name, "arguments": args},
@@ -202,11 +203,9 @@ func TestSourceMapCacheMissing(t *testing.T) {
 	// A plain source render caches the text without a sourcemap.
 	runCLI(t, "source", path, "--func", "r6_second", "--store", store, "--deterministic", "--json")
 
-	// A cache entry written without a sourcemap is rebuilt on demand. The
-	// rebuilt answer carries the map and replaces the old entry.
 	cached := runCLI(t, "source", path, "--func", "r6_second", "--sourcemap", "--store", store, "--deterministic", "--json")
-	if cache := cached["cache"].(map[string]any); cache["hit"] != false {
-		t.Fatalf("expected a rebuild, not a stale hit: %v", cache)
+	if _, ok := cached["cache"]; ok {
+		t.Fatalf("disk report cache was removed: %v", cached["cache"])
 	}
 	info := sourceMapOf(t, cached)
 	if info["available"] != true {
@@ -274,8 +273,8 @@ func TestTraceLineCacheMissing(t *testing.T) {
 	}
 
 	refreshed := runCLI(t, "trace", path, "--func", "r6_second", "--line", strconv.Itoa(number), "--store", plainStore, "--refresh", "--deterministic", "--cache-status", "--json")
-	if cache := refreshed["cache"].(map[string]any); cache["hit"] != false {
-		t.Fatalf("refresh hit: %v", cache)
+	if _, ok := refreshed["cache"]; ok {
+		t.Fatalf("disk report cache was removed: %v", refreshed["cache"])
 	}
 	if info := traceInfo(t, refreshed); len(info["instructions"].([]any)) == 0 {
 		t.Fatalf("refreshed trace: %v", info)

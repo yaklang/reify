@@ -215,8 +215,8 @@ func TestHTTPStreamableLifecycle(t *testing.T) {
 	if err := json.Unmarshal(payload, &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Result.Tools) != 32 {
-		t.Fatalf("tools/list count=%d want 32", len(list.Result.Tools))
+	if len(list.Result.Tools) != 4 {
+		t.Fatalf("tools/list count=%d want 4", len(list.Result.Tools))
 	}
 
 	if runtime.GOOS == "linux" {
@@ -225,9 +225,9 @@ func TestHTTPStreamableLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		args, err := json.Marshal(map[string]any{
-			"name": "reify_detect",
+			"name": "reify_inspect",
 			"arguments": map[string]any{
-				"path": exe, "detail": "summary", "deterministic": true,
+				"path": exe, "view": "detect", "detail": "summary", "deterministic": true,
 			},
 		})
 		if err != nil {
@@ -660,8 +660,8 @@ func TestHTTPLegacySSE(t *testing.T) {
 	if err := json.Unmarshal([]byte(data), &list); err != nil {
 		t.Fatalf("decode legacy tools/list: %v (%s)", err, data)
 	}
-	if len(list.Result.Tools) != 32 {
-		t.Fatalf("legacy tools/list count=%d want 32", len(list.Result.Tools))
+	if len(list.Result.Tools) != 4 {
+		t.Fatalf("legacy tools/list count=%d want 4", len(list.Result.Tools))
 	}
 
 	if runtime.GOOS == "linux" {
@@ -670,9 +670,9 @@ func TestHTTPLegacySSE(t *testing.T) {
 			t.Fatal(err)
 		}
 		args, err := json.Marshal(map[string]any{
-			"name": "reify_detect",
+			"name": "reify_inspect",
 			"arguments": map[string]any{
-				"path": exe, "detail": "summary", "deterministic": true,
+				"path": exe, "view": "detect", "detail": "summary", "deterministic": true,
 			},
 		})
 		if err != nil {
@@ -797,8 +797,8 @@ func TestHTTPStreamableSSEPostResponses(t *testing.T) {
 	if err := json.Unmarshal([]byte(events[0].data), &list); err != nil {
 		t.Fatalf("decode SSE tools/list: %v (%s)", err, events[0].data)
 	}
-	if len(list.Result.Tools) != 32 {
-		t.Fatalf("SSE tools/list count=%d want 32", len(list.Result.Tools))
+	if len(list.Result.Tools) != 4 {
+		t.Fatalf("SSE tools/list count=%d want 4", len(list.Result.Tools))
 	}
 
 	headers = sessionHeaders(sessionID)

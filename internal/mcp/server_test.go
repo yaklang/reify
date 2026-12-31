@@ -25,7 +25,7 @@ func TestServerInitializeListAndDetect(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reify_detect","arguments":{"path":"` + exe + `","detail":"summary","deterministic":true}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reify_inspect","arguments":{"path":"` + exe + `","view":"detect","detail":"summary","deterministic":true}}}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -61,8 +61,8 @@ func TestServerInitializeListAndDetect(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Result.Tools) != 32 {
-		t.Fatalf("want 32 tools, got %d", len(list.Result.Tools))
+	if len(list.Result.Tools) != 4 {
+		t.Fatalf("want 4 tools, got %d", len(list.Result.Tools))
 	}
 	var call struct {
 		Result struct {
@@ -106,7 +106,7 @@ func TestToolCatalogueMatchesCommandSpec(t *testing.T) {
 		got[name] = true
 	}
 	want := make(map[string]bool)
-	for _, spec := range command.MCP() {
+	for _, spec := range command.MCPTools() {
 		for _, name := range spec.ToolNames() {
 			want[name] = true
 		}
